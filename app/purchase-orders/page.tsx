@@ -99,9 +99,9 @@ export const poColumns: POColumn[] = [
   { key: "sswDisc", label: "SSW Disc", align: "right", value: (row) => `${row.sswDisc}%` },
   { key: "shippingFeePercent", label: "Shipping Fee Persen", align: "right", value: (row) => money(row.shippingFeePercent || 0) },
   { key: "shippingFee", label: "Shipping Fee", align: "right", value: (row) => money(row.shippingFee) },
-  { key: "shipFeePerSet", label: "Shipfee/Set", align: "right", value: (row) => money(row.shipFeePerSet) },
+  { key: "shipFeePerSet", label: "Ship Fee/pcs", align: "right", value: (row) => money(row.shipFeePerSet) },
   { key: "subTotal", label: "Sub Modal PT", hideForBan: true, align: "right", value: (row) => money(row.subTotal) },
-  { key: "modalPerSet", label: "Modal %", hideForBan: true, align: "right", value: (row) => money(row.modalPerSet) },
+  { key: "modalPerSet", label: "modal/pcs", hideForBan: true, align: "right", value: (row) => money(row.modalPerSet) },
   { key: "up", label: "UP", hideForBan: true, align: "right", value: (row) => money(row.up) },
   { key: "modalToko", label: "Modal Toko", hideForBan: true, align: "right", value: (row) => money(row.modalToko) },
   { key: "paymentTipe", label: "Payment Tipe", hideForBan: true, value: (row) => row.paymentTipe || "-" },
@@ -674,7 +674,7 @@ export default function PurchaseOrdersPage() {
                     <option value="Sorted">Sorted</option>
                   </select>
                 </Field>
-                <Field label="Date" required>
+                <Field label="Tgl Bon Pemesanan" required>
                   <input type="date" required value={form.date} onChange={(event) => update("date", event.target.value)} className={inputClass} />
                 </Field>
                 <Field label="Deliver To" required>
@@ -692,8 +692,8 @@ export default function PurchaseOrdersPage() {
                     <option value="Completed">Selesai</option>
                   </select>
                 </Field>
-                <Field label="Nomor Bon" hint="Dibuat otomatis oleh sistem">
-                  <input value={form.nomorBon} readOnly tabIndex={-1} className={`${inputClass} cursor-not-allowed bg-muted/50 font-mono`} />
+                <Field label="Nomor Bon" required>
+                  <input value={form.nomorBon} onChange={(event) => update("nomorBon", event.target.value)} className={`${inputClass} font-mono`} placeholder="cth: 001" />
                 </Field>
               </div>
 
@@ -797,7 +797,7 @@ export default function PurchaseOrdersPage() {
                     <input readOnly value={fmt(subModalPT)} className={readOnlyClass} />
                   </Field>
 
-                  <Field label="Modal %">
+                  <Field label="modal/pcs">
                     <input readOnly value={fmt(modalPercent)} className={readOnlyClass} />
                   </Field>
 

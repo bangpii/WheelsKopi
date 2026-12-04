@@ -688,9 +688,9 @@ export default function ReceiptPurchaseOrderPage() {
                   </div>
                   {derived && (
                     <div className="grid grid-cols-2 gap-2 break-all text-sm sm:grid-cols-4 rounded-lg bg-muted/40 p-3 [&>div]:min-w-0">
-                      <div><span className="text-muted-foreground text-xs">Shipfee/Set</span><div className="font-semibold">{money(derived.shipFeePerSet)}</div></div>
+                      <div><span className="text-muted-foreground text-xs">Ship Fee/pcs</span><div className="font-semibold">{money(derived.shipFeePerSet)}</div></div>
                       <div><span className="text-muted-foreground text-xs">Sub Modal PT</span><div className="font-semibold">{money(derived.subTotal)}</div></div>
-                      <div><span className="text-muted-foreground text-xs">Modal %</span><div className="font-semibold">{money(derived.modalPerSet)}</div></div>
+                      <div><span className="text-muted-foreground text-xs">modal/pcs</span><div className="font-semibold">{money(derived.modalPerSet)}</div></div>
                       <div><span className="text-muted-foreground text-xs">UP</span><div className="font-semibold text-primary">{money(derived.up)}</div></div>
                     </div>
                   )}

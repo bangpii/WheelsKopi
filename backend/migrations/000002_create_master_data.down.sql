@@ -1,0 +1,16 @@
+DROP TABLE IF EXISTS spend_categories;
+DROP TABLE IF EXISTS discounts;
+DROP TABLE IF EXISTS customers;
+DROP TABLE IF EXISTS customer_types;
+DROP TABLE IF EXISTS communities;
+DROP TABLE IF EXISTS library_car_sizes;
+DROP TABLE IF EXISTS library_cars;
+DROP TABLE IF EXISTS services;
+DROP TABLE IF EXISTS stock_movements;
+DROP TABLE IF EXISTS inventory_stocks;
+DROP TABLE IF EXISTS product_wheel_details;
+DROP TABLE IF EXISTS product_tire_details;
+DROP TABLE IF EXISTS products;
+DROP TABLE IF EXISTS product_categories;
+DROP TABLE IF EXISTS payments;
+DROP TABLE IF EXISTS suppliers;

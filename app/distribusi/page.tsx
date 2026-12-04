@@ -646,24 +646,6 @@ function DistribusiContent() {
                     <Settings className="size-3.5" /> Kelola Merek, Tipe, Ring & Kategori
                   </button>
                 )}
-                <button
-                  type="button"
-                  onClick={() => setShowReceiptSummary((prev) => !prev)}
-                  aria-pressed={showReceiptSummary}
-                  className={`inline-flex items-center gap-2 rounded-lg border px-3.5 py-1.5 text-xs font-semibold transition-colors ${
-                    showReceiptSummary
-                      ? "border-primary/40 bg-primary/10 text-primary"
-                      : "border-border bg-background text-foreground hover:bg-muted"
-                  }`}
-                >
-                  <ReceiptText className="size-3.5" />
-                  Iventory
-                  {mounted && receiptSummaryRows.length > 0 && (
-                    <span className="rounded-full bg-primary/15 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-primary">
-                      {receiptSummaryRows.length}
-                    </span>
-                  )}
-                </button>
               </div>
             </div>
 

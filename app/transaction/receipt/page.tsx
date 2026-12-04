@@ -303,31 +303,20 @@ export default function ReceiptPurchaseOrderPage() {
     const shipFeePerSet = order.qty > 0 ? Math.round(shippingTotal / order.qty) : 0;
 
     // Siapkan update PO (ongkir/modal/UP/dates) - bisa diisi walau Pending, final saat Completed
-    const updatedOrder: PurchaseOrderDetail = (() => {
-      if (order.category === "Others") {
-        const r = recalcPurchaseOrder(order, shippingTotal);
-        return {
-          ...order,
-          ...r,
-          shippingFeePercent: parseFormattedNumber(form.shippingFeePercent),
-          arrivalDate: new Date(form.date).toLocaleDateString("id-ID"),
-          status: finalStatus === "Completed" ? "Completed" : "Pending",
-          lunas: finalLunas,
-          received: finalStatus === "Completed" ? true : editingId ? false : order.received,
-          notes: finalNotes,
-        };
-      }
-      return {
-        ...order,
-        shippingFee: shippingTotal,
-        shipFeePerSet,
-        arrivalDate: new Date(form.date).toLocaleDateString("id-ID"),
-        status: finalStatus === "Completed" ? "Completed" : "Pending",
-        lunas: finalLunas,
-        received: finalStatus === "Completed" ? true : order.received,
-        notes: finalNotes,
-      };
-    })();
+    const r = recalcPurchaseOrder(order, shippingTotal);
+
+    const updatedOrder: PurchaseOrderDetail = {
+      ...order,
+      ...r,
+      ...(order.category === "Others"
+        ? { shippingFeePercent: parseFormattedNumber(form.shippingFeePercent) }
+        : {}),
+      arrivalDate: new Date(form.date).toLocaleDateString("id-ID"),
+      status: finalStatus === "Completed" ? "Completed" : "Pending",
+      lunas: finalLunas,
+      received: finalStatus === "Completed" ? true : editingId ? false : order.received,
+      notes: finalNotes,
+    };
 
     const previousReceipt = editingId ? receipts.find((item) => item.id === editingId) : undefined;
 

@@ -269,7 +269,7 @@ export function RegisterProductModal({
                     <label><span className={labelClass}>Hole</span><input value={formData.hole ?? ""} onChange={(e) => update({ hole: e.target.value })} placeholder="cth: 5x114.3" className={fieldClass} /></label>
                     <label><span className={labelClass}>ET</span><input value={formData.et ?? ""} onChange={(e) => update({ et: e.target.value })} placeholder="cth: 35" inputMode="numeric" className={fieldClass} /></label>
                     <label><span className={labelClass}>Colour</span><input value={formData.colour ?? ""} onChange={(e) => update({ colour: e.target.value })} placeholder="cth: BMC / Matte Black" className={fieldClass} /></label>
-                    <label><span className={labelClass}>Nobes</span><input value={formData.nobes ?? ""} onChange={(e) => update({ nobes: e.target.value })} placeholder="cth: 73.1 (Opsional)" className={fieldClass} /></label>
+                    <label><span className={labelClass}>Notes</span><input value={formData.nobes ?? ""} onChange={(e) => update({ nobes: e.target.value })} placeholder="cth: 73.1 (Opsional)" className={fieldClass} /></label>
                     <label><span className={labelClass}>Stok</span><input value={formData.stok} onChange={(e) => update({ stok: e.target.value })} placeholder="0" type="number" min={0} className={fieldClass} /></label>
                     <label><span className={labelClass}>Standar Price (Rp)</span><input value={formData.standarPrice ?? ""} onChange={(e) => update({ standarPrice: formatPriceInput(e.target.value) })} placeholder="cth: 3.200.000" inputMode="numeric" className={fieldClass} /></label>
                   </>

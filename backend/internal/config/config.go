@@ -4,15 +4,49 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Config menampung seluruh konfigurasi runtime yang dibaca dari environment.
 type Config struct {
 	AppEnv      string
+	LogLevel    string
 	Port        string
 	CORSOrigins []string
+	DatabaseURL string
+	DBMaxConns  int32
+	DBMinConns  int32
 	RedisURL    string
+	JWT         JWTConfig
+	AESKey      string
+	OTP         OTPConfig
+	SMTP        SMTPConfig
 	Cloudinary  CloudinaryConfig
+}
+
+// JWTConfig mengatur penerbitan dan validasi token.
+type JWTConfig struct {
+	Secret          string
+	Issuer          string
+	AccessTokenTTL  time.Duration
+	RefreshTokenTTL time.Duration
+}
+
+// OTPConfig mengatur kode OTP yang dikirim lewat email.
+type OTPConfig struct {
+	Length      int
+	TTL         time.Duration
+	MaxAttempts int
+}
+
+// SMTPConfig menyimpan kredensial pengiriman email (OTP).
+type SMTPConfig struct {
+	Host     string
+	Port     int
+	Username string
+	Password string
+	From     string
+	FromName string
 }
 
 // CloudinaryConfig menyimpan kredensial Cloudinary.
@@ -27,9 +61,33 @@ type CloudinaryConfig struct {
 // pengembangan lokal. File .env sudah dimuat lebih dulu oleh main.
 func Load() Config {
 	return Config{
-		AppEnv:   getenv("APP_ENV", "development"),
-		Port:     getenv("PORT", "8088"),
-		RedisURL: getenv("REDIS_URL", "redis://127.0.0.1:6379/0"),
+		AppEnv:      getenv("APP_ENV", "development"),
+		LogLevel:    getenv("LOG_LEVEL", "warn"),
+		Port:        getenv("PORT", "8088"),
+		DatabaseURL: getenv("DATABASE_URL", "postgres://postgres@127.0.0.1:5432/wheelskopi?sslmode=disable"),
+		DBMaxConns:  int32(IntEnv("DB_MAX_CONNS", 25)),
+		DBMinConns:  int32(IntEnv("DB_MIN_CONNS", 5)),
+		RedisURL:    getenv("REDIS_URL", "redis://127.0.0.1:6379/0"),
+		JWT: JWTConfig{
+			Secret:          getenv("JWT_SECRET", ""),
+			Issuer:          getenv("JWT_ISSUER", "wheelskopi"),
+			AccessTokenTTL:  getduration("JWT_ACCESS_TTL", 15*time.Minute),
+			RefreshTokenTTL: getduration("JWT_REFRESH_TTL", 7*24*time.Hour),
+		},
+		AESKey: getenv("AES_KEY", ""),
+		OTP: OTPConfig{
+			Length:      IntEnv("OTP_LENGTH", 6),
+			TTL:         getduration("OTP_TTL", 5*time.Minute),
+			MaxAttempts: IntEnv("OTP_MAX_ATTEMPTS", 3),
+		},
+		SMTP: SMTPConfig{
+			Host:     getenv("MAIL_HOST", ""),
+			Port:     IntEnv("MAIL_PORT", 587),
+			Username: getenv("MAIL_USERNAME", ""),
+			Password: getenv("MAIL_PASSWORD", ""),
+			From:     getenv("MAIL_FROM", ""),
+			FromName: getenv("MAIL_FROM_NAME", "WheelsKopi"),
+		},
 		CORSOrigins: splitList(getenv(
 			"CORS_ORIGINS",
 			"http://localhost:3000,http://wheelskopi.localhost:3000,http://kokowheels.localhost:3000,http://golden.localhost:3000",
@@ -53,12 +111,34 @@ func (c CloudinaryConfig) Enabled() bool {
 	return c.CloudName != "" && c.APIKey != "" && c.APISecret != ""
 }
 
+// Enabled true bila alamat SMTP dan pengirim sudah diisi. Username/password
+// opsional agar relay lokal tanpa autentikasi (mis. Mailpit) tetap bisa dipakai.
+func (c SMTPConfig) Enabled() bool {
+	return c.Host != "" && c.Port > 0 && c.From != ""
+}
+
 func getenv(key, fallback string) string {
 	if value, ok := os.LookupEnv(key); ok && value != "" {
 		return value
 	}
 
 	return fallback
+}
+
+func getduration(key string, fallback time.Duration) time.Duration {
+	raw := getenv(key, "")
+
+	if raw == "" {
+		return fallback
+	}
+
+	value, err := time.ParseDuration(raw)
+
+	if err != nil {
+		return fallback
+	}
+
+	return value
 }
 
 func splitList(value string) []string {

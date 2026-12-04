@@ -1,0 +1,785 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import Link from "next/link";
+import { Eye, Pencil, Plus, Printer, ReceiptText, Search, Trash2, X } from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+import { useData } from "@/lib/context/data-context";
+import { useCan } from "@/lib/permissions";
+import { rupiah } from "@/lib/dashboard-data";
+import {
+  applyPurchaseOrderToStock,
+  applyReceiptToDistribusi,
+  findOrderForReceipt,
+  purchaseFinanceEntry,
+  receiptBelongsToOrder,
+  removeReceiptFromDistribusi,
+  upsertFinanceLedger,
+} from "@/lib/integration";
+import { todayInputDate } from "@/lib/transaction-data";
+import type { ReceiptPORecord } from "@/lib/warehouse-data";
+import type { PurchaseOrderDetail } from "@/lib/purchase-data";
+import { closeOnBackdrop } from "@/lib/modal";
+import { useModalDraft } from "@/lib/use-modal-draft";
+import { poColumns } from "@/app/purchase-orders/page";
+
+const thClass =
+  "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
+const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
+const fieldClass =
+  "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-ring/30";
+
+type ReceiptForm = {
+  number: string;
+  poId: string;
+  poNumber: string;
+  supplier: string;
+  address: string;
+  date: string;
+  status: "Pending" | "Completed";
+  shippingFee: string;
+  shippingFeePercent: string;
+  notes: string;
+};
+
+const emptyForm: ReceiptForm = {
+  number: "",
+  poId: "",
+  poNumber: "",
+  supplier: "",
+  address: "",
+  date: "",
+  status: "Pending",
+  shippingFee: "",
+  shippingFeePercent: "",
+  notes: "",
+};
+
+const formatNumberInput = (val: string) => {
+  const numberString = val.replace(/[^,\d]/g, "").toString();
+  const split = numberString.split(",");
+  const sisa = split[0].length % 3;
+  let out = split[0].substr(0, sisa);
+  const ribuan = split[0].substr(sisa).match(/\d{3}/gi);
+  if (ribuan) {
+    const separator = sisa ? "." : "";
+    out += separator + ribuan.join(".");
+  }
+  return split[1] !== undefined ? out + "," + split[1] : out;
+};
+const parseFormattedNumber = (val: string) => Number(val.replace(/\./g, "")) || 0;
+const toInputDate = (value: string) => {
+  if (!value || value === "-") return todayInputDate();
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return todayInputDate();
+  return date.toISOString().slice(0, 10);
+};
+const money = (v: number) => rupiah.format(v);
+
+/** ID receipt baru. Dipanggil dari handler simpan, bukan saat render. */
+const newReceiptId = () => `RCP-${Date.now()}`;
+
+const PENDING_NOTE = "Belum sampek / Pending";
+const DONE_NOTE = "Barang sudah sampai";
+
+/**
+ * Notes/Keterangan otomatis mengikuti status receipt. Catatan yang diketik
+ * manual oleh user tidak ditimpa; hanya teks otomatis yang diganti.
+ */
+function autoNote(status: "Pending" | "Completed", current: string | undefined): string {
+  const text = (current ?? "").trim();
+
+  if (status === "Completed") {
+    return !text || text === PENDING_NOTE ? DONE_NOTE : text;
+  }
+
+  return !text || text === DONE_NOTE ? PENDING_NOTE : text;
+}
+
+/**
+ * Modal Toko milik PO yang dipakai sebagai dasar rumus UP. Nilai yang sama
+ * dengan Modal/Set dianggap hasil isi otomatis sebelumnya (bukan input manual),
+ * jadi dasarnya 0 agar UP tidak berubah jadi 0 saat receipt diedit ulang.
+ */
+function baseModalTokoOf(po: PurchaseOrderDetail): number {
+  const modalToko = po.modalToko || 0;
+
+  if (modalToko <= 0) return 0;
+
+  return Math.round(modalToko) === Math.round(po.modalPerSet || 0) ? 0 : modalToko;
+}
+
+/**
+ * Total ongkir receipt. Others: otomatis = Shipping Fee Persen x Qty (tanpa input
+ * manual). Ban/Sorted: tetap memakai Shipping Fee Total yang diinput user.
+ */
+function shippingTotalFor(
+  order: PurchaseOrderDetail | undefined,
+  shippingFee: string,
+  shippingFeePercent: string,
+): number {
+  if (!order) return 0;
+
+  if (order.category === "Others") {
+    return Math.round(parseFormattedNumber(shippingFeePercent) * (order.qty || 0));
+  }
+
+  return parseFormattedNumber(shippingFee);
+}
+
+/** Nilai awal field Shipping Fee Persen (per set) untuk form; kosong bila belum ada ongkir. */
+function percentInputOf(order: PurchaseOrderDetail | undefined, shippingTotal: number): string {
+  if (!order || order.category !== "Others") return "";
+
+  const perSet = order.shippingFeePercent || (order.qty > 0 ? Math.round(shippingTotal / order.qty) : 0);
+
+  return perSet > 0 ? formatNumberInput(String(Math.round(perSet))) : "";
+}
+
+function recalcPurchaseOrder(po: PurchaseOrderDetail, shippingTotal: number) {
+  const qty = po.qty || 0;
+  const rawsPriceAfterDiskon = po.category === "Others"
+    ? po.rawsPriceAfterDiskon ?? po.rawPriceAfterDisc ?? po.rawPrice ?? 0
+    : po.rawPrice || po.standarPrice || 0;
+  const shipFeePerSet = qty > 0 ? Math.round(shippingTotal / qty) : 0;
+  const subModalPT = rawsPriceAfterDiskon + shippingTotal;
+  const modalPercent = qty > 0 ? subModalPT / qty : 0;
+  // Rumus UP tetap: Modal/Set - Modal Toko dasar (milik PO). Bila PO belum punya
+  // Modal Toko (atau nilainya hasil isi otomatis sebelumnya), dasarnya 0 sehingga
+  // UP = Modal/Set, lalu Modal Toko otomatis terisi dengan nilai UP tersebut.
+  const baseModalToko = baseModalTokoOf(po);
+  const up = modalPercent - baseModalToko;
+  const modalToko = baseModalToko > 0 ? baseModalToko : up;
+  const subTotal = subModalPT;
+  const modalPerSet = modalPercent;
+  return {
+    rawsPriceAfterDiskon,
+    shippingFee: shippingTotal,
+    shipFeePerSet,
+    subTotal,
+    modalPerSet,
+    modalToko,
+    up,
+  };
+}
+
+export default function ReceiptPurchaseOrderPage() {
+  const { purchaseOrders, setPurchaseOrders, receipts, setReceipts, setProducts, setFinanceStores, suppliers } = useData();
+  const can = useCan();
+  const [isOpen, setIsOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<ReceiptPORecord | null>(null);
+  const [search, setSearch] = useState("");
+  const [categoryFilter, setCategoryFilter] = useState<"Semua" | "Ban" | "Others" | "Sorted">("Semua");
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const { form, setForm, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
+
+  const selectedOrder = useMemo(
+    () => purchaseOrders.find((e) => e.id === form.poId),
+    [purchaseOrders, form.poId],
+  );
+  const viewingOrder = useMemo(
+    () => (viewing ? findOrderForReceipt(purchaseOrders, viewing) : undefined),
+    [purchaseOrders, viewing],
+  );
+  const derived = useMemo(() => {
+    if (!selectedOrder) return null;
+    const shippingTotal = shippingTotalFor(selectedOrder, form.shippingFee, form.shippingFeePercent);
+    // Modal Toko diisi otomatis oleh sistem dari UP (bukan input manual).
+    return recalcPurchaseOrder(selectedOrder, shippingTotal);
+  }, [selectedOrder, form.shippingFee, form.shippingFeePercent]);
+
+  const isOthersOrder = selectedOrder?.category === "Others";
+  const shippingTotalView = shippingTotalFor(selectedOrder, form.shippingFee, form.shippingFeePercent);
+
+  const filteredReceipts = useMemo(() => {
+    const keyword = search.trim().toLowerCase();
+    return receipts.filter((receipt) => {
+      const order = findOrderForReceipt(purchaseOrders, receipt);
+      if (categoryFilter !== "Semua" && order?.category !== categoryFilter) return false;
+      if (!keyword) return true;
+      return [
+        receipt.number,
+        receipt.poNumber,
+        receipt.supplier,
+        receipt.address,
+        order?.category ?? "",
+        order?.item ?? "",
+        order?.kodeBarang ?? "",
+      ].some((value) => String(value).toLowerCase().includes(keyword));
+    });
+  }, [receipts, purchaseOrders, categoryFilter, search]);
+
+  const openCreate = () => {
+    setEditingId(null);
+    startCreate({ ...emptyForm, date: todayInputDate() });
+    setError("");
+    setIsOpen(true);
+  };
+
+  const handlePoChange = (poId: string) => {
+    const order = purchaseOrders.find((e) => e.id === poId);
+    const poNumber = order?.number ?? "";
+    const shippingTotal = Number(order?.shippingFee) || 0;
+    const isSelesai = shippingTotal > 0;
+    setForm((c) => ({
+      ...c,
+      poId,
+      poNumber,
+      supplier: order?.supplier ?? c.supplier,
+      address: order?.deliverTo ?? c.address,
+      number: c.number || (poNumber ? `RCP-${poNumber.replace("PO-", "")}` : ""),
+      status: isSelesai ? "Completed" : "Pending",
+      shippingFee: isSelesai ? formatNumberInput(String(shippingTotal)) : "",
+      shippingFeePercent: percentInputOf(order, shippingTotal),
+      notes: autoNote(isSelesai ? "Completed" : "Pending", c.notes),
+    }));
+  };
+
+  const openEdit = (receipt: ReceiptPORecord) => {
+    const order = findOrderForReceipt(purchaseOrders, receipt);
+    setEditingId(receipt.id);
+    startEdit({
+      number: receipt.number,
+      poId: order?.id ?? "",
+      poNumber: receipt.poNumber,
+      supplier: receipt.supplier,
+      address: receipt.address,
+      date: toInputDate(receipt.date),
+      status: receipt.status,
+      shippingFee: formatNumberInput(String(receipt.shippingFee ?? order?.shippingFee ?? 0)),
+      shippingFeePercent: percentInputOf(order, receipt.shippingFee ?? order?.shippingFee ?? 0),
+      notes: autoNote(receipt.status, receipt.notes),
+    });
+    setError("");
+    setIsOpen(true);
+  };
+
+  const handleDelete = (receipt: ReceiptPORecord) => {
+    if (!window.confirm(`Hapus Receipt PO ${receipt.number}?`)) return;
+    const order = findOrderForReceipt(purchaseOrders, receipt);
+    setReceipts((current) => current.filter((item) => item.id !== receipt.id));
+    if (order) {
+      // Receipt dihapus -> PO terkait ikut dihapus (bukan dikembalikan ke Pending).
+      setPurchaseOrders((current) => current.filter((item) => item.id !== order.id));
+    }
+    if (receipt.status === "Completed") {
+      // Kurangi stok dan hapus barisnya dari Iventory Menu Distribusi.
+      setProducts((current) => removeReceiptFromDistribusi(current, receipt, order));
+    }
+  };
+
+  const handleCreate = (event: React.FormEvent) => {
+    event.preventDefault();
+    const order = purchaseOrders.find((e) => e.id === form.poId);
+    if (!order) { setError("Pilih PO terlebih dahulu."); return; }
+
+    const existingReceipt = receipts.find((item) => receiptBelongsToOrder(item, order, purchaseOrders));
+
+    if (!editingId && existingReceipt) {
+      setError(`Receipt untuk PO ${form.poNumber} sudah ada. Silakan edit receipt tersebut.`);
+
+      return;
+    }
+
+    const shippingTotal = shippingTotalFor(order, form.shippingFee, form.shippingFeePercent);
+    const finalStatus = shippingTotal > 0 ? "Completed" : form.status;
+    const finalLunas: PurchaseOrderDetail["lunas"] = finalStatus === "Completed" ? "Lunas" : "Tidak Lunas";
+    if (finalStatus === "Completed" && order.received && !editingId) {
+      setError("PO ini sudah selesai diterima.");
+      return;
+    }
+    if (finalStatus === "Completed" && shippingTotal <= 0) {
+      setError(
+        order.category === "Others"
+          ? "Shipping Fee Persen wajib diisi untuk status Selesai."
+          : "Shipping Fee / Ongkir wajib diisi untuk status Selesai.",
+      );
+      return;
+    }
+
+    const finalNotes = autoNote(finalStatus, form.notes);
+    const shipFeePerSet = order.qty > 0 ? Math.round(shippingTotal / order.qty) : 0;
+
+    // Siapkan update PO (ongkir/modal/UP/dates) - bisa diisi walau Pending, final saat Completed
+    const updatedOrder: PurchaseOrderDetail = (() => {
+      if (order.category === "Others") {
+        const r = recalcPurchaseOrder(order, shippingTotal);
+        return {
+          ...order,
+          ...r,
+          shippingFeePercent: parseFormattedNumber(form.shippingFeePercent),
+          arrivalDate: new Date(form.date).toLocaleDateString("id-ID"),
+          status: finalStatus === "Completed" ? "Completed" : "Pending",
+          lunas: finalLunas,
+          received: finalStatus === "Completed" ? true : editingId ? false : order.received,
+          notes: finalNotes,
+        };
+      }
+      return {
+        ...order,
+        shippingFee: shippingTotal,
+        shipFeePerSet,
+        arrivalDate: new Date(form.date).toLocaleDateString("id-ID"),
+        status: finalStatus === "Completed" ? "Completed" : "Pending",
+        lunas: finalLunas,
+        received: finalStatus === "Completed" ? true : order.received,
+        notes: finalNotes,
+      };
+    })();
+
+    const previousReceipt = editingId ? receipts.find((item) => item.id === editingId) : undefined;
+
+    const receipt: ReceiptPORecord = {
+      id: editingId ?? newReceiptId(),
+      number: form.number,
+      poNumber: order.number,
+      poId: order.id,
+      supplier: form.supplier || order.supplier,
+      address: form.address || order.deliverTo,
+      date: new Date(form.date).toLocaleDateString("id-ID"),
+      status: finalStatus,
+      shippingFee: shippingTotal || undefined,
+      notes: finalNotes,
+      sentToDistribusi: finalStatus === "Completed",
+    };
+
+    setReceipts((c) => editingId ? c.map((item) => (item.id === editingId ? receipt : item)) : [receipt, ...c]);
+
+    if (finalStatus === "Completed" && !order.received) {
+      // Selesai: update PO, tambah stok, lalu otomatis masukkan ke Menu Distribusi.
+      setPurchaseOrders((c) => c.map((e) => (e.id === order.id ? updatedOrder : e)));
+      setProducts((c) => {
+        const withStock = applyPurchaseOrderToStock(c, { ...updatedOrder, received: false });
+
+        return applyReceiptToDistribusi(withStock, updatedOrder, receipt);
+      });
+      setFinanceStores((c) =>
+        upsertFinanceLedger(c, {
+          store: updatedOrder.deliverTo,
+          date: updatedOrder.date,
+          entries: [purchaseFinanceEntry(updatedOrder)],
+        }),
+      );
+    } else {
+      // Pending/draft penerimaan: simpan update ongkir/modal ke PO tanpa proses stok/finance
+      setPurchaseOrders((c) => c.map((e) => (e.id === order.id ? updatedOrder : e)));
+
+      if (finalStatus === "Completed") {
+        // Sinkronkan harga/ongkir Receipt PO ke produk Distribusi tanpa menambah stok lagi.
+        setProducts((c) => applyReceiptToDistribusi(c, updatedOrder, receipt));
+      }
+
+      if (finalStatus !== "Completed" && editingId && previousReceipt?.status === "Completed" && order.received) {
+        setProducts((current) => current.map((product) =>
+          product.kodeBarang === order.kodeBarang || product.namaBarang.toLowerCase() === order.item.toLowerCase()
+            ? { ...product, stok: Math.max(0, product.stok - order.qty) }
+            : product));
+      }
+    }
+
+    if (finalStatus === "Completed" && !previousReceipt?.sentToDistribusi) {
+      setNotice(`${receipt.number} otomatis masuk ke Menu Distribusi.`);
+    }
+
+    setIsOpen(false);
+    discardDraft();
+  };
+
+  // Lebar modal Edit/Create menyesuaikan panjang angka agar nilai besar tidak saling menabrak.
+  const rawsPriceText = selectedOrder
+    ? money((selectedOrder.rawsPriceAfterDiskon ?? selectedOrder.rawPriceAfterDisc ?? selectedOrder.rawPrice) || 0)
+    : "";
+  const longestValue = derived && selectedOrder
+    ? Math.max(
+        rawsPriceText.length,
+        money(shippingTotalView).length,
+        money(derived.shipFeePerSet).length,
+        money(derived.subTotal).length,
+        money(derived.modalPerSet).length,
+        money(derived.up).length,
+        money(derived.modalToko).length,
+        form.shippingFeePercent.length,
+        form.shippingFee.length,
+      )
+    : 0;
+  const modalMaxWidth = `min(95vw, ${Math.max(42, Math.round(4 * (longestValue * 0.6 + 2.5) + 4))}rem)`;
+
+  return (
+    <AppShell>
+      <div className="w-full space-y-6">
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">Transaction</p>
+            <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Receipt Purchase Order</h1>
+            <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+              Catat penerimaan PO. Status <b>Pending</b> = barang belum sampai (ongkir/UP bisa diisi nanti). Status <b>Selesai</b> = barang diterima, ongkir final, stok & finance ter-update realtime.
+            </p>
+          </div>
+          {can("receipt", "input") && (
+            <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-transform hover:-translate-y-0.5">
+              <Plus className="size-4" />
+              Create Receipt PO
+            </button>
+          )}
+        </header>
+
+        <div className="surface flex flex-wrap items-center gap-3 p-3">
+          <div className="relative min-w-[240px] flex-1">
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Cari nomor receipt, PO, supplier, atau barang..."
+              className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none focus:border-primary/50"
+            />
+          </div>
+          <div className="flex items-center gap-1 rounded-xl border border-border bg-background/70 p-1">
+            {(["Semua", "Ban", "Others", "Sorted"] as const).map((category) => (
+              <button
+                key={category}
+                type="button"
+                onClick={() => setCategoryFilter(category)}
+                className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${categoryFilter === category ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {category}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {notice && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-primary-soft px-4 py-3 text-xs font-medium text-accent-foreground">
+            <span>{notice}</span>
+            <div className="flex items-center gap-3">
+              <Link href="/distribusi" className="font-semibold text-primary underline underline-offset-2">
+                Lihat di Menu Distribusi
+              </Link>
+              <button type="button" onClick={() => setNotice("")} className="rounded-lg p-1 hover:bg-black/5">
+                <X className="size-3.5" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="surface overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[4200px] text-left">
+              <thead className="border-b border-border bg-muted/60">
+                <tr>
+                  <th className={thClass}>Number Receipt</th>
+                  <th className={thClass}>Number PO</th>
+                  <th className={thClass}>Keterangan</th>
+                  {poColumns.map((column) => (
+                    <th
+                      key={`header-${column.key}`}
+                      className={`${thClass} ${column.align === "right" ? "text-right" : column.align === "center" ? "text-center" : ""}`}
+                    >
+                      {column.label}
+                    </th>
+                  ))}
+                  <th className={`${thClass} text-center`}>Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border/70">
+                {filteredReceipts.map((receipt) => {
+                  const linkedOrder = findOrderForReceipt(purchaseOrders, receipt);
+                  return (
+                    <tr key={receipt.id} className="transition-colors hover:bg-muted/40">
+                      <td className={tdClass}>
+                        <div className="flex items-center gap-3">
+                          <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                            <ReceiptText className="size-4" />
+                          </span>
+                          <span className="font-mono font-semibold">{receipt.number}</span>
+                        </div>
+                      </td>
+                      <td className={`${tdClass} font-mono text-muted-foreground`}>{receipt.poNumber}</td>
+                      <td className={`${tdClass} max-w-64 truncate text-muted-foreground`}>
+                        {autoNote(receipt.status, receipt.notes)}
+                      </td>
+                      {poColumns.map((column) => {
+                        const value = linkedOrder ? column.value(linkedOrder) : "-";
+                        return (
+                          <td
+                            key={`cell-${column.key}`}
+                            className={`${tdClass} ${column.align === "right" ? "text-right font-mono tabular-nums" : column.align === "center" ? "text-center" : ""}`}
+                          >
+                            {column.key === "status" ? (
+                              <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${value === "Selesai" || value === "Completed" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
+                                {value}
+                              </span>
+                            ) : (
+                              value
+                            )}
+                          </td>
+                        );
+                      })}
+                      <td className={`${tdClass} text-center`}>
+                        <div className="flex justify-center gap-2">
+                          <button type="button" className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90" title="Print receipt">
+                            <Printer className="size-4" />
+                          </button>
+                          <button type="button" onClick={() => setViewing(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-foreground" title="View receipt">
+                            <Eye className="size-4" />
+                          </button>
+                          {can("receipt", "input") && (
+                            <>
+                              <button type="button" onClick={() => openEdit(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-primary" title="Edit receipt">
+                                <Pencil className="size-4" />
+                              </button>
+                              <button type="button" onClick={() => handleDelete(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-danger" title="Hapus receipt">
+                                <Trash2 className="size-4" />
+                              </button>
+                            </>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {isOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop"
+          onMouseDown={closeOnBackdrop(() => {
+            preserveDraft();
+            setIsOpen(false);
+          })}
+        >
+          <div
+            style={{ maxWidth: modalMaxWidth }}
+            className="max-h-[90vh] w-full overflow-y-auto rounded-2xl p-6 transition-[max-width] duration-300 liquid-glass"
+          >
+            <div className="mb-5 flex items-center justify-between">
+              <h2 className="font-display text-lg font-semibold">{editingId ? "Edit Receipt PO" : "Create Receipt PO"}</h2>
+              <button type="button" onClick={() => {
+                  discardDraft();
+                  setIsOpen(false);
+                }} className="text-muted-foreground hover:text-danger">
+                <X className="size-5" />
+              </button>
+            </div>
+            <form onSubmit={handleCreate} className="space-y-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Number Receipt</span>
+                  <input required value={form.number} onChange={(e) => setForm({ ...form, number: e.target.value })} className={fieldClass} placeholder="RCP-2604" />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Number PO</span>
+                  <select required value={form.poId} onChange={(e) => handlePoChange(e.target.value)} className={fieldClass}>
+                    <option value="">Pilih nomor PO</option>
+                    {purchaseOrders.map((order) => (
+                      <option key={order.id} value={order.id}>
+                        {order.number} — {order.supplier} ({order.received ? "Selesai" : order.status})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Status</span>
+                  <select value={form.status} onChange={(e) => {
+                      const status = e.target.value as "Pending" | "Completed";
+                      setForm({ ...form, status, notes: autoNote(status, form.notes) });
+                    }} className={fieldClass}>
+                    <option value="Pending">Pending (barang belum sampai)</option>
+                    <option value="Completed">Selesai (barang diterima)</option>
+                  </select>
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Tanggal Terima / Arrival</span>
+                  <input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className={fieldClass} />
+                </label>
+                <label className="space-y-1.5 text-sm sm:col-span-2">
+                  <span className="font-medium">Supplier</span>
+                  <select required value={form.supplier} onChange={(e) => setForm({ ...form, supplier: e.target.value })} className={fieldClass}>
+                    <option value="">Pilih supplier</option>
+                    {form.supplier && !suppliers.some((item) => item.name === form.supplier) && (
+                      <option value={form.supplier}>{form.supplier}</option>
+                    )}
+                    {suppliers.map((item) => (
+                      <option key={item.id} value={item.name}>
+                        {item.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="space-y-1.5 text-sm sm:col-span-2">
+                  <span className="font-medium">Alamat / Deliver To</span>
+                  <textarea required rows={2} value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} className={fieldClass} />
+                </label>
+              </div>
+
+              {selectedOrder && (
+                <div className="rounded-xl border border-border/70 bg-background/40 p-4 space-y-3">
+                  <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Data PO (realtime)</p>
+                  <div className="grid grid-cols-2 gap-2 break-all text-sm sm:grid-cols-4 [&>div]:min-w-0">
+                    <div><span className="text-muted-foreground">Item</span><div className="font-medium">{selectedOrder.item}</div></div>
+                    <div><span className="text-muted-foreground">Kategori</span><div className="font-medium">{selectedOrder.category}</div></div>
+                    <div><span className="text-muted-foreground">Qty</span><div className="font-medium">{selectedOrder.qty}</div></div>
+                    <div>
+                      <span className="text-muted-foreground">Raws Price After Diskon</span>
+                      <div className="font-medium">{rawsPriceText}</div>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">Shipping Fee Persen</span>
+                      <div className="font-medium">{money(isOthersOrder ? parseFormattedNumber(form.shippingFeePercent) : selectedOrder.shippingFeePercent || 0)}</div>
+                    </div>
+                    <div>
+                      <span className="text-muted-foreground">Shipping Fee PO</span>
+                      <div className="font-medium">{money(isOthersOrder ? shippingTotalView : selectedOrder.shippingFee || 0)}</div>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 [&>label]:min-w-0">
+                    {isOthersOrder ? (
+                      <>
+                        <label className="space-y-1.5 text-sm">
+                          <span className="font-medium">Shipping Fee Persen</span>
+                          <input
+                            value={form.shippingFeePercent}
+                            onChange={(e) => {
+                              const shippingFeePercent = formatNumberInput(e.target.value);
+                              const isSelesai = parseFormattedNumber(shippingFeePercent) > 0;
+                              setForm({
+                                ...form,
+                                shippingFeePercent,
+                                status: isSelesai ? "Completed" : "Pending",
+                                notes: autoNote(isSelesai ? "Completed" : "Pending", form.notes),
+                              });
+                            }}
+                            className={fieldClass}
+                            placeholder="isi saat barang sampai/ongkir final"
+                          />
+                          <span className="text-[11px] text-muted-foreground">Diisi manual oleh user (nilai per set).</span>
+                        </label>
+                        <label className="space-y-1.5 text-sm">
+                          <span className="font-medium">Shipping Fee Total / Ongkir (Rp)</span>
+                          <div className={`${fieldClass} cursor-not-allowed break-all bg-muted/50 text-muted-foreground`}>
+                            {money(shippingTotalView)}
+                          </div>
+                          <span className="text-[11px] text-muted-foreground">Otomatis = Shipping Fee Persen × Qty ({selectedOrder.qty}).</span>
+                        </label>
+                      </>
+                    ) : (
+                    <label className="space-y-1.5 text-sm">
+                      <span className="font-medium">Shipping Fee Total / Ongkir (Rp)</span>
+                      <input
+                        value={form.shippingFee}
+                        onChange={(e) => {
+                          const shippingFee = formatNumberInput(e.target.value);
+                          const isSelesai = parseFormattedNumber(shippingFee) > 0;
+                          setForm({
+                            ...form,
+                            shippingFee,
+                            status: isSelesai ? "Completed" : "Pending",
+                            notes: autoNote(isSelesai ? "Completed" : "Pending", form.notes),
+                          });
+                        }}
+                        className={fieldClass}
+                        placeholder="isi saat barang sampai/ongkir final"
+                      />
+                      <span className="text-[11px] text-muted-foreground">Ongkir dihitung per set (Qty {selectedOrder.qty})</span>
+                    </label>
+                    )}
+                    <label className="space-y-1.5 text-sm">
+                      <span className="font-medium">Modal Toko (Rp)</span>
+                      <div className={`${fieldClass} cursor-not-allowed break-all bg-muted/50 text-muted-foreground`}>
+                        {money(derived?.modalToko ?? 0)}
+                      </div>
+                      <span className="text-[11px] text-muted-foreground">Diisi otomatis oleh sistem (mengikuti nilai UP).</span>
+                    </label>
+                  </div>
+                  {derived && (
+                    <div className="grid grid-cols-2 gap-2 break-all text-sm sm:grid-cols-4 rounded-lg bg-muted/40 p-3 [&>div]:min-w-0">
+                      <div><span className="text-muted-foreground text-xs">Shipfee/Set</span><div className="font-semibold">{money(derived.shipFeePerSet)}</div></div>
+                      <div><span className="text-muted-foreground text-xs">Sub Modal PT</span><div className="font-semibold">{money(derived.subTotal)}</div></div>
+                      <div><span className="text-muted-foreground text-xs">Modal %</span><div className="font-semibold">{money(derived.modalPerSet)}</div></div>
+                      <div><span className="text-muted-foreground text-xs">UP</span><div className="font-semibold text-primary">{money(derived.up)}</div></div>
+                    </div>
+                  )}
+                  <p className="text-[11px] text-muted-foreground">Shipping Fee kosong = <b>Pending</b>. Shipping Fee terisi = <b>Selesai</b> dan produk otomatis masuk ke <b>Menu Distribusi</b>.</p>
+                </div>
+              )}
+
+              {error && <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
+
+              <div className="flex justify-end gap-3 pt-2">
+                <button type="button" onClick={() => {
+                    discardDraft();
+                    setIsOpen(false);
+                  }} className="rounded-xl border border-border px-4 py-2.5 text-sm font-medium hover:bg-muted">
+                  Batal
+                </button>
+                <button type="submit" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">
+                  {editingId ? "Simpan Perubahan" : "Simpan Receipt"}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {viewing && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop"
+          onMouseDown={closeOnBackdrop(() => setViewing(null))}
+        >
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl p-6 liquid-glass">
+            <div className="mb-4 flex items-start justify-between gap-4">
+              <div>
+                <h2 className="font-display text-lg font-semibold">Detail Receipt PO</h2>
+                <p className="text-xs text-muted-foreground">{viewing.number} - {viewing.poNumber}</p>
+              </div>
+              <button type="button" onClick={() => setViewing(null)} className="text-muted-foreground hover:text-danger">
+                <X className="size-5" />
+              </button>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {[
+                ["Number Receipt", viewing.number],
+                ["Number PO", viewing.poNumber],
+                ["Supplier", viewing.supplier],
+                ["Alamat", viewing.address],
+                ["Tanggal", viewing.date],
+                ["Status", viewing.status === "Completed" ? "Selesai" : "Pending"],
+                ["Shipping Fee", viewing.shippingFee != null ? money(viewing.shippingFee) : "-"],
+              ].map(([label, value]) => (
+                <div key={String(label)} className="rounded-xl border border-border bg-background/50 px-3 py-2">
+                  <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{String(label)}</p>
+                  <p className="mt-1 break-words text-sm font-medium">{String(value)}</p>
+                </div>
+              ))}
+              <div className="rounded-xl border border-border bg-background/50 px-3 py-2 sm:col-span-2 lg:col-span-2">
+                <p className="text-[10px] uppercase tracking-wide text-muted-foreground">Notes</p>
+                <p className="mt-1 whitespace-pre-wrap break-words text-sm font-medium">{viewing.notes || "-"}</p>
+              </div>
+            </div>
+            {viewingOrder && (
+              <>
+                <p className="mt-5 mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Data Purchase Order</p>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {poColumns.map((column) => (
+                    <div key={column.key} className="rounded-xl border border-border bg-background/50 px-3 py-2">
+                      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
+                        {viewingOrder.category === "Ban" && column.banLabel ? column.banLabel : column.label}
+                      </p>
+                      <p className="mt-1 break-words text-sm font-medium">{column.value(viewingOrder)}</p>
+                    </div>
+                  ))}
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

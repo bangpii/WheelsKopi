@@ -1,0 +1,583 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { Plus, Edit, Trash2, X, History, Upload, Building2, User, FileText, Download, ExternalLink } from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+import { useData } from "@/lib/context/data-context";
+import { useCan } from "@/lib/permissions";
+import { closeOnBackdrop } from "@/lib/modal";
+import { useModalDraft } from "@/lib/use-modal-draft";
+
+interface SupplierData {
+  id: string;
+  tipe: "Perorangan" | "Badan Usaha";
+  name: string;
+  contactPerson: string;
+  email: string;
+  primaryPhone: string;
+  phone: string;
+  fileDokumen: string; // Menyimpan nama file KTP/NPWP
+  /** Isi file (data URL) agar bisa dipratinjau. Supplier lama hanya punya nama file. */
+  fileDokumenData?: string;
+  createdAt: string;
+  history: string[];
+}
+
+interface SupplierFormData {
+  tipe: "Perorangan" | "Badan Usaha";
+  name: string;
+  contactPerson: string;
+  email: string;
+  primaryPhone: string;
+  phone: string;
+  fileDokumen: string;
+  fileDokumenData: string;
+}
+
+const emptyForm: SupplierFormData = {
+  tipe: "Perorangan",
+  name: "",
+  contactPerson: "",
+  email: "",
+  primaryPhone: "",
+  phone: "",
+  fileDokumen: "",
+  fileDokumenData: ""
+};
+
+const MAX_IMAGE_SIZE = 1400;
+
+const MAX_PDF_BYTES = 1.5 * 1024 * 1024;
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error("File tidak dapat dibaca."));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImage(file: File): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+
+    image.onload = () => {
+      URL.revokeObjectURL(url);
+      resolve(image);
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error("File gambar tidak dapat dibaca."));
+    };
+    image.src = url;
+  });
+}
+
+// Gambar dikecilkan & dikompres agar tidak memenuhi kuota localStorage (±5 MB per browser).
+async function compressImage(file: File): Promise<string> {
+  const image = await loadImage(file);
+  const longest = Math.max(image.naturalWidth, image.naturalHeight);
+
+  if (!longest) throw new Error("File gambar tidak valid.");
+
+  const scale = Math.min(1, MAX_IMAGE_SIZE / longest);
+  const canvas = document.createElement("canvas");
+
+  canvas.width = Math.round(image.naturalWidth * scale);
+  canvas.height = Math.round(image.naturalHeight * scale);
+
+  const context = canvas.getContext("2d");
+
+  if (!context) throw new Error("Browser tidak mendukung pemrosesan gambar.");
+
+  context.fillStyle = "#ffffff";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  context.drawImage(image, 0, 0, canvas.width, canvas.height);
+
+  return canvas.toDataURL("image/jpeg", 0.82);
+}
+
+async function readDocument(file: File): Promise<string> {
+  if (file.type.startsWith("image/")) return compressImage(file);
+
+  if (file.type === "application/pdf") {
+    if (file.size > MAX_PDF_BYTES) {
+      throw new Error("Ukuran PDF maksimal 1,5 MB. Kompres PDF atau upload dalam bentuk gambar.");
+    }
+
+    return readFileAsDataUrl(file);
+  }
+
+  throw new Error("Format file harus gambar (JPG/PNG) atau PDF.");
+}
+
+function dataUrlToBlobUrl(dataUrl: string): string {
+  const [header, body = ""] = dataUrl.split(",");
+  const mime = header.match(/^data:(.*?);base64$/)?.[1] ?? "application/octet-stream";
+  const binary = atob(body);
+  const bytes = new Uint8Array(binary.length);
+
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+
+  return URL.createObjectURL(new Blob([bytes], { type: mime }));
+}
+
+interface DetailFieldProps {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}
+
+function DetailField({ label, className, children }: DetailFieldProps) {
+  return (
+    <div className={`rounded-xl border border-border bg-background/50 px-3 py-2 ${className ?? ""}`.trim()}>
+      <p className="text-[10px] uppercase tracking-wide text-muted-foreground">{label}</p>
+      <div className="mt-1 break-words text-sm font-medium">{children}</div>
+    </div>
+  );
+}
+
+interface HistoryEntry {
+  time: string;
+  text: string;
+}
+
+// Riwayat disimpan sebagai "[waktu] keterangan"; pisahkan agar waktu bisa tampil terpisah.
+function splitHistory(entry: string): HistoryEntry {
+  const match = entry.match(/^\[(.+?)\]\s*(.*)$/);
+
+  if (!match) return { time: "", text: entry };
+
+  return { time: match[1], text: match[2] };
+}
+
+interface DocumentPreviewProps {
+  name: string;
+  data?: string;
+  label: string;
+}
+
+function DocumentPreview({ name, data, label }: DocumentPreviewProps) {
+  const [blobUrl, setBlobUrl] = useState("");
+  const isImage = Boolean(data?.startsWith("data:image/"));
+
+  useEffect(() => {
+    if (!data) return;
+
+    let next = "";
+
+    try {
+      next = dataUrlToBlobUrl(data);
+    } catch {
+      return;
+    }
+
+    setBlobUrl(next);
+
+    return () => {
+      URL.revokeObjectURL(next);
+      setBlobUrl("");
+    };
+  }, [data]);
+
+  if (!name) {
+    return (
+      <div className="rounded-xl border border-dashed border-border bg-background/50 px-4 py-8 text-center text-sm italic text-muted-foreground">
+        Belum ada dokumen yang diupload.
+      </div>
+    );
+  }
+
+  if (!data) {
+    return (
+      <div className="flex flex-col items-center gap-2 rounded-xl border border-dashed border-border bg-background/50 px-4 py-8 text-center">
+        <FileText className="size-8 text-muted-foreground" />
+        <p className="break-all text-sm font-medium">{name}</p>
+        <p className="max-w-sm text-xs leading-5 text-muted-foreground">
+          Pratinjau tidak tersedia karena dokumen ini diupload sebelum fitur pratinjau ada (hanya nama file yang tersimpan). Edit supplier lalu upload ulang {label} untuk menampilkannya.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="overflow-hidden rounded-xl border border-border bg-background/50">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <span className="flex min-w-0 items-center gap-2 text-xs font-medium">
+          <FileText className="size-4 shrink-0 text-primary" />
+          <span className="truncate">{name}</span>
+        </span>
+        <div className="flex gap-2">
+          {blobUrl && (
+            <a href={blobUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted">
+              <ExternalLink className="size-3.5" /> Buka
+            </a>
+          )}
+          <a href={data} download={name} className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1 text-xs font-medium transition-colors hover:bg-muted">
+            <Download className="size-3.5" /> Unduh
+          </a>
+        </div>
+      </div>
+
+      {isImage ? (
+        <div className="flex max-h-[55vh] justify-center overflow-auto bg-muted/30 p-3">
+          {/* eslint-disable-next-line @next/next/no-img-element -- data URL dari upload user, tidak bisa lewat next/image */}
+          <img src={data} alt={`${label} - ${name}`} className="h-auto max-w-full rounded-lg object-contain" />
+        </div>
+      ) : blobUrl ? (
+        <iframe src={blobUrl} title={`${label} - ${name}`} className="h-[55vh] w-full bg-white" />
+      ) : null}
+    </div>
+  );
+}
+
+export default function SuppliersPage() {
+  const { suppliers, setSuppliers } = useData();
+  const can = useCan();
+
+  const [isModalOpen, setIsModalOpen] = useState(false);
+  const [editingSupplier, setEditingSupplier] = useState<SupplierData | null>(null);
+
+  const { form: formData, setForm: setFormData, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
+
+  const [viewSupplier, setViewSupplier] = useState<SupplierData | null>(null);
+  const [search, setSearch] = useState("");
+
+  const handleAddClick = () => {
+    setEditingSupplier(null);
+    startCreate(emptyForm);
+    setIsModalOpen(true);
+  };
+
+  const handleEditClick = (supplier: SupplierData) => {
+    setEditingSupplier(supplier);
+    startEdit({
+      tipe: supplier.tipe,
+      name: supplier.name, 
+      contactPerson: supplier.contactPerson, 
+      email: supplier.email, 
+      primaryPhone: supplier.primaryPhone, 
+      phone: supplier.phone,
+      fileDokumen: supplier.fileDokumen || "",
+      fileDokumenData: supplier.fileDokumenData ?? ""
+    });
+    setIsModalOpen(true);
+  };
+
+  const handleDelete = (id: string) => {
+    if (confirm("Apakah Anda yakin ingin menghapus supplier ini?")) {
+      setSuppliers(suppliers.filter((s: SupplierData) => s.id !== id)); 
+    }
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!formData.fileDokumen) {
+      alert(`Mohon upload dokumen ${formData.tipe === "Perorangan" ? "KTP" : "NPWP"} terlebih dahulu.`);
+
+      return;
+    }
+
+    const supplierData: SupplierData = {
+      id: editingSupplier ? editingSupplier.id : Date.now().toString(),
+      tipe: formData.tipe,
+      name: formData.name,
+      contactPerson: formData.contactPerson,
+      email: formData.email,
+      primaryPhone: formData.primaryPhone,
+      phone: formData.phone,
+      fileDokumen: formData.fileDokumen,
+      fileDokumenData: formData.fileDokumenData || undefined,
+      createdAt: editingSupplier ? editingSupplier.createdAt : new Date().toLocaleString(),
+      history: editingSupplier ? editingSupplier.history : ["Dibuat pada " + new Date().toLocaleString()],
+    };
+
+    if (editingSupplier) {
+      const changes: string[] = [];
+
+      if (editingSupplier.name !== formData.name) changes.push(`Nama: "${editingSupplier.name}" -> "${formData.name}"`);
+
+      if (editingSupplier.tipe !== formData.tipe) changes.push(`Tipe: "${editingSupplier.tipe}" -> "${formData.tipe}"`);
+
+      if (editingSupplier.contactPerson !== formData.contactPerson) changes.push(`Contact Person: "${editingSupplier.contactPerson}" -> "${formData.contactPerson}"`);
+
+      if (editingSupplier.email !== formData.email) changes.push(`Email: "${editingSupplier.email}" -> "${formData.email}"`);
+
+      if (editingSupplier.primaryPhone !== formData.primaryPhone) changes.push(`Primary Phone: "${editingSupplier.primaryPhone}" -> "${formData.primaryPhone}"`);
+
+      if (editingSupplier.phone !== formData.phone) changes.push(`Phone: "${editingSupplier.phone}" -> "${formData.phone}"`);
+
+      if (editingSupplier.fileDokumen !== formData.fileDokumen || (editingSupplier.fileDokumenData ?? "") !== formData.fileDokumenData) changes.push(`Dokumen: Diperbarui`);
+
+      if (changes.length > 0) {
+        supplierData.history = [`[${new Date().toLocaleString()}] Diubah: ${changes.join(", ")}`, ...supplierData.history];
+      }
+
+      setSuppliers(suppliers.map((s: SupplierData) => s.id === editingSupplier.id ? supplierData : s));
+    } else {
+      setSuppliers([...suppliers, supplierData]);
+    }
+
+    setIsModalOpen(false);
+    discardDraft();
+  };
+
+  const filteredSuppliers = suppliers.filter(
+    (s: SupplierData) => s.name.toLowerCase().includes(search.toLowerCase()) || s.contactPerson.toLowerCase().includes(search.toLowerCase())
+  );
+
+  return (
+    <AppShell>
+      <div className="w-full space-y-6">
+        
+        <div>
+          <h1 className="text-2xl font-bold text-foreground">Management Supplier</h1>
+          <p className="text-sm text-muted-foreground mt-1">Kelola data kontak, legalitas, dan informasi supplier Anda.</p>
+        </div>
+
+        <div className="glow-surface flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between bg-card p-4 rounded-xl border border-border shadow-sm">
+          {can("supplier", "input") && (
+            <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
+              <Plus className="size-4" /> Create Supplier
+            </button>
+          )}
+          
+          <div className="flex items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Cari:</span>
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Cari nama atau kontak..." />
+          </div>
+        </div>
+
+        <div className="surface overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+                <tr>
+                  <th className="px-5 py-4 font-semibold">Tipe</th>
+                  <th className="px-5 py-4 font-semibold">Nama</th>
+                  <th className="px-5 py-4 font-semibold">Contact Person</th>
+                  <th className="px-5 py-4 font-semibold">Email</th>
+                  <th className="px-5 py-4 font-semibold">Phone</th>
+                  <th className="px-5 py-4 font-semibold text-center">Dokumen</th>
+                  <th className="px-5 py-4 font-semibold text-center">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-border">
+                {filteredSuppliers.map((s: SupplierData) => (
+                  <tr key={s.id} className="hover:bg-muted/30 transition-colors">
+                    <td className="px-5 py-4">
+                       <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${s.tipe === "Badan Usaha" ? "bg-primary-soft text-primary" : "bg-green-100 text-green-700"}`}>
+                         {s.tipe === "Badan Usaha" ? <Building2 className="size-3" /> : <User className="size-3" />}
+                         {s.tipe}
+                       </span>
+                    </td>
+                    <td className="px-5 py-4 font-medium text-foreground">{s.name}</td>
+                    <td className="px-5 py-4 text-muted-foreground">{s.contactPerson}</td>
+                    <td className="px-5 py-4 text-muted-foreground">{s.email}</td>
+                    <td className="px-5 py-4 text-muted-foreground">
+                      <div>{s.primaryPhone}</div>
+                      <div className="text-xs text-muted-foreground">{s.phone}</div>
+                    </td>
+                    <td className="px-5 py-4 text-center">
+                      <button onClick={() => setViewSupplier(s)} className="text-xs text-primary underline hover:text-primary/80">Lihat File</button>
+                    </td>
+                    <td className="px-5 py-4">
+                      <div className="flex justify-center gap-2">
+                        {can("supplier", "edit") && (
+                          <button onClick={() => handleEditClick(s)} className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90 transition-colors" title="Edit"><Edit className="size-4" /></button>
+                        )}
+                        {can("supplier", "delete") && (
+                          <button onClick={() => handleDelete(s.id)} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700 transition-colors" title="Hapus"><Trash2 className="size-4" /></button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+                {filteredSuppliers.length === 0 && (
+                  <tr><td colSpan={7} className="px-5 py-12 text-center text-muted-foreground">Belum ada data supplier. Silakan klik &ldquo;Create Supplier&rdquo;.</td></tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      {/* ================= MODAL CREATE / EDIT ================= */}
+      {isModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop" onMouseDown={closeOnBackdrop(() => { preserveDraft(); setIsModalOpen(false); })}>
+          <div className="w-full max-w-lg rounded-2xl p-6 animate-[rise-in_0.3s_ease-out] max-h-[90vh] overflow-y-auto liquid-glass">
+            <div className="mb-6 flex items-center justify-between">
+              <h2 className="text-xl font-bold text-foreground">{editingSupplier ? "Edit Supplier" : "Tambah Supplier Baru"}</h2>
+              <button onClick={() => { discardDraft(); setIsModalOpen(false); }} className="text-muted-foreground hover:text-red-500 transition-colors"><X className="size-6" /></button>
+            </div>
+
+            <form onSubmit={handleSave} className="space-y-4">
+              
+              {/* PILIH TIPE SUPPLIER */}
+              <div>
+                <label className="mb-2 block text-sm font-medium text-foreground">Tipe Supplier</label>
+                <div className="flex gap-4">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="radio" name="tipe" value="Perorangan" checked={formData.tipe === "Perorangan"} onChange={() => setFormData({...formData, tipe: "Perorangan"})} className="text-primary focus:ring-primary" />
+                    <span className="text-sm text-foreground">Perorangan</span>
+                  </label>
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="radio" name="tipe" value="Badan Usaha" checked={formData.tipe === "Badan Usaha"} onChange={() => setFormData({...formData, tipe: "Badan Usaha"})} className="text-primary focus:ring-primary" />
+                    <span className="text-sm text-foreground">Badan / Organisasi</span>
+                  </label>
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-medium text-foreground">Nama {formData.tipe === "Perorangan" ? "Lengkap" : "Perusahaan"}</label>
+                <input required type="text" value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder={formData.tipe === "Perorangan" ? "Nama sesuai KTP" : "PT. Maju Jaya"} />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-medium text-foreground">Contact Person</label>
+                <input required type="text" value={formData.contactPerson} onChange={(e) => setFormData({...formData, contactPerson: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder="Nama PIC..." />
+              </div>
+
+              <div>
+                <label className="mb-2 block text-sm font-medium text-foreground">Email</label>
+                <input required type="email" value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder="supplier@email.com" />
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-foreground">No. Telepon Utama</label>
+                  <input required type="text" value={formData.primaryPhone} onChange={(e) => setFormData({...formData, primaryPhone: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder="0812..." />
+                </div>
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-foreground">No. Telepon Alternatif</label>
+                  <input type="text" value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder="021..." />
+                </div>
+              </div>
+
+              {/* UPLOAD DOKUMEN (KTP / NPWP) */}
+              <div className="border-t border-border pt-4">
+                <label className="mb-2 block text-sm font-medium text-foreground">
+                  Upload {formData.tipe === "Perorangan" ? "No. KTP" : "NPWP Perusahaan"} (Wajib)
+                </label>
+                <div className="flex items-center gap-4">
+                  <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted transition-colors">
+                    <Upload className="size-4" /> Pilih File
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      className="hidden"
+                      onChange={async (e) => {
+                        const input = e.target;
+                        const file = input.files?.[0];
+
+                        if (!file) return;
+
+                        try {
+                          const data = await readDocument(file);
+
+                          setFormData((current) => ({ ...current, fileDokumen: file.name, fileDokumenData: data }));
+                        } catch (error) {
+                          alert(error instanceof Error ? error.message : "Gagal membaca file.");
+                        }
+
+                        input.value = "";
+                      }}
+                    />
+                  </label>
+                  {formData.fileDokumen && (
+                    <div className="flex min-w-0 items-center gap-3">
+                      {formData.fileDokumenData.startsWith("data:image/") && (
+                        // eslint-disable-next-line @next/next/no-img-element -- data URL dari upload user
+                        <img src={formData.fileDokumenData} alt="Pratinjau dokumen" className="size-12 shrink-0 rounded-lg border border-border object-cover" />
+                      )}
+                      <span className="truncate text-sm text-green-600 dark:text-green-400 font-medium">
+                        File terpilih: {formData.fileDokumen}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </div>
+              
+              <div className="mt-8 flex justify-end gap-3 border-t border-border pt-4">
+                <button type="button" onClick={() => { discardDraft(); setIsModalOpen(false); }} className="rounded-lg px-5 py-2.5 text-sm font-medium text-muted-foreground hover:bg-muted transition-colors">Batal</button>
+                <button type="submit" className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm">Simpan</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL DETAIL SUPPLIER (dokumen & riwayat) */}
+      {viewSupplier && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop" onMouseDown={closeOnBackdrop(() => setViewSupplier(null))}>
+          <div className="max-h-[90vh] w-full max-w-3xl overflow-y-auto rounded-2xl p-6 animate-[rise-in_0.3s_ease-out] liquid-glass">
+            <div className="mb-5 flex items-start justify-between gap-4">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary-soft text-primary">
+                  {viewSupplier.tipe === "Badan Usaha" ? <Building2 className="size-5" /> : <User className="size-5" />}
+                </span>
+                <div className="min-w-0">
+                  <h2 className="font-display text-lg font-semibold">Detail Supplier</h2>
+                  <p className="truncate text-xs text-muted-foreground">{viewSupplier.name} - {viewSupplier.tipe}</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setViewSupplier(null)} className="text-muted-foreground transition-colors hover:text-danger" title="Tutup">
+                <X className="size-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              <DetailField label="Tipe">
+                <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-semibold ${viewSupplier.tipe === "Badan Usaha" ? "bg-primary-soft text-primary" : "bg-success-soft text-success"}`}>
+                  {viewSupplier.tipe === "Badan Usaha" ? <Building2 className="size-3" /> : <User className="size-3" />}
+                  {viewSupplier.tipe}
+                </span>
+              </DetailField>
+              <DetailField label="Nama">{viewSupplier.name}</DetailField>
+              <DetailField label="Contact Person">{viewSupplier.contactPerson || "-"}</DetailField>
+              <DetailField label="Email">{viewSupplier.email || "-"}</DetailField>
+              <DetailField label="Telepon Utama"><span className="font-mono">{viewSupplier.primaryPhone || "-"}</span></DetailField>
+              <DetailField label="Telepon Alternatif"><span className="font-mono">{viewSupplier.phone || "-"}</span></DetailField>
+              <DetailField label="Terdaftar Pada">{viewSupplier.createdAt || "-"}</DetailField>
+            </div>
+
+            <p className="mt-5 mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              Dokumen {viewSupplier.tipe === "Perorangan" ? "KTP" : "NPWP"}
+            </p>
+            <DocumentPreview
+              name={viewSupplier.fileDokumen}
+              data={viewSupplier.fileDokumenData}
+              label={viewSupplier.tipe === "Perorangan" ? "KTP" : "NPWP"}
+            />
+
+            <p className="mt-5 mb-2 flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <History className="size-3.5" /> Riwayat Perubahan
+            </p>
+            <ul className="max-h-48 divide-y divide-border/70 overflow-y-auto rounded-xl border border-border bg-background/50">
+              {viewSupplier.history?.map((hist, index) => {
+                const entry = splitHistory(hist);
+
+                return (
+                  <li key={index} className="flex items-start gap-3 px-3 py-2.5">
+                    <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary" />
+                    <div className="min-w-0">
+                      {entry.time && <p className="font-mono text-[10px] text-muted-foreground">{entry.time}</p>}
+                      <p className="break-words text-xs">{entry.text}</p>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        </div>
+      )}
+    </AppShell>
+  );
+}

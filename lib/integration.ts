@@ -1,0 +1,539 @@
+import type { Product } from "@/lib/context/data-context";
+import { ledgerFromRecord, ledgerTotals } from "@/lib/finance-store";
+import type { PurchaseOrderDetail } from "@/lib/purchase-data";
+import type {
+  FinanceLedgerEntry,
+  FinanceLedgerType,
+  FinanceStoreDayRecord,
+  SelloutRecord,
+} from "@/lib/transaction-data";
+import type { ReceiptPORecord } from "@/lib/warehouse-data";
+
+/**
+ * Membuat satu entri ledger Finance Store.
+ */
+export function makeLedgerEntry(
+  type: FinanceLedgerType,
+  ref: string,
+  description: string,
+  amount: number,
+  source: string,
+): FinanceLedgerEntry {
+  return {
+    id: `LED-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    type,
+    ref,
+    description,
+    amount,
+    source,
+  };
+}
+
+interface UpsertFinanceParams {
+  store: string;
+  date: string;
+  entries: FinanceLedgerEntry[];
+}
+
+/**
+ * Menambahkan entri ke Finance Store untuk kombinasi store + tanggal.
+ * Jika belum ada record hari itu, record baru dibuat. Hari yang sudah
+ * ditutup (Closed) tidak diubah.
+ */
+export function upsertFinanceLedger(
+  records: FinanceStoreDayRecord[],
+  params: UpsertFinanceParams,
+): FinanceStoreDayRecord[] {
+  if (params.entries.length === 0) return records;
+
+  const existing = records.find(
+    (row) => row.store === params.store && row.date === params.date,
+  );
+
+  if (existing) {
+    if (existing.status === "Closed") return records;
+
+    const ledger = [...ledgerFromRecord(existing), ...params.entries];
+    const totals = ledgerTotals(ledger);
+
+    return records.map((row) =>
+      row.id === existing.id
+        ? {
+            ...row,
+            payments: totals.payments,
+            purchases: totals.purchases,
+            sales: totals.sales,
+            spends: totals.spends,
+            remainder: totals.remainder,
+            ledger,
+            details: ledger
+              .flatMap((entry) => (entry.description ? [entry.description] : []))
+              .join("; "),
+          }
+        : row,
+    );
+  }
+
+  const totals = ledgerTotals(params.entries);
+  const record: FinanceStoreDayRecord = {
+    id: `FS-${Date.now()}-${params.store}`,
+    store: params.store,
+    date: params.date,
+    payments: totals.payments,
+    purchases: totals.purchases,
+    sales: totals.sales,
+    spends: totals.spends,
+    remainder: totals.remainder,
+    details: params.entries
+      .map((entry) => entry.description)
+      .filter(Boolean)
+      .join("; "),
+    ledger: params.entries,
+    status: "Open",
+    createdAt: new Date().toLocaleDateString("id-ID"),
+  };
+
+  return [record, ...records];
+}
+
+function productFromPurchaseOrder(po: PurchaseOrderDetail): Product {
+  const id = po.kodeBarang.trim() || `PO-${Date.now()}`;
+  const isBan = po.category === "Ban";
+
+  return {
+    id,
+    kategori: po.category,
+    namaBarang: po.item || po.kodeBarang || po.number,
+    subKategori: isBan ? po.merek || "Ban" : po.item || "Others",
+    supplier: po.supplier,
+    ukuran: [po.wide, po.hole].filter(Boolean).join("/"),
+    ring: po.ring,
+    hargaModalAsli: isBan ? po.standarPrice || po.rawPrice || 0 : po.modalPerSet || po.rawPrice || 0,
+    hargaModalToko: po.modalToko || po.modalPerSet || 0,
+    standarPrice: po.standarPrice || 0,
+    stok: po.qty,
+    gambar: "",
+    merekBan: isBan ? po.merek : undefined,
+    typeBan: isBan ? po.type : undefined,
+    ukuranTapak: isBan ? po.wide : undefined,
+    ukuranTinggi: isBan ? po.hole : undefined,
+    merekProduk: isBan ? undefined : po.merek,
+    kodeBarang: po.kodeBarang,
+    typeVelg: isBan ? undefined : po.type,
+    wide: po.wide,
+    hole: po.hole,
+    et: po.et,
+    item: po.item,
+    discount: po.discount,
+    dealerPrice: po.dealerPrice,
+    rawPrice: po.rawPrice,
+    sswDisc: po.sswDisc,
+    rawPriceAfterDisc: po.rawPriceAfterDisc,
+    shippingFee: po.shippingFee,
+    subTotalModalTP: po.subTotal,
+    modal1Set: po.modalPerSet,
+    up: po.up,
+    modalToko: po.modalToko,
+    arrivalDate: po.arrivalDate,
+    paymentTipe: po.paymentTipe,
+    stockOwner: po.stockOwner,
+    nomorBon: po.nomorBon,
+    notes: po.notes,
+    kategoriUtama: po.category,
+    history: [
+      `[${new Date().toLocaleString("id-ID")}] Dibuat dari ${po.number}`,
+    ],
+  };
+}
+
+/**
+ * Menambahkan stok produk dari PO yang belum pernah diterima.
+ * Jika produk belum ada di master, produk baru dibuat dari data PO.
+ */
+export function applyPurchaseOrderToStock(
+  products: Product[],
+  po: PurchaseOrderDetail,
+): Product[] {
+  if (po.received) return products;
+
+  const code = po.kodeBarang.trim().toLowerCase();
+  const name = po.item.trim().toLowerCase();
+  const match = products.find(
+    (product) =>
+      (code && product.id.toLowerCase() === code) ||
+      (name && product.namaBarang.toLowerCase() === name) ||
+      (code && product.kodeBarang?.toLowerCase() === code),
+  );
+
+  if (!match) {
+    return [productFromPurchaseOrder(po), ...products];
+  }
+
+  return products.map((product) =>
+    product.id === match.id
+      ? {
+          ...product,
+          stok: product.stok + po.qty,
+          hargaModalToko: po.modalToko || product.hargaModalToko,
+          hargaModalAsli: po.modalPerSet || product.hargaModalAsli,
+        }
+      : product,
+  );
+}
+
+export interface ReceiptTagihanResult {
+  shippingTotal: number;
+  shipFeePerSet: number;
+  subTotal: number;
+  modalPerSet: number;
+  up: number;
+  modalToko: number;
+  tagihanTokoPerUnit: number;
+}
+
+/**
+ * Menghitung Tagihan Toko beserta ongkir & rumus UP berdasarkan data Purchase Order dan Receipt PO.
+ */
+export function computeReceiptTagihan(
+  po: PurchaseOrderDetail,
+  receiptShippingFee?: number,
+): ReceiptTagihanResult {
+  const shippingTotal = receiptShippingFee ?? po.shippingFee ?? 0;
+  const qty = po.qty || 0;
+
+  const baseRaw =
+    po.category === "Others"
+      ? (po.rawsPriceAfterDiskon ?? po.rawPriceAfterDisc ?? po.rawPrice ?? 0)
+      : (po.rawPrice || po.standarPrice || 0);
+
+  const shipFeePerSet = qty > 0 ? Math.round(shippingTotal / qty) : 0;
+  const subTotal = Math.round(baseRaw + shippingTotal);
+  const modalPerSet = qty > 0 ? Math.round(subTotal / qty) : subTotal;
+
+  const poModalToko = po.modalToko || 0;
+
+  const baseModalToko =
+    poModalToko > 0 && Math.round(poModalToko) !== Math.round(po.modalPerSet || 0)
+      ? poModalToko
+      : 0;
+
+  const up = Math.round(modalPerSet - baseModalToko);
+  const modalToko = baseModalToko > 0 ? baseModalToko : up;
+
+  return {
+    shippingTotal,
+    shipFeePerSet,
+    subTotal,
+    modalPerSet,
+    up,
+    modalToko,
+    tagihanTokoPerUnit: modalPerSet,
+  };
+}
+
+/**
+ * Mengirim / menyinkronkan data Receipt PO yang sudah selesai ke Menu Distribusi
+ * beserta hasil Tagihan Toko (sudah ditambah Shipping Fee & di-UP).
+ */
+export function applyReceiptToDistribusi(
+  products: Product[],
+  po: PurchaseOrderDetail,
+  receipt: ReceiptPORecord,
+): Product[] {
+  const pricing = computeReceiptTagihan(po, receipt.shippingFee);
+  const code = po.kodeBarang.trim().toLowerCase();
+  const name = po.item.trim().toLowerCase();
+
+  const match = products.find(
+    (product) =>
+      product.receiptNumber === receipt.number ||
+      product.poNumber === po.number ||
+      (code && product.id.toLowerCase() === code) ||
+      (code && product.kodeBarang?.toLowerCase() === code) ||
+      (name && product.namaBarang.toLowerCase() === name),
+  );
+
+  const historyLine = `[${new Date().toLocaleString("id-ID")}] Masuk dari Receipt PO ${receipt.number}`;
+
+  if (!match) {
+    const baseProduct = productFromPurchaseOrder(po);
+
+    const created: Product = {
+      ...baseProduct,
+      shippingFee: pricing.shippingTotal,
+      shippingPerSet: pricing.shipFeePerSet,
+      subTotalModalTP: pricing.subTotal,
+      modal1Set: pricing.modalPerSet,
+      up: pricing.up,
+      modalToko: pricing.modalToko,
+      hargaModalToko: pricing.tagihanTokoPerUnit || baseProduct.hargaModalToko,
+      hargaTagihanToko: pricing.tagihanTokoPerUnit,
+      sentFromReceipt: true,
+      receiptNumber: receipt.number,
+      poNumber: po.number,
+      receiptQty: po.qty,
+      history: [historyLine, ...baseProduct.history],
+    };
+
+    return [created, ...products];
+  }
+
+  return products.map((product) => {
+    if (product.id !== match.id) return product;
+
+    return {
+      ...product,
+      stok: po.received ? product.stok : product.stok + po.qty,
+      ring: po.ring || product.ring,
+      hole: po.hole || product.hole,
+      wide: po.wide || product.wide,
+      et: po.et || product.et,
+      kodeBarang: po.kodeBarang || product.kodeBarang,
+      shippingFee: pricing.shippingTotal,
+      shippingPerSet: pricing.shipFeePerSet,
+      subTotalModalTP: pricing.subTotal,
+      modal1Set: pricing.modalPerSet,
+      up: pricing.up,
+      modalToko: pricing.modalToko,
+      hargaModalToko: pricing.tagihanTokoPerUnit || product.hargaModalToko,
+      hargaTagihanToko: pricing.tagihanTokoPerUnit,
+      sentFromReceipt: true,
+      receiptNumber: receipt.number,
+      poNumber: po.number,
+      receiptQty: po.qty,
+      history: [historyLine, ...product.history],
+    };
+  });
+}
+
+/**
+ * Membatalkan efek Receipt PO (Selesai) pada produk saat receipt/PO dihapus:
+ * stok dikurangi sebesar qty PO, lalu barisnya hilang dari Iventory Menu Distribusi.
+ * Produk yang dulu dibuat otomatis dari PO ini dan stoknya jadi 0 ikut dihapus;
+ * produk yang sudah ada sebelumnya tetap ada (hanya stok dan tautan receipt dilepas).
+ */
+export function removeReceiptFromDistribusi(
+  products: Product[],
+  receipt: ReceiptPORecord,
+  order: PurchaseOrderDetail | undefined,
+): Product[] {
+  const code = order?.kodeBarang.trim().toLowerCase() ?? "";
+  const name = order?.item.trim().toLowerCase() ?? "";
+
+  const isLinked = (product: Product) =>
+    product.receiptNumber === receipt.number ||
+    (order !== undefined && product.poNumber === order.number);
+
+  const match = products.find(
+    (product) =>
+      isLinked(product) ||
+      (code && product.id.toLowerCase() === code) ||
+      (code && product.kodeBarang?.toLowerCase() === code) ||
+      (name && product.namaBarang.toLowerCase() === name),
+  );
+
+  if (!match) return products;
+
+  const stok = Math.max(0, match.stok - (order?.qty ?? match.receiptQty ?? 0));
+
+  const createdFromOrder =
+    order !== undefined &&
+    match.history.some((line) => line.includes(`Dibuat dari ${order.number}`));
+
+  if (createdFromOrder && stok === 0) {
+    return products.filter((product) => product.id !== match.id);
+  }
+
+  const historyLine = `[${new Date().toLocaleString("id-ID")}] Receipt PO ${receipt.number} dihapus`;
+
+  return products.map((product) => {
+    if (product.id !== match.id) return product;
+
+    const linked = isLinked(product);
+
+    return {
+      ...product,
+      stok,
+      sentFromReceipt: linked ? false : product.sentFromReceipt,
+      receiptNumber: linked ? undefined : product.receiptNumber,
+      poNumber: linked ? undefined : product.poNumber,
+      receiptQty: linked ? undefined : product.receiptQty,
+      history: [historyLine, ...product.history],
+    };
+  });
+}
+
+/**
+ * Mengembalikan stok yang sudah dikurangi saat sellout dihapus.
+ */
+export function restoreSelloutStock(
+  products: Product[],
+  sellout: SelloutRecord,
+): Product[] {
+  return products.map((product) => {
+    const line = sellout.items.find((item) => item.productId === product.id);
+
+    return line ? { ...product, stok: product.stok + line.qty } : product;
+  });
+}
+
+/**
+ * Entri finance saat invoice diterbitkan: penjualan dan pembayaran.
+ */
+export function invoiceFinanceEntries(
+  sellout: SelloutRecord,
+  grandTotal: number,
+): FinanceLedgerEntry[] {
+  const reference = `INV-${sellout.number}`;
+
+  return [
+    makeLedgerEntry(
+      "sales",
+      reference,
+      `Penjualan ${sellout.number} - ${sellout.customer}`,
+      grandTotal,
+      "Sales",
+    ),
+    makeLedgerEntry(
+      "payment",
+      reference,
+      `Pembayaran ${sellout.customer} (${sellout.paymentMethod ?? "Transfer"})`,
+      grandTotal,
+      sellout.paymentMethod ?? "Transfer",
+    ),
+  ];
+}
+
+/**
+ * Entri finance saat Daily Spend disimpan.
+ */
+export function dailySpendFinanceEntry(
+  spendId: string,
+  description: string,
+  total: number,
+): FinanceLedgerEntry {
+  return makeLedgerEntry(
+    "spend",
+    spendId,
+    description || "Pengeluaran harian toko",
+    total,
+    "Daily Spend",
+  );
+}
+
+/**
+ * Entri finance saat PO diterima/di-complete.
+ */
+export function purchaseFinanceEntry(
+  po: PurchaseOrderDetail,
+): FinanceLedgerEntry {
+  const amount = po.subTotal || po.modalToko * po.qty || po.totalPrice;
+
+  return makeLedgerEntry(
+    "purchase",
+    po.number,
+    `Pembelian ${po.item || po.kodeBarang} (${po.supplier})`,
+    amount,
+    po.supplier,
+  );
+}
+
+export function receiptFromPurchaseOrder(
+  order: PurchaseOrderDetail,
+): ReceiptPORecord {
+  const status: ReceiptPORecord["status"] =
+    order.status === "Completed" || order.shippingFee > 0
+      ? "Completed"
+      : "Pending";
+
+  return {
+    id: `RCP-${order.id}`,
+    number: `RCP-${order.number.replace(/^PO-/, "")}`,
+    poNumber: order.number,
+    poId: order.id,
+    supplier: order.supplier,
+    address: order.deliverTo,
+    date: order.date,
+    status,
+    shippingFee: order.shippingFee > 0 ? order.shippingFee : undefined,
+    notes:
+      status === "Completed"
+        ? !order.notes || order.notes === "Belum sampek / Pending"
+          ? "Barang sudah sampai"
+          : order.notes
+        : order.notes || "Belum sampek / Pending",
+  };
+}
+
+/**
+ * PO yang dimiliki sebuah receipt. Urutan: poId, id receipt hasil sinkron
+ * (RCP-<id PO>), lalu nomor PO untuk receipt lama yang belum punya poId.
+ */
+export function findOrderForReceipt(
+  orders: PurchaseOrderDetail[],
+  receipt: ReceiptPORecord,
+): PurchaseOrderDetail | undefined {
+  return (
+    orders.find((order) => order.id === receipt.poId) ??
+    orders.find((order) => receipt.id === `RCP-${order.id}`) ??
+    orders.find((order) => order.number === receipt.poNumber)
+  );
+}
+
+export function receiptBelongsToOrder(
+  receipt: ReceiptPORecord,
+  order: PurchaseOrderDetail,
+  orders: PurchaseOrderDetail[],
+): boolean {
+  return findOrderForReceipt(orders, receipt)?.id === order.id;
+}
+
+export function syncReceiptWithPurchaseOrder(
+  receipts: ReceiptPORecord[],
+  order: PurchaseOrderDetail,
+  orders: PurchaseOrderDetail[],
+): ReceiptPORecord[] {
+  const fallback = receiptFromPurchaseOrder(order);
+
+  const existing = receipts.find(
+    (item) =>
+      item.id === fallback.id || receiptBelongsToOrder(item, order, orders),
+  );
+
+  if (!existing) {
+    // Draft belum jadi order aktif; Pending & Completed langsung masuk Receipt PO.
+    if (order.status === "Draft") {
+      return receipts;
+    }
+
+    return [fallback, ...receipts];
+  }
+
+  return receipts.map((item) =>
+    item.id === existing.id
+      ? {
+          ...item,
+          status: fallback.status,
+          poNumber: fallback.poNumber,
+          poId: order.id,
+          number: item.number || fallback.number,
+          supplier: item.supplier || fallback.supplier,
+          address: item.address || fallback.address,
+          shippingFee: fallback.shippingFee ?? item.shippingFee,
+          notes:
+            fallback.status === "Completed" &&
+            (!item.notes || item.notes === "Belum sampek / Pending")
+              ? "Barang sudah sampai"
+              : item.notes,
+        }
+      : item,
+  );
+}
+
+export function removeReceiptForPurchaseOrder(
+  receipts: ReceiptPORecord[],
+  order: PurchaseOrderDetail,
+  orders: PurchaseOrderDetail[],
+): ReceiptPORecord[] {
+  return receipts.filter((item) => !receiptBelongsToOrder(item, order, orders));
+}

@@ -2,11 +2,13 @@
 
 import { useMemo, useState } from "react";
 import {
+  Building2,
   CircleDollarSign,
   Percent,
   Search,
   TrendingDown,
   TrendingUp,
+  Wallet,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
@@ -19,12 +21,30 @@ const thClass =
 const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 
 export default function ReportProfitPage() {
-  const { sellouts, products } = useData();
-  const report = useMemo(
-    () => buildReportData(sellouts, products),
-    [sellouts, products],
-  );
+  const { sellouts, products, dailySpends, storeNames } = useData();
+  const [selectedStore, setSelectedStore] = useState("Semua Toko");
   const [search, setSearch] = useState("");
+
+  const filteredSellouts = useMemo(
+    () =>
+      selectedStore === "Semua Toko"
+        ? sellouts
+        : sellouts.filter((row) => row.store === selectedStore),
+    [sellouts, selectedStore],
+  );
+
+  const report = useMemo(
+    () => buildReportData(filteredSellouts, products),
+    [filteredSellouts, products],
+  );
+
+  const totalSpend = useMemo(
+    () =>
+      dailySpends
+        .filter((row) => selectedStore === "Semua Toko" || row.store === selectedStore)
+        .reduce((sum, row) => sum + (row.total || row.amount || 0), 0),
+    [dailySpends, selectedStore],
+  );
 
   const keyword = search.trim().toLowerCase();
 
@@ -37,7 +57,9 @@ export default function ReportProfitPage() {
   );
 
   const { revenue, cogs, profit } = report;
+  const netProfit = profit - totalSpend;
   const margin = revenue === 0 ? 0 : (profit / revenue) * 100;
+  const netMargin = revenue === 0 ? 0 : (netProfit / revenue) * 100;
   const maxProfit = Math.max(1, ...report.days.map((day) => day.profit));
   const byCategory = [...report.categories].sort(
     (a, b) => b.profit - a.profit,
@@ -46,31 +68,41 @@ export default function ReportProfitPage() {
   return (
     <AppShell>
       <div className="w-full space-y-6">
-        <header>
-          <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">
-            Report
-          </p>
-          <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-            Report Profit
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Laba kotor dari selisih omzet dan harga pokok penjualan, dirinci per
-            hari, kategori, dan produk.
-          </p>
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">
+              Report
+            </p>
+            <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+              Report Profit
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+              Omzet - HPP/Modal = Laba Kotor. Laba Bersih = Laba Kotor - Biaya (Daily Spend).
+            </p>
+          </div>
+          <label className="space-y-1 text-sm">
+            <span className="text-xs font-medium text-muted-foreground">Filter Toko</span>
+            <select
+              value={selectedStore}
+              onChange={(e) => setSelectedStore(e.target.value)}
+              className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none sm:w-56"
+            >
+              <option value="Semua Toko">Semua Toko</option>
+              {storeNames.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </label>
         </header>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <div className="surface flex items-center gap-4 p-5">
             <span className="flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
               <CircleDollarSign className="size-5" />
             </span>
             <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Omzet
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {rupiah.format(revenue)}
-              </p>
+              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">Omzet</p>
+              <p className="font-display mt-1 text-xl font-semibold tabular-nums">{rupiah.format(revenue)}</p>
             </div>
           </div>
           <div className="surface flex items-center gap-4 p-5">
@@ -78,12 +110,8 @@ export default function ReportProfitPage() {
               <TrendingDown className="size-5" />
             </span>
             <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                HPP
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {rupiah.format(cogs)}
-              </p>
+              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">HPP / Modal</p>
+              <p className="font-display mt-1 text-xl font-semibold tabular-nums">{rupiah.format(cogs)}</p>
             </div>
           </div>
           <div className="surface flex items-center gap-4 p-5">
@@ -91,25 +119,37 @@ export default function ReportProfitPage() {
               <TrendingUp className="size-5" />
             </span>
             <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Laba Kotor
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {rupiah.format(profit)}
-              </p>
+              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">Laba Kotor</p>
+              <p className="font-display mt-1 text-xl font-semibold tabular-nums">{rupiah.format(profit)}</p>
+              <p className="text-[11px] text-muted-foreground">Margin {margin.toFixed(1)}%</p>
             </div>
           </div>
           <div className="surface flex items-center gap-4 p-5">
             <span className="flex size-11 items-center justify-center rounded-2xl bg-warning-soft text-warning">
+              <Wallet className="size-5" />
+            </span>
+            <div>
+              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">Biaya (Daily Spend)</p>
+              <p className="font-display mt-1 text-xl font-semibold tabular-nums">{rupiah.format(totalSpend)}</p>
+            </div>
+          </div>
+          <div className="surface flex items-center gap-4 p-5">
+            <span className="flex size-11 items-center justify-center rounded-2xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+              <Building2 className="size-5" />
+            </span>
+            <div>
+              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">Laba Bersih</p>
+              <p className={`font-display mt-1 text-xl font-semibold tabular-nums ${netProfit < 0 ? "text-danger" : ""}`}>{rupiah.format(netProfit)}</p>
+              <p className="text-[11px] text-muted-foreground">Margin bersih {netMargin.toFixed(1)}%</p>
+            </div>
+          </div>
+          <div className="surface flex items-center gap-4 p-5">
+            <span className="flex size-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
               <Percent className="size-5" />
             </span>
             <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Margin
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {margin.toFixed(1)}%
-              </p>
+              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">% Laba Kotor / Bersih</p>
+              <p className="font-display mt-1 text-xl font-semibold tabular-nums">{margin.toFixed(1)}% / {netMargin.toFixed(1)}%</p>
             </div>
           </div>
         </div>

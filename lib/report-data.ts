@@ -168,9 +168,12 @@ export function buildReportData(
     for (const item of sellout.items) {
       const product = productMap.get(item.productId);
       const itemRevenue = Math.round(item.qty * item.price * factor);
-      const itemCogs = Math.round(
-        item.qty * (product?.hargaModalAsli ?? item.price * 0.8),
-      );
+      const modal =
+        product?.hargaModalAsli ??
+        product?.modal1Set ??
+        product?.hargaModalToko ??
+        0;
+      const itemCogs = Math.round(item.qty * modal);
       const itemProfit = itemRevenue - itemCogs;
       const categoryName = categoryOf(product);
       const key = `${item.productId}::${sellout.store}`;

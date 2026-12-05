@@ -69,22 +69,29 @@ export default function ProfitPage() {
     return true;
   });
 
-  // 2. HITUNG PRODUK TERLARIS BERDASARKAN SELLOUT (PER TOKO)
-  const productSalesMap = new Map<string, number>();
+  // 2. HITUNG PENJUALAN/PROFIT AKTUAL DARI SELLOUT (PER TOKO + PERIODE)
+  const salesMap = new Map<string, { sold: number; revenue: number; cogs: number }>();
 
   filteredSellouts.forEach((trx) => {
+    const itemBase = trx.items.reduce((sum, item) => sum + item.qty * item.price, 0);
+    const factor = itemBase > 0 ? trx.total / itemBase : 1;
     trx.items.forEach((item) => {
-      const currentQty = productSalesMap.get(item.productId) || 0;
-      productSalesMap.set(item.productId, currentQty + (item.qty || 0));
+      const prev = salesMap.get(item.productId) || { sold: 0, revenue: 0, cogs: 0 };
+      const product = products.find((p) => p.id === item.productId);
+      const modal = product?.hargaModalAsli ?? product?.modal1Set ?? product?.hargaModalToko ?? 0;
+      prev.sold += item.qty || 0;
+      prev.revenue += Math.round((item.qty || 0) * (item.price || 0) * factor);
+      prev.cogs += Math.round((item.qty || 0) * modal);
+      salesMap.set(item.productId, prev);
     });
   });
 
   const bestSellers = products
     .filter((p) => p.kategoriUtama === activeTab)
-    .map((p) => ({
-      ...p,
-      sold: productSalesMap.get(p.id) || 0,
-    }))
+    .map((p) => {
+      const s = salesMap.get(p.id) || { sold: 0, revenue: 0, cogs: 0 };
+      return { ...p, sold: s.sold, revenue: s.revenue, cogs: s.cogs, profit: s.revenue - s.cogs };
+    })
     .filter((p) => p.sold > 0)
     .sort((a, b) => b.sold - a.sold)
     .slice(0, 5);
@@ -94,10 +101,13 @@ export default function ProfitPage() {
     .filter((p) => p.kategoriUtama === activeTab && p.stok < 2)
     .sort((a, b) => a.stok - b.stok);
 
-  // 4. HITUNG ESTIMASI PROFIT
-  const totalPotentialProfit = bestSellers.reduce((acc, p) => {
-    return acc + ((p.hargaModalToko - p.hargaModalAsli) * p.sold);
-  }, 0);
+  // 4. PROFIT AKTUAL (omzet - HPP/modal) dari sellout terfilter, sesuai kategori aktif
+  const totalPotentialProfit = products
+    .filter((p) => p.kategoriUtama === activeTab)
+    .reduce((acc, p) => {
+      const s = salesMap.get(p.id);
+      return acc + (s ? s.revenue - s.cogs : 0);
+    }, 0);
 
   const totalSold = bestSellers.reduce((acc, p) => acc + p.sold, 0);
   const totalTransaksi = filteredSellouts.length;
@@ -280,7 +290,7 @@ export default function ProfitPage() {
                 {bestSellers.map((p, index) => {
                   const maxSales = bestSellers[0]?.sold || 1;
                   const percentage = (p.sold / maxSales) * 100;
-                  const profitItem = (p.hargaModalToko - p.hargaModalAsli) * p.sold;
+                  const profitItem = p.profit;
                   return (
                     <div key={p.id} className="rounded-xl border border-border/70 bg-background/50 p-3">
                       <div className="flex items-start justify-between gap-3">

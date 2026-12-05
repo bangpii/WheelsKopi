@@ -145,6 +145,8 @@ export interface ReceiptPORecord {
   date: string;
   status: "Completed" | "Pending";
   shippingFee?: number;
+  /** UP manual yang ditetapkan ke Harga Jual. */
+  manualUP?: string;
   notes?: string;
   sentToDistribusi?: boolean;
 }

@@ -10,6 +10,13 @@ import type {
 import type { ReceiptPORecord } from "@/lib/warehouse-data";
 
 /**
+ * Parses Rupiah-formatted string (e.g. "1.234.567") into a plain number.
+ */
+export function parseFormattedNumber(val: string): number {
+  return Number(val.replace(/\./g, "").replace(/[^0-9-]/g, "")) || 0;
+}
+
+/**
  * Membuat satu entri ledger Finance Store.
  */
 export function makeLedgerEntry(
@@ -197,6 +204,7 @@ export interface ReceiptTagihanResult {
 export function computeReceiptTagihan(
   po: PurchaseOrderDetail,
   receiptShippingFee?: number,
+  manualUP?: string,
 ): ReceiptTagihanResult {
   const shippingTotal = receiptShippingFee ?? po.shippingFee ?? 0;
   const qty = po.qty || 0;
@@ -207,18 +215,41 @@ export function computeReceiptTagihan(
       : (po.rawPrice || po.standarPrice || 0);
 
   const shipFeePerSet = qty > 0 ? Math.round(shippingTotal / qty) : 0;
-  const subTotal = Math.round(baseRaw + shippingTotal);
-  const modalPerSet = qty > 0 ? Math.round(subTotal / qty) : subTotal;
+
+  let subTotal: number;
+  let modalPerSet: number;
+
+  if (po.category === "Ban") {
+    // Ban: baseRaw sudah per satuan, shipFeePerSet juga per satuan.
+    subTotal = baseRaw + shipFeePerSet;
+    modalPerSet = subTotal;
+  } else {
+    // Others: baseRaw adalah total, perlu dibagi qty untuk per satuan.
+    subTotal = Math.round(baseRaw + shippingTotal);
+    modalPerSet = qty > 0 ? Math.round(subTotal / qty) : subTotal;
+  }
+
+  const manualUPValue = parseFormattedNumber(manualUP ?? "0");
 
   const poModalToko = po.modalToko || 0;
 
-  const baseModalToko =
+  let baseModalToko =
     poModalToko > 0 && Math.round(poModalToko) !== Math.round(po.modalPerSet || 0)
       ? poModalToko
       : 0;
 
+  // Legacy: simpan lama = modal/pcs + UP manual, sehingga manual ikut terhitung dua kali.
+  if (
+    manualUPValue > 0 &&
+    Math.round(poModalToko) === Math.round((po.modalPerSet || 0) + manualUPValue)
+  ) {
+    baseModalToko = 0;
+  }
+
   const up = Math.round(modalPerSet - baseModalToko);
   const modalToko = baseModalToko > 0 ? baseModalToko : up;
+  // Harga jual final = modal/pcs (hasil rumus) + UP manual (sekali saja).
+  const modalTokoWithManual = modalPerSet + manualUPValue;
 
   return {
     shippingTotal,
@@ -226,8 +257,8 @@ export function computeReceiptTagihan(
     subTotal,
     modalPerSet,
     up,
-    modalToko,
-    tagihanTokoPerUnit: modalPerSet,
+    modalToko: modalTokoWithManual,
+    tagihanTokoPerUnit: modalTokoWithManual,
   };
 }
 
@@ -240,7 +271,7 @@ export function applyReceiptToDistribusi(
   po: PurchaseOrderDetail,
   receipt: ReceiptPORecord,
 ): Product[] {
-  const pricing = computeReceiptTagihan(po, receipt.shippingFee);
+  const pricing = computeReceiptTagihan(po, receipt.shippingFee, receipt.manualUP);
   const code = po.kodeBarang.trim().toLowerCase();
   const name = po.item.trim().toLowerCase();
 
@@ -289,6 +320,10 @@ export function applyReceiptToDistribusi(
       wide: po.wide || product.wide,
       et: po.et || product.et,
       kodeBarang: po.kodeBarang || product.kodeBarang,
+      standarPrice: po.standarPrice || product.standarPrice || 0,
+      hargaModalAsli:
+        (po.category === "Ban" ? po.standarPrice || po.rawPrice || 0 : po.modalPerSet || po.rawPrice || 0) ||
+        product.hargaModalAsli,
       shippingFee: pricing.shippingTotal,
       shippingPerSet: pricing.shipFeePerSet,
       subTotalModalTP: pricing.subTotal,

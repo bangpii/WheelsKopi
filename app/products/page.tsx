@@ -143,6 +143,9 @@ export default function ProductsPage() {
                   <th className="px-5 py-3.5 font-semibold">Kategori</th>
                   <th className="px-5 py-3.5 font-semibold">Nama Produk</th>
                   <th className="px-5 py-3.5 text-right font-semibold">
+                    Harga Asli Ban
+                  </th>
+                  <th className="px-5 py-3.5 text-right font-semibold">
                     Harga Modal
                   </th>
                   <th className="px-5 py-3.5 text-right font-semibold">
@@ -158,14 +161,14 @@ export default function ProductsPage() {
                 {!mounted ? (
                   Array.from({ length: 4 }).map((_, i) => (
                     <tr key={i}>
-                      <td colSpan={7} className="px-6 py-3">
+                      <td colSpan={8} className="px-6 py-3">
                         <div className="h-10 animate-pulse rounded-lg bg-muted/60" />
                       </td>
                     </tr>
                   ))
                 ) : filteredProducts.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-6 py-16">
+                    <td colSpan={8} className="px-6 py-16">
                       <div className="flex flex-col items-center justify-center gap-3 text-center">
                         <span className="flex size-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
                           <Package className="size-6" />
@@ -228,9 +231,11 @@ export default function ProductsPage() {
                         </td>
                         
                         <td className="px-5 py-3.5 text-right font-mono text-xs text-muted-foreground tabular-nums">
+                          {rupiah.format(product.standarPrice || product.hargaModalAsli)}
+                        </td>
+                        <td className="px-5 py-3.5 text-right font-mono text-xs text-muted-foreground tabular-nums">
                           {rupiah.format(product.hargaModalAsli)}
                         </td>
-                        
                         <td className="px-5 py-3.5 text-right font-mono text-sm font-semibold text-primary tabular-nums">
                           {rupiah.format(product.hargaModalToko)}
                         </td>

@@ -68,7 +68,7 @@ const parseFormattedNumber = (val: string) => {
 
 export const poColumns: POColumn[] = [
   { key: "bulan", label: "Bulan", value: (row) => row.bulan },
-  { key: "date", label: "Date", value: (row) => row.date },
+  { key: "date", label: "Tanggal Pemesanan", value: (row) => row.date },
   { key: "deliverTo", label: "Deliver To", value: (row) => row.deliverTo },
   { key: "invoiceNumber", label: "Invoice Number", value: (row) => row.invoiceNumber || "-" },
   { key: "kodeBarang", label: "Kode Barang", value: (row) => row.kodeBarang || "-" },
@@ -137,7 +137,7 @@ interface DetailForm {
   shippingFeePercent: string; 
   paymentTipe: string; 
   stockOwner: string;
-  modalToko: string; 
+  modalToko: string;
   arrivalDate: string;
   paymentDate: string;
   nomorBon: string;
@@ -326,10 +326,10 @@ export default function PurchaseOrdersPage() {
   const subTotal = subModalPT;
   const modalPerSet = modalPercent;
 
-  const totalHargaBanSorted = standarPrice;
-  const hargaSatuan = form.category === "Ban"
-    ? totalHargaBanSorted * qty
-    : qty > 0 ? totalHargaBanSorted / qty : 0;
+  // Untuk Ban: standarPrice disimpan sebagai HARGA PER SATUAN (bukan total).
+  // Total harga = standarPrice × qty.
+  const totalHargaBan = standarPrice * qty;
+  const hargaSatuan = form.category === "Ban" ? standarPrice : qty > 0 ? totalHargaBan / qty : 0;
 
   const openCreate = () => {
     setEditingId(null);
@@ -426,24 +426,24 @@ export default function PurchaseOrdersPage() {
       et: form.et,
       item: form.item || form.category,
       qty, 
-      standarPrice: form.category === "Others" ? standarPrice : form.category === "Ban" ? hargaSatuan : totalHargaBanSorted, 
-      discount: form.category === "Others" ? discountPercent : 0, 
+      standarPrice: form.category === "Ban" ? hargaSatuan : standarPrice,
+      discount: form.category === "Others" ? discountPercent : 0,
       additionalDiscount: form.category === "Others" ? additionalDiscount : 0,
-      cashbackPercent: 0, 
-      dealerPrice: form.category === "Others" ? dealerPrice : totalHargaBanSorted, 
-      totalPrice: form.category === "Others" ? totalPrice : totalHargaBanSorted, 
-      discTypeCash: form.category === "Others" ? `${discTypePercent}` : "0", 
-      rawCase: form.category === "Others" ? rawCase : totalHargaBanSorted, 
-      sswDisc, 
-      rawPrice: form.category === "Others" ? rawPrice : hargaSatuan, 
-      rawPriceAfterDisc: form.category === "Others" ? rawPriceAfterDisc : hargaSatuan, 
+      cashbackPercent: 0,
+      dealerPrice: form.category === "Ban" ? hargaSatuan : dealerPrice,
+      totalPrice: form.category === "Ban" ? hargaSatuan : totalPrice,
+      discTypeCash: form.category === "Others" ? `${discTypePercent}` : "0",
+      rawCase: form.category === "Ban" ? hargaSatuan : rawCase,
+      sswDisc,
+      rawPrice: form.category === "Others" ? rawPrice : hargaSatuan,
+      rawPriceAfterDisc: form.category === "Others" ? rawPriceAfterDisc : hargaSatuan,
       rawsPriceAfterDiskon: form.category === "Others" ? rawPriceAfterDisc : hargaSatuan,
       shippingFeePercent: shippingFeePercentAmount,
       shippingFee,
       shipFeePerSet,
-      subTotal: form.category === "Others" ? subTotal : totalHargaBanSorted, 
-      modalPerSet: form.category === "Others" ? modalPerSet : hargaSatuan, 
-      up: form.category === "Others" ? up : 0, 
+      subTotal: form.category === "Ban" ? hargaSatuan : subTotal,
+      modalPerSet: form.category === "Others" ? modalPerSet : hargaSatuan,
+      up: form.category === "Others" ? up : 0,
       modalToko: form.category === "Others" ? modalToko : 0,
       arrivalDate: form.arrivalDate ? toDisplayDate(form.arrivalDate) : "-",
       paymentCash: 0,
@@ -855,7 +855,7 @@ export default function PurchaseOrdersPage() {
                   </Field>
                   
                   <Field label="Harga Total (Otomatis)">
-                    <input readOnly value={fmt(hargaSatuan)} className={`${readOnlyClass} font-semibold text-primary`} />
+                    <input readOnly value={fmt(totalHargaBan)} className={`${readOnlyClass} font-semibold text-primary`} />
                   </Field>
 
                   <p className="rounded-xl border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">

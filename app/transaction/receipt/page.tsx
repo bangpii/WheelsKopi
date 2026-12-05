@@ -39,6 +39,7 @@ type ReceiptForm = {
   status: "Pending" | "Completed";
   shippingFee: string;
   shippingFeePercent: string;
+  manualUP: string;
   notes: string;
 };
 
@@ -52,6 +53,7 @@ const emptyForm: ReceiptForm = {
   status: "Pending",
   shippingFee: "",
   shippingFeePercent: "",
+  manualUP: "",
   notes: "",
 };
 
@@ -100,13 +102,23 @@ function autoNote(status: "Pending" | "Completed", current: string | undefined):
  * Modal Toko milik PO yang dipakai sebagai dasar rumus UP. Nilai yang sama
  * dengan Modal/Set dianggap hasil isi otomatis sebelumnya (bukan input manual),
  * jadi dasarnya 0 agar UP tidak berubah jadi 0 saat receipt diedit ulang.
+ * Nilai lama yang tersimpan sebagai (Modal/Set + UP Manual) juga dinormalisasi
+ * agar UP Manual tidak terhitung dua kali.
  */
 function baseModalTokoOf(po: PurchaseOrderDetail): number {
   const modalToko = po.modalToko || 0;
 
   if (modalToko <= 0) return 0;
 
-  return Math.round(modalToko) === Math.round(po.modalPerSet || 0) ? 0 : modalToko;
+  const modalPerSet = po.modalPerSet || 0;
+  const manualUP = parseFormattedNumber(String(po.manualUP ?? "0"));
+
+  // Legacy: simpan lama = modal/pcs + UP manual, sehingga manual ikut terhitung dua kali.
+  if (manualUP > 0 && Math.round(modalToko) === Math.round(modalPerSet + manualUP)) {
+    return 0;
+  }
+
+  return Math.round(modalToko) === Math.round(modalPerSet) ? 0 : modalToko;
 }
 
 /**
@@ -142,8 +154,20 @@ function recalcPurchaseOrder(po: PurchaseOrderDetail, shippingTotal: number) {
     ? po.rawsPriceAfterDiskon ?? po.rawPriceAfterDisc ?? po.rawPrice ?? 0
     : po.rawPrice || po.standarPrice || 0;
   const shipFeePerSet = qty > 0 ? Math.round(shippingTotal / qty) : 0;
-  const subModalPT = rawsPriceAfterDiskon + shippingTotal;
-  const modalPercent = qty > 0 ? subModalPT / qty : 0;
+
+  let subModalPT: number;
+  let modalPercent: number;
+
+  if (po.category === "Ban") {
+    // Ban: rawsPriceAfterDiskon sudah per satuan, shipFeePerSet juga per satuan.
+    subModalPT = rawsPriceAfterDiskon + shipFeePerSet;
+    modalPercent = subModalPT;
+  } else {
+    // Others: rawsPriceAfterDiskon adalah total, perlu dibagi qty untuk per satuan.
+    subModalPT = rawsPriceAfterDiskon + shippingTotal;
+    modalPercent = qty > 0 ? subModalPT / qty : 0;
+  }
+
   // Rumus UP tetap: Modal/Set - Modal Toko dasar (milik PO). Bila PO belum punya
   // Modal Toko (atau nilainya hasil isi otomatis sebelumnya), dasarnya 0 sehingga
   // UP = Modal/Set, lalu Modal Toko otomatis terisi dengan nilai UP tersebut.
@@ -186,9 +210,14 @@ export default function ReceiptPurchaseOrderPage() {
   const derived = useMemo(() => {
     if (!selectedOrder) return null;
     const shippingTotal = shippingTotalFor(selectedOrder, form.shippingFee, form.shippingFeePercent);
-    // Modal Toko diisi otomatis oleh sistem dari UP (bukan input manual).
-    return recalcPurchaseOrder(selectedOrder, shippingTotal);
-  }, [selectedOrder, form.shippingFee, form.shippingFeePercent]);
+    const r = recalcPurchaseOrder(selectedOrder, shippingTotal);
+    const manualUP = parseFormattedNumber(String(form.manualUP ?? "0"));
+    return {
+      ...r,
+      // Harga jual final = modal/pcs (hasil rumus) + UP manual (sekali saja).
+      modalTokoWithManual: r.modalPerSet + manualUP,
+    };
+  }, [selectedOrder, form.shippingFee, form.shippingFeePercent, form.manualUP]);
 
   const isOthersOrder = selectedOrder?.category === "Others";
   const shippingTotalView = shippingTotalFor(selectedOrder, form.shippingFee, form.shippingFeePercent);
@@ -233,6 +262,7 @@ export default function ReceiptPurchaseOrderPage() {
       status: isSelesai ? "Completed" : "Pending",
       shippingFee: isSelesai ? formatNumberInput(String(shippingTotal)) : "",
       shippingFeePercent: percentInputOf(order, shippingTotal),
+      manualUP: order?.manualUP ?? "",
       notes: autoNote(isSelesai ? "Completed" : "Pending", c.notes),
     }));
   };
@@ -250,6 +280,7 @@ export default function ReceiptPurchaseOrderPage() {
       status: receipt.status,
       shippingFee: formatNumberInput(String(receipt.shippingFee ?? order?.shippingFee ?? 0)),
       shippingFeePercent: percentInputOf(order, receipt.shippingFee ?? order?.shippingFee ?? 0),
+      manualUP: receipt.manualUP ?? order?.manualUP ?? "",
       notes: autoNote(receipt.status, receipt.notes),
     });
     setError("");
@@ -304,10 +335,13 @@ export default function ReceiptPurchaseOrderPage() {
 
     // Siapkan update PO (ongkir/modal/UP/dates) - bisa diisi walau Pending, final saat Completed
     const r = recalcPurchaseOrder(order, shippingTotal);
+    const manualUP = parseFormattedNumber(String(form.manualUP ?? "0"));
 
     const updatedOrder: PurchaseOrderDetail = {
       ...order,
       ...r,
+      // Harga jual final = modal/pcs (hasil rumus) + UP manual (sekali saja).
+      modalToko: r.modalPerSet + manualUP,
       ...(order.category === "Others"
         ? { shippingFeePercent: parseFormattedNumber(form.shippingFeePercent) }
         : {}),
@@ -330,6 +364,7 @@ export default function ReceiptPurchaseOrderPage() {
       date: new Date(form.date).toLocaleDateString("id-ID"),
       status: finalStatus,
       shippingFee: shippingTotal || undefined,
+      manualUP: form.manualUP || undefined,
       notes: finalNotes,
       sentToDistribusi: finalStatus === "Completed",
     };
@@ -679,11 +714,24 @@ export default function ReceiptPurchaseOrderPage() {
                     </label>
                     )}
                     <label className="space-y-1.5 text-sm">
-                      <span className="font-medium">Modal Toko (Rp)</span>
+                      <span className="font-medium">Harga Jual (Rp)</span>
                       <div className={`${fieldClass} cursor-not-allowed break-all bg-muted/50 text-muted-foreground`}>
-                        {money(derived?.modalToko ?? 0)}
+                        {money(derived?.modalTokoWithManual ?? 0)}
                       </div>
-                      <span className="text-[11px] text-muted-foreground">Diisi otomatis oleh sistem (mengikuti nilai UP).</span>
+                      <span className="text-[11px] text-muted-foreground">Otomatis = Modal/pcs ({money(derived?.modalPerSet ?? 0)}) + UP Manual ({money(parseFormattedNumber(String(form.manualUP ?? "0")))}).</span>
+                    </label>
+                    <label className="space-y-1.5 text-sm">
+                      <span className="font-medium">UP Manual (Rp)</span>
+                      <input
+                        value={form.manualUP}
+                        onChange={(e) => {
+                          const manualUP = formatNumberInput(e.target.value);
+                          setForm({ ...form, manualUP });
+                        }}
+                        className={fieldClass}
+                        placeholder="cth: 10.000"
+                      />
+                      <span className="text-[11px] text-muted-foreground">Tambahan UP yang ditetapkan ke Harga Jual</span>
                     </label>
                   </div>
                   {derived && (

@@ -64,6 +64,7 @@ function createInitialForm(initialData: Product | null | undefined, suppliers: {
       hargaModalToko: String(initialData.hargaModalToko ?? ""),
       hargaTagihanToko: String(initialData.hargaTagihanToko ?? ""), 
       standarPrice: formatPriceInput(String(initialData.standarPrice ?? "")),
+      nomorBon: initialData.nomorBon ?? "",
     };
   }
   return {
@@ -72,7 +73,7 @@ function createInitialForm(initialData: Product | null | undefined, suppliers: {
     merekBan: "", typeBan: "", ring: "", ukuranTapak: "", ukuranTinggi: "", 
     subKategori: initialSubKategori ?? "",
     merekProduk: "", typeVelg: "", wide: "", hole: "", et: "", colour: "", nobes: "",
-    keterangan: "", notes: "", standarPrice: "",
+    keterangan: "", notes: "", standarPrice: "", nomorBon: "",
   };
 }
 
@@ -110,6 +111,7 @@ export function RegisterProductModal({
   };
 
   const validate = (): string => {
+    if (!formData.nomorBon?.trim()) return "Nomor Bon wajib diisi.";
     if (!formData.supplier.trim()) return "Supplier wajib dipilih.";
     if (!formData.stok.trim() && !isBan) return "Stok wajib diisi angka 0+.";
     if (Number(formData.stok || 0) < 0) return "Stok wajib diisi angka 0+.";
@@ -156,6 +158,7 @@ export function RegisterProductModal({
       et: isVelg ? formData.et : undefined, colour: isVelg ? formData.colour : undefined, nobes: isVelg ? formData.nobes : undefined,
       keterangan: isBan || isVelg ? undefined : formData.keterangan, notes: isBan || isVelg ? undefined : formData.notes,
       standarPrice: String(parsePriceInput(formData.standarPrice)),
+      nomorBon: (formData.nomorBon ?? "").trim(),
       hargaModalAsli: initialData ? String(initialData.hargaModalAsli ?? "") : undefined,
       hargaModalToko: initialData ? String(initialData.hargaModalToko ?? "") : undefined,
       hargaTagihanToko: initialData ? String(initialData.hargaTagihanToko ?? "") : undefined,
@@ -234,6 +237,7 @@ export function RegisterProductModal({
                 <label className="sm:col-span-2"><span className={labelClass}>Supplier</span><select value={formData.supplier} onChange={(e) => update({ supplier: e.target.value })} className={fieldClass}><option value="">Pilih supplier</option>{suppliers.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</select></label>
                 <label><span className={labelClass}>Stok</span><input value={formData.stok} onChange={(e) => update({ stok: e.target.value })} placeholder="0" type="number" min={0} className={fieldClass} /></label>
                 <label><span className={labelClass}>Standar Price (Rp)</span><input value={formData.standarPrice ?? ""} onChange={(e) => update({ standarPrice: formatPriceInput(e.target.value) })} placeholder="cth: 1.000.000" inputMode="numeric" className={fieldClass} /></label>
+                <label className="sm:col-span-2"><span className={labelClass}>Nomor Bon</span><input value={formData.nomorBon ?? ""} onChange={(e) => update({ nomorBon: e.target.value })} placeholder="cth: BON-2601-101" className={fieldClass} /></label>
                 <div className="sm:col-span-2"><ImageField value={formData.gambar} onChange={handleImageUpload} onRemove={() => update({ gambar: "" })} /></div>
               </div>
             ) : (
@@ -272,6 +276,7 @@ export function RegisterProductModal({
                     <label><span className={labelClass}>Notes</span><input value={formData.nobes ?? ""} onChange={(e) => update({ nobes: e.target.value })} placeholder="cth: 73.1 (Opsional)" className={fieldClass} /></label>
                     <label><span className={labelClass}>Stok</span><input value={formData.stok} onChange={(e) => update({ stok: e.target.value })} placeholder="0" type="number" min={0} className={fieldClass} /></label>
                     <label><span className={labelClass}>Standar Price (Rp)</span><input value={formData.standarPrice ?? ""} onChange={(e) => update({ standarPrice: formatPriceInput(e.target.value) })} placeholder="cth: 3.200.000" inputMode="numeric" className={fieldClass} /></label>
+                    <label><span className={labelClass}>Nomor Bon</span><input value={formData.nomorBon ?? ""} onChange={(e) => update({ nomorBon: e.target.value })} placeholder="cth: BON-2601-001" className={fieldClass} /></label>
                   </>
                  ) : (
                   /* JIKA OTHERS (NON-VELG) ATAU SORTED */
@@ -279,6 +284,7 @@ export function RegisterProductModal({
                     <label><span className={labelClass}>Merek Produk</span><input value={formData.merekProduk ?? ""} onChange={(e) => update({ merekProduk: e.target.value })} placeholder="cth: KYB / Brembo" className={fieldClass} /></label>
                     <label><span className={labelClass}>Stok</span><input value={formData.stok} onChange={(e) => update({ stok: e.target.value })} placeholder="0" type="number" min={0} className={fieldClass} /></label>
                     <label><span className={labelClass}>Standar Price (Rp)</span><input value={formData.standarPrice ?? ""} onChange={(e) => update({ standarPrice: formatPriceInput(e.target.value) })} placeholder="cth: 1.000.000" inputMode="numeric" className={fieldClass} /></label>
+                    <label><span className={labelClass}>Nomor Bon</span><input value={formData.nomorBon ?? ""} onChange={(e) => update({ nomorBon: e.target.value })} placeholder="cth: BON-2601-001" className={fieldClass} /></label>
                     <label className="sm:col-span-2"><span className={labelClass}>Keterangan / Ukuran{isSorted ? " (Opsional)" : ""}</span><input value={formData.keterangan ?? ""} onChange={(e) => update({ keterangan: e.target.value })} placeholder="cth: 100ml / M12" className={fieldClass} /></label>
                     <label className="sm:col-span-2"><span className={labelClass}>Notes</span><textarea value={formData.notes ?? ""} onChange={(e) => update({ notes: e.target.value })} placeholder="Catatan tambahan (opsional)" rows={2} className={`${fieldClass} resize-none`} /></label>
                   </>

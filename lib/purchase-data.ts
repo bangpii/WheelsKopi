@@ -24,6 +24,8 @@ export interface PurchaseOrderDetail extends OthersRecord {
   status: "Draft" | "Pending" | "Completed";
   /** true bila barang sudah diterima & stok/finance sudah diproses. */
   received?: boolean;
+  /** UP manual yang ditetapkan untuk ditambahkan ke Harga Jual. */
+  manualUP?: string;
 }
 
 export function buildSeedPurchaseOrders(): PurchaseOrderDetail[] {

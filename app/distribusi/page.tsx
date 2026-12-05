@@ -39,20 +39,22 @@ function money(value?: number) { return value ? rupiah.format(value) : "-"; }
 
 interface DetailColumn { label: string; value: (item: Product) => string; align?: "left" | "right" | "center"; }
 
-const detailColumns: DetailColumn[] = [
-  { label: "Kode", value: (item) => item.kodeBarang || item.id },
-  { label: "Nama Barang", value: (item) => item.namaBarang },
-  { label: "Supplier", value: (item) => item.supplier || "-" },
-  { label: "Spesifikasi", value: specOf },
-  { label: "Stok", value: (item) => String(item.stok), align: "right" },
-  { label: "Status", value: (item) => statusOf(item.stok), align: "center" },
-  { label: "Harga Asli Ban", value: (item) => money(item.standarPrice || item.hargaModalAsli), align: "right" },
-  { label: "Harga Jual", value: (item) => money(item.hargaModalToko), align: "right" },
-  { label: "Nomor Bon", value: (item) => item.nomorBon || "-", align: "left" },
-  { label: "Arrival Date", value: (item) => item.arrivalDate || "-" },
-  { label: "Stock Owner", value: (item) => item.stockOwner || "-" },
-  { label: "Notes", value: (item) => item.notes || "-" },
-];
+function getDetailColumns(priceLabel: string): DetailColumn[] {
+  return [
+    { label: "Kode", value: (item) => item.kodeBarang || item.id },
+    { label: "Nama Barang", value: (item) => item.namaBarang },
+    { label: "Supplier", value: (item) => item.supplier || "-" },
+    { label: "Spesifikasi", value: specOf },
+    { label: "Stok", value: (item) => String(item.stok), align: "right" },
+    { label: "Status", value: (item) => statusOf(item.stok), align: "center" },
+    { label: priceLabel, value: (item) => money(item.standarPrice || item.hargaModalAsli), align: "right" },
+    { label: "Harga Jual", value: (item) => money(item.hargaModalToko), align: "right" },
+    { label: "Nomor Bon", value: (item) => item.nomorBon || "-", align: "left" },
+    { label: "Arrival Date", value: (item) => item.arrivalDate || "-" },
+    { label: "Stock Owner", value: (item) => item.stockOwner || "-" },
+    { label: "Notes", value: (item) => item.notes || "-" },
+  ];
+}
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
@@ -497,6 +499,11 @@ function DistribusiContent() {
   };
 
   const openEdit = (item: Product) => { setEditItem(item); setRegisterOpen(true); };
+
+  const detailColumns = useMemo(
+    () => getDetailColumns(`Harga Asli ${category}`),
+    [category],
+  );
 
   const handleExportExcel = () => {
     if (showReceiptSummary) {

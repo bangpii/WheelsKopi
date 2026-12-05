@@ -26,10 +26,21 @@ function statusOf(stok: number) {
   return "Tersedia";
 }
 
+const CATEGORY_OPTIONS = ["Semua", "Ban", "Others", "Sorted"] as const;
+type CategoryFilter = (typeof CATEGORY_OPTIONS)[number];
+
+function basePriceLabel(category: CategoryFilter) {
+  if (category === "Ban") return "Harga Asli ";
+  if (category === "Others") return "Harga Asli Others";
+  if (category === "Sorted") return "Harga Asli Sorted";
+  return "Harga Asli";
+}
+
 export default function ProductsPage() {
   const { products, setProducts } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [category, setCategory] = useState<CategoryFilter>("Semua");
   const [viewProduct, setViewProduct] = useState<Product | null>(null);
   const [mounted, setMounted] = useState(false);
   
@@ -55,6 +66,8 @@ export default function ProductsPage() {
   const keyword = search.trim().toLowerCase();
 
   const filteredProducts = products.filter((product) => {
+    if (category !== "Semua" && product.kategoriUtama !== category) return false;
+
     const searchTarget = [
       product.namaBarang,
       product.subKategori,
@@ -73,6 +86,8 @@ export default function ProductsPage() {
 
     return keyword.length === 0 || searchTarget.includes(keyword);
   });
+
+  const priceLabel = basePriceLabel(category);
 
   return (
     <AppShell>
@@ -120,15 +135,28 @@ export default function ProductsPage() {
               {mounted ? products.length : "-"}
             </span>
           </div>
-          <div className="relative w-full sm:w-80">
-            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              value={search}
-              onChange={(event) => setSearch(event.target.value)}
-              className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
-              placeholder="Cari produk, merek, ukuran, supplier..."
-            />
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value as CategoryFilter)}
+              className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-ring/30 sm:w-44"
+            >
+              {CATEGORY_OPTIONS.map((option) => (
+                <option key={option} value={option}>
+                  {option === "Semua" ? "Semua Kategori" : option}
+                </option>
+              ))}
+            </select>
+            <div className="relative w-full sm:w-80">
+              <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
+                placeholder="Cari produk, merek, ukuran, supplier..."
+              />
+            </div>
           </div>
         </div>
 
@@ -143,7 +171,7 @@ export default function ProductsPage() {
                   <th className="px-5 py-3.5 font-semibold">Kategori</th>
                   <th className="px-5 py-3.5 font-semibold">Nama Produk</th>
                   <th className="px-5 py-3.5 text-right font-semibold">
-                    Harga Asli Ban
+                    {priceLabel}
                   </th>
                   <th className="px-5 py-3.5 text-right font-semibold">
                     Harga Modal

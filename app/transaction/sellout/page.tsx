@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import { Car, PackageMinus, Plus, Search, Trash2, X } from "lucide-react";
+import { Car, PackageMinus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
@@ -58,7 +58,9 @@ export default function SelloutPage() {
   } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [filterDate, setFilterDate] = useState("");
   const [isOpen, setIsOpen] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<SelloutForm>(emptyForm);
   const [items, setItems] = useState<SelloutItem[]>([]);
   const [selectedProduct, setSelectedProduct] = useState("");
@@ -93,25 +95,26 @@ export default function SelloutPage() {
 
   const hardClose = () => {
     keepDraft.current = false;
+    setEditingId(null);
     resetForm();
     setIsOpen(false);
   };
 
   const filtered = useMemo(() => {
     const keyword = search.trim().toLowerCase();
-    if (!keyword) return records;
-
-    return records.filter((row) =>
-      [
+    return records.filter((row) => {
+      if (filterDate && (row.dateISO ?? "") !== filterDate) return false;
+      if (!keyword) return true;
+      return [
         row.number,
         row.customer,
         row.store,
         row.car,
         row.licensePlate,
         row.description,
-      ].some((value) => value.toLowerCase().includes(keyword)),
-    );
-  }, [records, search]);
+      ].some((value) => value.toLowerCase().includes(keyword));
+    });
+  }, [records, search, filterDate]);
 
   const totalSellout = records.reduce((sum, row) => sum + row.total, 0);
   const waiting = records.filter(
@@ -119,7 +122,10 @@ export default function SelloutPage() {
   ).length;
 
   const openCreate = () => {
-    if (!keepDraft.current) resetForm();
+    if (!keepDraft.current) {
+      resetForm();
+      setEditingId(null);
+    }
     keepDraft.current = false;
     setIsOpen(true);
   };
@@ -174,13 +180,14 @@ export default function SelloutPage() {
       return;
     }
 
-    const number = `SO-${String(records.length + 1).padStart(4, "0")}`;
+    const existing = editingId ? records.find((row) => row.id === editingId) : undefined;
+    const number = existing?.number ?? `SO-${String(records.length + 1).padStart(4, "0")}`;
     const record: SelloutRecord = {
-      id: `${number}-${form.customer}`,
+      id: existing?.id ?? `${number}-${form.customer}`,
       number,
       date: displayDate(form.date),
       dateISO: form.date,
-      time: inputTime(),
+      time: existing?.time ?? inputTime(),
       paymentMethod: form.paymentMethod || "Transfer",
       customer: form.customer,
       description: form.description,
@@ -189,28 +196,52 @@ export default function SelloutPage() {
       store: form.store,
       items,
       total: selloutSubtotal(items),
-      status: "Menunggu Approval",
-      mechanicStatus: "Menunggu",
-      createdAt: new Date().toLocaleDateString("id-ID"),
+      status: existing?.status ?? "Menunggu Approval",
+      mechanicStatus: existing?.mechanicStatus ?? "Menunggu",
+      createdAt: existing?.createdAt ?? new Date().toLocaleDateString("id-ID"),
     };
 
-    const next = [record, ...records];
+    const next = editingId
+      ? records.map((row) => (row.id === editingId ? record : row))
+      : [record, ...records];
     setRecords(next);
 
-    setProducts((current) =>
-      current.map((product) => {
+    setProducts((current) => {
+      const restored = existing ? restoreSelloutStock(current, existing) : current;
+      return restored.map((product) => {
         const sold = items.find((item) => item.productId === product.id);
         if (!sold) return product;
-
-        return {
-          ...product,
-          stok: Math.max(0, product.stok - sold.qty),
-        };
-      }),
-    );
+        return { ...product, stok: Math.max(0, product.stok - sold.qty) };
+      });
+    });
 
     keepDraft.current = false;
+    setEditingId(null);
+    resetForm();
     setIsOpen(false);
+  };
+
+  const handleEdit = (row: SelloutRecord) => {
+    if (row.status === "Sudah Invoice") {
+      window.alert("Sellout yang sudah jadi invoice tidak bisa diedit.");
+      return;
+    }
+    setEditingId(row.id);
+    setForm({
+      date: row.dateISO || "",
+      customer: row.customer,
+      description: row.description ?? "",
+      car: row.car,
+      licensePlate: row.licensePlate,
+      store: row.store,
+      paymentMethod: row.paymentMethod ?? "",
+    });
+    setItems(row.items.map((item) => ({ ...item })));
+    setSelectedProduct("");
+    setQty("1");
+    setPrice("0");
+    setError("");
+    setIsOpen(true);
   };
 
   const handleDelete = (id: string) => {
@@ -278,13 +309,22 @@ export default function SelloutPage() {
 
         <div className="surface overflow-hidden">
           <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="relative w-full sm:max-w-sm">
-              <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+            <div className="flex w-full flex-col gap-2 sm:max-w-xl sm:flex-row">
+              <div className="relative w-full">
+                <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+                <input
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="Cari customer, nomor, mobil..."
+                  className="w-full rounded-xl border border-border bg-background/70 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-primary/50"
+                />
+              </div>
               <input
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Cari customer, nomor, mobil..."
-                className="w-full rounded-xl border border-border bg-background/70 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-primary/50"
+                type="date"
+                value={filterDate}
+                onChange={(event) => setFilterDate(event.target.value)}
+                className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48"
+                title="Filter tanggal sellout"
               />
             </div>
             <span className="rounded-full border border-border bg-muted/60 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
@@ -353,19 +393,83 @@ export default function SelloutPage() {
                         </span>
                       </td>
                       <td className={`${tdClass} text-center`}>
-                        {can("sellout", "delete") && (
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(row.id)}
-                            className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700"
-                            title="Hapus"
-                          >
-                            <Trash2 className="size-4" />
-                          </button>
-                        )}
+                        <div className="flex items-center justify-center gap-2">
+                          {can("sellout", "input") && row.status !== "Sudah Invoice" && (
+                            <button
+                              type="button"
+                              onClick={() => handleEdit(row)}
+                              className="rounded-lg border border-border bg-background p-2 text-muted-foreground hover:border-primary/40 hover:text-primary"
+                              title="Edit"
+                            >
+                              <Pencil className="size-4" />
+                            </button>
+                          )}
+                          {can("sellout", "delete") && (
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(row.id)}
+                              className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700"
+                              title="Hapus"
+                            >
+                              <Trash2 className="size-4" />
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <div className="surface overflow-hidden">
+          <div className="border-b border-border p-4">
+            <h2 className="font-display text-base font-semibold tracking-tight">
+              Customer Update (terhubung Sellout)
+            </h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Ringkasan data customer dari transaksi sellout.
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1100px]">
+              <thead className="bg-muted/50">
+                <tr>
+                  <th className={thClass}>No. Polisi</th>
+                  <th className={thClass}>Merk Mobil</th>
+                  <th className={thClass}>Nama</th>
+                  <th className={thClass}>Kontak</th>
+                  <th className={thClass}>Tanggal</th>
+                  <th className={thClass}>Kegiatan</th>
+                  <th className={thClass}>Code Bon</th>
+                  <th className={thClass}>Pembayaran</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filtered.length === 0 ? (
+                  <tr>
+                    <td colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">
+                      Belum ada data customer update.
+                    </td>
+                  </tr>
+                ) : (
+                  filtered.map((row) => {
+                    const contact = customers.find((c) => c.name === row.customer)?.phone ?? "-";
+                    return (
+                      <tr key={`cu-${row.id}`} className="hover:bg-muted/30">
+                        <td className={`${tdClass} font-mono`}>{row.licensePlate || "-"}</td>
+                        <td className={tdClass}>{row.car || "-"}</td>
+                        <td className={`${tdClass} font-medium`}>{row.customer || "-"}</td>
+                        <td className={tdClass}>{contact}</td>
+                        <td className={`${tdClass} text-muted-foreground`}>{row.date || "-"}</td>
+                        <td className={`${tdClass} max-w-[220px] truncate`}>{row.description || "-"}</td>
+                        <td className={`${tdClass} font-mono`}>{row.number || "-"}</td>
+                        <td className={tdClass}>{row.paymentMethod || "-"}</td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
@@ -379,7 +483,7 @@ export default function SelloutPage() {
             <div className="mb-5 flex items-center justify-between">
               <div>
                 <h2 className="font-display text-lg font-semibold">
-                  Buat Sellout
+                  {editingId ? "Edit Sellout" : "Buat Sellout"}
                 </h2>
                 <p className="text-xs text-muted-foreground">
                   Barang keluar akan mengurangi stok inventory.

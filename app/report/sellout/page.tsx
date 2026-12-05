@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import {
   Building2,
   CircleDollarSign,
@@ -18,11 +18,31 @@ const thClass =
 const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 
 export default function ReportSelloutPage() {
-  const { sellouts, products } = useData();
-  const report = useMemo(
-    () => buildReportData(sellouts, products),
-    [sellouts, products],
+  const { sellouts, products, dailySpends, storeNames } = useData();
+  const [selectedStore, setSelectedStore] = useState("Semua Toko");
+
+  const filteredSellouts = useMemo(
+    () =>
+      selectedStore === "Semua Toko"
+        ? sellouts
+        : sellouts.filter((row) => row.store === selectedStore),
+    [sellouts, selectedStore],
   );
+
+  const report = useMemo(
+    () => buildReportData(filteredSellouts, products),
+    [filteredSellouts, products],
+  );
+
+  const spendsByDate = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const spend of dailySpends) {
+      if (selectedStore !== "Semua Toko" && spend.store !== selectedStore) continue;
+      const key = spend.dateISO || spend.date;
+      map.set(key, (map.get(key) ?? 0) + (spend.total || spend.amount || 0));
+    }
+    return map;
+  }, [dailySpends, selectedStore]);
 
   const {
     revenue: totalRevenue,
@@ -42,20 +62,40 @@ export default function ReportSelloutPage() {
     0,
   );
 
+  const dailyRows = days.map((day) => {
+    const spend = spendsByDate.get(day.key) ?? 0;
+    const gross = day.revenue - day.cogs;
+    return { ...day, gross, net: gross - spend, spend };
+  });
+
   return (
     <AppShell>
       <div className="w-full space-y-6">
-        <header>
-          <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">
-            Report
-          </p>
-          <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-            Report Sellout
-          </h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Rekap penjualan harian per toko dan kategori produk dari transaksi
-            sellout tanggal 1-8.
-          </p>
+        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">
+              Report
+            </p>
+            <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
+              Report Sellout
+            </h1>
+            <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+              Rekap penjualan harian per toko. Filter toko untuk lihat laba kotor & laba bersih.
+            </p>
+          </div>
+          <label className="space-y-1 text-sm">
+            <span className="text-xs font-medium text-muted-foreground">Filter Toko</span>
+            <select
+              value={selectedStore}
+              onChange={(e) => setSelectedStore(e.target.value)}
+              className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none sm:w-56"
+            >
+              <option value="Semua Toko">Semua Toko</option>
+              {storeNames.map((s) => (
+                <option key={s} value={s}>{s}</option>
+              ))}
+            </select>
+          </label>
         </header>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -260,41 +300,30 @@ export default function ReportSelloutPage() {
               Rekap Harian
             </h2>
             <p className="mt-1 text-xs text-muted-foreground">
-              Omzet, order, dan rata-rata nilai order per hari.
+              Omzet, order, laba kotor, dan laba bersih per tanggal (sesuai filter toko).
             </p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left">
+            <table className="w-full min-w-[900px] text-left">
               <thead className="border-b border-border bg-muted/60">
                 <tr>
                   <th className={thClass}>Tanggal</th>
                   <th className={`${thClass} text-center`}>Order</th>
                   <th className={`${thClass} text-right`}>Omzet</th>
+                  <th className={`${thClass} text-right`}>Laba Kotor</th>
+                  <th className={`${thClass} text-right`}>Laba Bersih</th>
                   <th className={`${thClass} text-right`}>Rata-rata Order</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {days.map((day) => (
-                  <tr
-                    key={day.key}
-                    className="transition-colors hover:bg-muted/40"
-                  >
-                    <td className={`${tdClass} font-medium`}>
-                      {day.label}
-                    </td>
-                    <td
-                      className={`${tdClass} text-center font-mono tabular-nums`}
-                    >
-                      {day.orders}
-                    </td>
-                    <td
-                      className={`${tdClass} text-right font-mono font-semibold tabular-nums`}
-                    >
-                      {rupiah.format(day.revenue)}
-                    </td>
-                    <td
-                      className={`${tdClass} text-right font-mono text-muted-foreground tabular-nums`}
-                    >
+                {dailyRows.map((day) => (
+                  <tr key={day.key} className="transition-colors hover:bg-muted/40">
+                    <td className={`${tdClass} font-medium`}>{day.label}</td>
+                    <td className={`${tdClass} text-center font-mono tabular-nums`}>{day.orders}</td>
+                    <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(day.revenue)}</td>
+                    <td className={`${tdClass} text-right font-mono tabular-nums text-success`}>{rupiah.format(day.gross)}</td>
+                    <td className={`${tdClass} text-right font-mono tabular-nums ${day.net >= 0 ? "text-success" : "text-danger"}`}>{rupiah.format(day.net)}</td>
+                    <td className={`${tdClass} text-right font-mono text-muted-foreground tabular-nums`}>
                       {rupiah.format(day.orders === 0 ? 0 : Math.round(day.revenue / day.orders))}
                     </td>
                   </tr>

@@ -235,7 +235,7 @@ export default function CustomersPage() {
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Nama Customer</span>
-                  <input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className={fieldClass} />
+                  <input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className={fieldClass} placeholder="Nama customer" />
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Tipe</span>
@@ -247,19 +247,19 @@ export default function CustomersPage() {
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Phone</span>
-                  <input required value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} className={fieldClass} />
+                  <input required value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} className={fieldClass} placeholder="08xxxxxxxxxx" />
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Email</span>
-                  <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} className={fieldClass} />
+                  <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} className={fieldClass} placeholder="email@contoh.com" />
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Kota</span>
-                  <input required value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} className={fieldClass} />
+                  <input required value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} className={fieldClass} placeholder="Nama kota" />
                 </label>
                 <label className="space-y-1.5 text-sm sm:col-span-2">
                   <span className="font-medium">Alamat</span>
-                  <textarea required value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} rows={3} className={fieldClass} />
+                  <textarea required value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} rows={3} className={fieldClass} placeholder="Alamat lengkap" />
                 </label>
               </div>
               <div className="flex justify-end gap-3 pt-2">

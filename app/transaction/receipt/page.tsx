@@ -158,14 +158,14 @@ function recalcPurchaseOrder(po: PurchaseOrderDetail, shippingTotal: number) {
   let subModalPT: number;
   let modalPercent: number;
 
-  if (po.category === "Ban") {
-    // Ban: rawsPriceAfterDiskon sudah per satuan, shipFeePerSet juga per satuan.
-    subModalPT = rawsPriceAfterDiskon + shipFeePerSet;
-    modalPercent = subModalPT;
-  } else {
+  if (po.category === "Others") {
     // Others: rawsPriceAfterDiskon adalah total, perlu dibagi qty untuk per satuan.
     subModalPT = rawsPriceAfterDiskon + shippingTotal;
     modalPercent = qty > 0 ? subModalPT / qty : 0;
+  } else {
+    // Ban/Sorted: rawsPriceAfterDiskon sudah per satuan, shipFeePerSet juga per satuan.
+    subModalPT = rawsPriceAfterDiskon + shipFeePerSet;
+    modalPercent = subModalPT;
   }
 
   // Rumus UP tetap: Modal/Set - Modal Toko dasar (milik PO). Bila PO belum punya

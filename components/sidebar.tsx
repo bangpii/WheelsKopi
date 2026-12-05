@@ -128,7 +128,6 @@ const NAV_ITEMS: NavItem[] = [
     icon: Wrench,
     href: "/settings/utility",
     moduleId: "utility",
-    adminOnly: true,
   },
 ];
 

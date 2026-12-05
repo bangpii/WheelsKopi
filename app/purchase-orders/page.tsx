@@ -326,10 +326,10 @@ export default function PurchaseOrdersPage() {
   const subTotal = subModalPT;
   const modalPerSet = modalPercent;
 
-  // Untuk Ban: standarPrice disimpan sebagai HARGA PER SATUAN (bukan total).
-  // Total harga = standarPrice × qty.
+  // Untuk Ban/Sorted: standarPrice disimpan sebagai HARGA PER SATUAN (bukan total).
+  // Total harga = standarPrice × qty. Others pakai model total/persen.
   const totalHargaBan = standarPrice * qty;
-  const hargaSatuan = form.category === "Ban" ? standarPrice : qty > 0 ? totalHargaBan / qty : 0;
+  const hargaSatuan = form.category === "Others" ? (qty > 0 ? totalHargaBan / qty : 0) : standarPrice;
 
   const openCreate = () => {
     setEditingId(null);
@@ -366,7 +366,7 @@ export default function PurchaseOrdersPage() {
       et: row.et,
       item: row.item,
       qty: String(row.qty),
-      standarPrice: fmt(row.category === "Ban" ? row.rawPrice || row.standarPrice : row.standarPrice),
+      standarPrice: fmt(row.category === "Others" ? row.standarPrice : row.rawPrice || row.standarPrice),
       discount: String(row.discount),
       discTypeCash: row.discTypeCash,
       sswDisc: String(row.sswDisc),
@@ -426,14 +426,14 @@ export default function PurchaseOrdersPage() {
       et: form.et,
       item: form.item || form.category,
       qty, 
-      standarPrice: form.category === "Ban" ? hargaSatuan : standarPrice,
+      standarPrice: form.category === "Others" ? standarPrice : hargaSatuan,
       discount: form.category === "Others" ? discountPercent : 0,
       additionalDiscount: form.category === "Others" ? additionalDiscount : 0,
       cashbackPercent: 0,
-      dealerPrice: form.category === "Ban" ? hargaSatuan : dealerPrice,
-      totalPrice: form.category === "Ban" ? hargaSatuan : totalPrice,
+      dealerPrice: form.category === "Others" ? dealerPrice : hargaSatuan,
+      totalPrice: form.category === "Others" ? totalPrice : hargaSatuan,
       discTypeCash: form.category === "Others" ? `${discTypePercent}` : "0",
-      rawCase: form.category === "Ban" ? hargaSatuan : rawCase,
+      rawCase: form.category === "Others" ? rawCase : hargaSatuan,
       sswDisc,
       rawPrice: form.category === "Others" ? rawPrice : hargaSatuan,
       rawPriceAfterDisc: form.category === "Others" ? rawPriceAfterDisc : hargaSatuan,
@@ -441,7 +441,7 @@ export default function PurchaseOrdersPage() {
       shippingFeePercent: shippingFeePercentAmount,
       shippingFee,
       shipFeePerSet,
-      subTotal: form.category === "Ban" ? hargaSatuan : subTotal,
+      subTotal: form.category === "Others" ? subTotal : hargaSatuan,
       modalPerSet: form.category === "Others" ? modalPerSet : hargaSatuan,
       up: form.category === "Others" ? up : 0,
       modalToko: form.category === "Others" ? modalToko : 0,
@@ -766,7 +766,7 @@ export default function PurchaseOrdersPage() {
                   </Field>
                   
                   <Field label="Additional Discount (Rp)">
-                    <input readOnly value={fmt(additionalDiscount)} className={readOnlyClass} />
+                    <input readOnly value={fmt(additionalDiscount)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
                   
                   <Field label="Disc Type/Cash (%)">
@@ -774,15 +774,15 @@ export default function PurchaseOrdersPage() {
                   </Field>
                   
                   <Field label="D'Price">
-                    <input readOnly value={fmt(totalDPrice)} className={readOnlyClass} />
+                    <input readOnly value={fmt(totalDPrice)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
                   
                   <Field label="Raw Price">
-                    <input readOnly value={fmt(rawPrice)} className={readOnlyClass} />
+                    <input readOnly value={fmt(rawPrice)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
                   
                   <Field label="Raws Price After Diskon">
-                    <input readOnly value={fmt(rawPriceAfterDisc)} className={readOnlyClass} />
+                    <input readOnly value={fmt(rawPriceAfterDisc)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
 
                   <Field label="Shipping Fee Persen">
@@ -790,27 +790,27 @@ export default function PurchaseOrdersPage() {
                   </Field>
 
                   <Field label="Shipping Fee">
-                    <input readOnly value={fmt(shippingFee)} className={readOnlyClass} />
+                    <input readOnly value={fmt(shippingFee)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
 
                   <Field label="Sub Modal PT">
-                    <input readOnly value={fmt(subModalPT)} className={readOnlyClass} />
+                    <input readOnly value={fmt(subModalPT)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
 
                   <Field label="modal/pcs">
-                    <input readOnly value={fmt(modalPercent)} className={readOnlyClass} />
+                    <input readOnly value={fmt(modalPercent)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
 
                   <Field label="Modal Toko">
-                    <input value={form.modalToko} onChange={(event) => update("modalToko", formatNumberInput(event.target.value))} className={inputClass} />
+                    <input value={form.modalToko} onChange={(event) => update("modalToko", formatNumberInput(event.target.value))} className={inputClass} placeholder="0" />
                   </Field>
 
                   <Field label="UP">
-                    <input readOnly value={fmt(up)} className={readOnlyClass} />
+                    <input readOnly value={fmt(up)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
 
                   <Field label="SSW Disc (%)">
-                    <input type="number" min={0} max={100} value={form.sswDisc} onChange={(event) => update("sswDisc", event.target.value)} className={inputClass} />
+                    <input type="number" min={0} max={100} value={form.sswDisc} onChange={(event) => update("sswDisc", event.target.value)} className={inputClass} placeholder="0" />
                   </Field>
                   
                   <Field label="Payment Tipe">
@@ -855,7 +855,7 @@ export default function PurchaseOrdersPage() {
                   </Field>
                   
                   <Field label="Harga Total (Otomatis)">
-                    <input readOnly value={fmt(totalHargaBan)} className={`${readOnlyClass} font-semibold text-primary`} />
+                    <input readOnly value={fmt(totalHargaBan)} className={`${readOnlyClass} font-semibold text-primary`} placeholder="Ketik di sini..." />
                   </Field>
 
                   <p className="rounded-xl border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">

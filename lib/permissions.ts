@@ -80,6 +80,12 @@ export const MODULE_GROUPS: PermissionGroup[] = [
       { id: "profit", label: "Analytics & Profit", actions: ["view"] },
     ],
   },
+  {
+    groupName: "Pengaturan",
+    modules: [
+      { id: "utility", label: "Sett Utility", actions: ["view", "edit"] },
+    ],
+  },
 ];
 
 const ROUTE_MODULES: Array<[string, string]> = [
@@ -119,7 +125,7 @@ const ROUTE_MODULES: Array<[string, string]> = [
   ["/", "dashboard"],
 ];
 
-const ADMIN_ONLY_PATHS = ["/settings/utility", "/settings/permissions"];
+const ADMIN_ONLY_PATHS = ["/settings/permissions"];
 
 export function moduleForPath(pathname: string): string | undefined {
   const match = ROUTE_MODULES.find(

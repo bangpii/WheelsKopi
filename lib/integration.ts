@@ -181,6 +181,7 @@ export function applyPurchaseOrderToStock(
       ? {
           ...product,
           stok: product.stok + po.qty,
+          nomorBon: po.nomorBon || product.nomorBon,
           hargaModalToko: po.modalToko || product.hargaModalToko,
           hargaModalAsli: po.modalPerSet || product.hargaModalAsli,
         }
@@ -219,14 +220,14 @@ export function computeReceiptTagihan(
   let subTotal: number;
   let modalPerSet: number;
 
-  if (po.category === "Ban") {
-    // Ban: baseRaw sudah per satuan, shipFeePerSet juga per satuan.
-    subTotal = baseRaw + shipFeePerSet;
-    modalPerSet = subTotal;
-  } else {
+  if (po.category === "Others") {
     // Others: baseRaw adalah total, perlu dibagi qty untuk per satuan.
     subTotal = Math.round(baseRaw + shippingTotal);
     modalPerSet = qty > 0 ? Math.round(subTotal / qty) : subTotal;
+  } else {
+    // Ban/Sorted: baseRaw sudah per satuan, shipFeePerSet juga per satuan.
+    subTotal = baseRaw + shipFeePerSet;
+    modalPerSet = subTotal;
   }
 
   const manualUPValue = parseFormattedNumber(manualUP ?? "0");
@@ -320,6 +321,7 @@ export function applyReceiptToDistribusi(
       wide: po.wide || product.wide,
       et: po.et || product.et,
       kodeBarang: po.kodeBarang || product.kodeBarang,
+      nomorBon: po.nomorBon || product.nomorBon,
       standarPrice: po.standarPrice || product.standarPrice || 0,
       hargaModalAsli:
         (po.category === "Ban" ? po.standarPrice || po.rawPrice || 0 : po.modalPerSet || po.rawPrice || 0) ||

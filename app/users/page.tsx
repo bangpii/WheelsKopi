@@ -527,8 +527,7 @@ export default function UsersPage() {
                     required
                     type="text"
                     value={formData.name}
-                    onChange={(e) =>
-                      setFormData({ ...formData, name: e.target.value })
+                    onChange={(e) => setFormData({ ...formData, name: e.target.value })
                     }
                     className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
                     placeholder="Nama..."
@@ -542,8 +541,7 @@ export default function UsersPage() {
                     required
                     type="email"
                     value={formData.email}
-                    onChange={(e) =>
-                      setFormData({ ...formData, email: e.target.value })
+                    onChange={(e) => setFormData({ ...formData, email: e.target.value })
                     }
                     className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
                     placeholder="Email..."
@@ -560,8 +558,7 @@ export default function UsersPage() {
                     required
                     type="text"
                     value={formData.phone}
-                    onChange={(e) =>
-                      setFormData({ ...formData, phone: e.target.value })
+                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })
                     }
                     className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
                     placeholder="0812..."
@@ -630,8 +627,7 @@ export default function UsersPage() {
                     required
                     type="text"
                     value={formData.username}
-                    onChange={(e) =>
-                      setFormData({ ...formData, username: e.target.value })
+                    onChange={(e) => setFormData({ ...formData, username: e.target.value })
                     }
                     className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
                     placeholder="Username..."

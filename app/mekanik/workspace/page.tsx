@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
+import { pushMechanicStatus } from "@/lib/live-service-ops";
 import { useCan } from "@/lib/permissions";
 import type { SelloutRecord } from "@/lib/transaction-data";
 
@@ -88,6 +89,9 @@ export default function MechanicPage() {
 
   const updateStatus = (id: string, status: MechanicStatus) => {
     const now = new Date().toISOString();
+
+    // Mode API: simpan ke database agar papan Daily Ops Administrator ikut berubah.
+    void pushMechanicStatus(id, status);
 
     setSellouts(
       sellouts.map((row) => {

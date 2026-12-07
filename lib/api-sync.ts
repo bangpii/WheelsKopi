@@ -424,9 +424,16 @@ export function mapSelloutFromApi(row: RawRecord): SelloutRecord {
     total: num(row.total),
     discount: num(row.discount) || undefined,
     status,
+    mechanicStatus: mapMechanicStatus(row.mechanic_status),
+    mechanicStartedAt: str(row.mechanic_started_at) || undefined,
+    mechanicFinishedAt: str(row.mechanic_finished_at) || undefined,
     createdAt: dateSlice(row.created_at),
     history: [],
   };
+}
+
+function mapMechanicStatus(v: unknown): SelloutRecord["mechanicStatus"] {
+  return v === "Dikerjakan" || v === "Selesai" ? v : "Menunggu";
 }
 
 export function mapMovementFromApi(row: RawRecord): MovementRecord {

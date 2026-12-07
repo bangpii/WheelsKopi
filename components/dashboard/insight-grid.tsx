@@ -261,7 +261,7 @@ export function InsightGrid({ startDate, endDate }: InsightGridProps) {
                   </div>
                   <p className="font-mono text-sm tabular-nums">
                     {(customer.spend / 1000000).toFixed(1)} jt
-                  </p>
+                  </p> 
                 </Link>
               ))
             )}

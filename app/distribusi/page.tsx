@@ -16,6 +16,7 @@ import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-
 import { formToItem, othersCategories } from "@/lib/distribusi-data";
 import { computeReceiptTagihan, findOrderForReceipt } from "@/lib/integration";
 import { useCan } from "@/lib/permissions";
+import { useCurrentUser } from "@/lib/use-current-user";
 
 const statusOptions = ["Semua Status Stok", "Tersedia", "Menipis", "Wajib Pesan"];
 
@@ -92,8 +93,10 @@ interface ReceiptSummaryRow {
 function DistribusiContent() {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "others" ? "Others" : searchParams.get("tab") === "sorted" ? "Sorted" : "Ban";
-  const { products, setProducts, suppliers, purchaseOrders, receipts } = useData();
+  const { products, setProducts, suppliers, purchaseOrders, receipts, storeNames, users } = useData();
   const can = useCan();
+  const currentUser = useCurrentUser();
+  const currentUserStore = users.find((user) => user.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase())?.store ?? "";
 
   const [category, setCategory] = useState<DistribusiCategory>(initialTab);
   const [showReceiptSummary, setShowReceiptSummary] = useState(false);
@@ -893,6 +896,8 @@ function DistribusiContent() {
       {registerOpen && (
         <RegisterProductModal
           suppliers={supplierOptions}
+          stores={storeNames}
+          defaultStore={storeNames.includes(currentUserStore) ? currentUserStore : ""}
           categories={otherCategories}
           sortedCategories={sortedCategories} // Passing data sorted ke modal
           banData={banData}

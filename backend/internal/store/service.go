@@ -7,21 +7,24 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+
+	"wheelskopi-backend/internal/branch"
 )
 
 // Service menjalankan logika bisnis toko di atas Repository.
 type Service struct {
-	repo   *Repository
-	logger *slog.Logger
+	repo        *Repository
+	provisioner *branch.Manager
+	logger      *slog.Logger
 }
 
 // NewService membuat service toko.
-func NewService(repo *Repository, logger *slog.Logger) *Service {
+func NewService(repo *Repository, provisioner *branch.Manager, logger *slog.Logger) *Service {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
-	return &Service{repo: repo, logger: logger}
+	return &Service{repo: repo, provisioner: provisioner, logger: logger}
 }
 
 // Ready memeriksa apakah service siap.
@@ -72,6 +75,10 @@ type UpdateInput struct {
 // StoreDTO adalah data toko untuk respons API.
 type StoreDTO struct {
 	ID             *string  `json:"id"`
+	BranchStatus   string   `json:"branch_status,omitempty"`
+	BranchDatabase string   `json:"branch_database,omitempty"`
+	BranchMode     string   `json:"branch_mode,omitempty"`
+	BranchError    string   `json:"branch_error,omitempty"`
 	TenantID       *string  `json:"tenant_id"`
 	Code           string   `json:"code"`
 	StoreName      string   `json:"store_name"`
@@ -115,7 +122,19 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (*StoreDTO, err
 		input.Status = "ACTIVE"
 	}
 
-	tenantID, err := parseUUID(input.TenantID)
+	var tenantID uuid.UUID
+	var err error
+
+	if strings.TrimSpace(input.TenantID) == "" {
+		slug := strings.ToLower(strings.TrimSpace(input.Code))
+		slug = strings.ReplaceAll(slug, " ", "-")
+		if slug == "" {
+			slug = "store-" + strings.ToLower(strings.ReplaceAll(input.StoreName, " ", "-"))
+		}
+		tenantID, err = s.repo.EnsureTenant(ctx, slug, input.StoreName)
+	} else {
+		tenantID, err = parseUUID(input.TenantID)
+	}
 
 	if err != nil {
 		return nil, &FieldError{Field: "tenant_id", Message: "ID tenant tidak valid."}
@@ -147,7 +166,52 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (*StoreDTO, err
 		return nil, err
 	}
 
-	return toDTO(st), nil
+	dto := toDTO(st)
+
+	if s.provisioner != nil {
+		info, provErr := s.provisioner.Provision(ctx, st.TenantID, st.ID, st.Code, st.StoreName)
+
+		if provErr != nil {
+			s.logger.Error("provisioning database cabang gagal", "store_id", st.ID, "err", provErr)
+			dto.BranchStatus = "failed"
+			dto.BranchError = provErr.Error()
+		} else {
+			dto.BranchStatus = info.Status
+			dto.BranchDatabase = info.DatabaseName
+			dto.BranchMode = info.Mode
+		}
+	}
+
+	return dto, nil
+}
+
+// Provision membuat ulang database cabang untuk toko yang sudah ada.
+func (s *Service) Provision(ctx context.Context, id string) (*StoreDTO, error) {
+	if !s.Ready() {
+		return nil, ErrDatabaseUnready
+	}
+	uid, err := parseUUID(id)
+	if err != nil {
+		return nil, &FieldError{Field: "id", Message: "ID toko tidak valid."}
+	}
+	st, err := s.repo.GetByID(ctx, uid)
+	if err != nil {
+		return nil, err
+	}
+	dto := toDTO(st)
+	if s.provisioner == nil {
+		return nil, errors.New("provisioner cabang belum dikonfigurasi")
+	}
+	info, provErr := s.provisioner.Provision(ctx, st.TenantID, st.ID, st.Code, st.StoreName)
+	if provErr != nil {
+		dto.BranchStatus = "failed"
+		dto.BranchError = provErr.Error()
+		return dto, provErr
+	}
+	dto.BranchStatus = info.Status
+	dto.BranchDatabase = info.DatabaseName
+	dto.BranchMode = info.Mode
+	return dto, nil
 }
 
 // List mengambil daftar toko.

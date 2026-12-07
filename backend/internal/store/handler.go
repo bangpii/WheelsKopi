@@ -29,6 +29,7 @@ func (h *Handler) Mount(r chi.Router, authMiddleware func(http.Handler) http.Han
 		protected.Get("/{id}", h.GetByID)
 		protected.Put("/{id}", h.Update)
 		protected.Delete("/{id}", h.Delete)
+		protected.Post("/{id}/provision", h.Provision)
 	})
 }
 
@@ -157,6 +158,21 @@ func (h *Handler) Update(w http.ResponseWriter, r *http.Request) {
 
 // Delete menghapus toko.
 // DELETE /api/v1/stores/{id}
+// Provision membuat database/schema cabang untuk toko.
+// POST /api/v1/stores/{id}/provision
+func (h *Handler) Provision(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+
+	dto, err := h.service.Provision(r.Context(), id)
+
+	if err != nil {
+		h.respondError(w, err)
+		return
+	}
+
+	h.respondJSON(w, http.StatusOK, map[string]any{"store": dto})
+}
+
 func (h *Handler) Delete(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,17 @@ type Repository struct {
 
 func NewRepository(db *pgxpool.Pool) *Repository {
 	return &Repository{Pool: db}
+}
+
+// EnsureTenant membuat tenant bila belum ada, dipakai saat toko baru dibuat.
+func (r *Repository) EnsureTenant(ctx context.Context, slug, name string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := r.Pool.QueryRow(ctx, `
+		INSERT INTO tenants (slug, name, status)
+		VALUES ($1, $2, 'live')
+		ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name, updated_at = now()
+		RETURNING id`, slug, name).Scan(&id)
+	return id, err
 }
 
 // Store adalah representasi baris tabel stores.
@@ -241,7 +253,7 @@ func (r *Repository) Update(ctx context.Context, id uuid.UUID, input RepoUpdateI
 		UPDATE stores
 		SET %s, updated_at = now()
 		WHERE id = $1
-		RETURNING %s`, setClauses, storeSelect)
+		RETURNING %s`, strings.Join(setClauses, ", "), storeSelect)
 
 	var s Store
 

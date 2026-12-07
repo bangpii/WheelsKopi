@@ -1,5 +1,12 @@
 import type { UserRecord } from "@/lib/master-data";
 import type { Tenant } from "@/lib/tenant";
+import {
+  clearAuthTokens,
+  getAccessToken,
+  getRefreshToken,
+  isApiMode,
+  postLogout,
+} from "@/lib/api";
 
 /** Key sesi yang sama dengan yang dibaca ProfileMenu & checkPermission. */
 export const SESSION_KEY = "wheelskopi_logged_in_user";
@@ -92,6 +99,14 @@ export function saveSession(session: AuthSession) {
 }
 
 export function clearSession() {
+  if (isApiMode()) {
+    const refresh = getRefreshToken();
+    if (refresh) {
+      void postLogout(refresh).catch(() => {});
+    }
+    clearAuthTokens();
+  }
+
   try {
     localStorage.removeItem(SESSION_KEY);
   } catch {
@@ -123,6 +138,10 @@ export function readSessionRaw(): string {
 
 export function isValidSession(raw: string): boolean {
   if (!raw) {
+    return false;
+  }
+
+  if (isApiMode() && !getAccessToken()) {
     return false;
   }
 

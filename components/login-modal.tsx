@@ -1,13 +1,25 @@
 "use client";
 
 import Image from "next/image";
-import { useId, useState } from "react";
-import type { FormEvent } from "react";
+import { useId, useMemo, useState } from "react";
+import type { CSSProperties, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Eye, EyeOff, Lock, LogIn, Mail, TriangleAlert } from "lucide-react";
-import { authenticate, landingPathForRole, saveSession } from "../lib/auth";
+import {
+  authenticate,
+  landingPathForRole,
+  roleCanUseTenant,
+  saveSession,
+} from "../lib/auth";
+import {
+  ApiError,
+  isApiMode,
+  postLogin,
+  saveAuthTokens,
+} from "@/lib/api";
 import type { UserRecord } from "@/lib/master-data";
 import { useTenant } from "@/lib/use-tenant";
+import { buildTenantPalette } from "@/lib/tenant-theme";
 
 interface LoginModalProps {
   users: UserRecord[];
@@ -31,25 +43,76 @@ export function LoginModal({ users }: LoginModalProps) {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const themeStyle = useMemo<CSSProperties | undefined>(() => {
+    if (tenant.kind !== "cabang" || !tenant.themeColor) return undefined;
+    const palette = buildTenantPalette(tenant.themeColor).light;
+    return {
+      "--primary": palette.primary,
+      "--primary-foreground": palette.primaryForeground,
+      "--primary-soft": palette.primarySoft,
+      "--ring": palette.ring,
+    } as CSSProperties;
+  }, [tenant.kind, tenant.themeColor]);
+
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    const result = authenticate(email, password, users, tenant);
+    if (!isApiMode()) {
+      const result = authenticate(email, password, users, tenant);
 
-    if (!result.ok) {
-      setError(result.message);
+      if (!result.ok) {
+        setError(result.message);
 
+        return;
+      }
+
+      setError("");
+      saveSession(result.session);
+      router.replace(landingPathForRole(result.session.role));
       return;
     }
 
+    const inputEmail = email.trim().toLowerCase();
+    if (!inputEmail || !password) {
+      setError("Email dan password wajib diisi.");
+      return;
+    }
+
+    setSubmitting(true);
     setError("");
-    saveSession(result.session);
-    router.replace(landingPathForRole(result.session.role));
+    try {
+      const result = await postLogin(inputEmail, password);
+      if (!roleCanUseTenant(result.user.role, tenant)) {
+        setError("Email atau password salah.");
+        return;
+      }
+      if (result.user.status !== "Aktif") {
+        setError("Akun ini tidak aktif. Hubungi Administrator.");
+        return;
+      }
+      saveAuthTokens(result.accessToken, result.refreshToken);
+      saveSession({
+        name: result.user.name,
+        email: result.user.email,
+        role: result.user.role,
+        photo: result.user.photo ?? "",
+      });
+      router.replace(landingPathForRole(result.user.role));
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError("Gagal terhubung ke server backend.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
-    <div className="modal-backdrop fixed inset-0 z-[100] overflow-y-auto">
+    <div style={themeStyle} className="modal-backdrop fixed inset-0 z-[100] overflow-y-auto">
       <div className="flex min-h-full items-center justify-center p-4">
         <div
           role="dialog"
@@ -88,7 +151,7 @@ export function LoginModal({ users }: LoginModalProps) {
                 Email
               </label>
               <div className="relative">
-                <Mail className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Mail className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
                 <input
                   id={emailId}
                   type="email"
@@ -113,7 +176,7 @@ export function LoginModal({ users }: LoginModalProps) {
                 Password
               </label>
               <div className="relative">
-                <Lock className="pointer-events-none absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                <Lock className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
                 <input
                   id={passwordId}
                   type={showPassword ? "text" : "password"}
@@ -160,10 +223,11 @@ export function LoginModal({ users }: LoginModalProps) {
 
             <button
               type="submit"
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-[0_16px_32px_-16px_var(--primary)] transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:translate-y-0"
+              disabled={submitting}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-[0_16px_32px_-16px_var(--primary)] transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:translate-y-0 disabled:opacity-60"
             >
               <LogIn className="size-4" />
-              Login
+              {submitting ? "Memproses..." : "Login"}
             </button>
           </form>
 

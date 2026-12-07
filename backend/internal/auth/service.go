@@ -12,6 +12,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+
+	"wheelskopi-backend/internal/secure"
 )
 
 var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]{3,32}$`)
@@ -20,13 +22,14 @@ var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]{3,32}$`)
 type Service struct {
 	repo    *Repository
 	jwt     *Manager
+	cipher  *secure.Cipher
 	logger  *slog.Logger
 	hashSem chan struct{}
 }
 
 // NewService membuat service auth. Semaphore membatasi jumlah operasi bcrypt
 // yang berjalan bersamaan agar ratusan login tidak menghabiskan CPU.
-func NewService(repo *Repository, jwt *Manager, logger *slog.Logger) *Service {
+func NewService(repo *Repository, jwt *Manager, cipher *secure.Cipher, logger *slog.Logger) *Service {
 	workers := runtime.GOMAXPROCS(0)
 
 	if workers < 4 {
@@ -44,6 +47,7 @@ func NewService(repo *Repository, jwt *Manager, logger *slog.Logger) *Service {
 	return &Service{
 		repo:    repo,
 		jwt:     jwt,
+		cipher:  cipher,
 		logger:  logger,
 		hashSem: make(chan struct{}, workers),
 	}
@@ -76,6 +80,7 @@ func (s *Service) RegisterAdmin(ctx context.Context, input RegisterAdminInput, m
 	}
 
 	var passwordHash string
+	var passwordEncrypted string
 
 	if err := s.withHash(ctx, func() error {
 		hashed, hashErr := hashPassword(input.Password)
@@ -91,7 +96,17 @@ func (s *Service) RegisterAdmin(ctx context.Context, input RegisterAdminInput, m
 		return AuthResult{}, err
 	}
 
-	user, err := s.repo.CreateAdmin(ctx, input, passwordHash)
+	if s.cipher != nil {
+		encrypted, encryptErr := s.cipher.Encrypt(input.Password)
+
+		if encryptErr != nil {
+			return AuthResult{}, encryptErr
+		}
+
+		passwordEncrypted = encrypted
+	}
+
+	user, err := s.repo.CreateAdmin(ctx, input, passwordHash, passwordEncrypted)
 
 	if err != nil {
 		return AuthResult{}, normalizeWriteError(err)
@@ -218,12 +233,14 @@ func (s *Service) Me(ctx context.Context, userID string) (UserDTO, error) {
 
 func (s *Service) issueTokens(ctx context.Context, user User, meta RequestMeta) (AuthResult, error) {
 	access, refresh, err := s.jwt.GeneratePair(Identity{
-		UserID: user.ID,
-		Email:  user.Email,
-		Name:   user.Name,
-		Role:   user.RoleName,
-		Store:  user.StoreName,
-		Tenant: user.TenantSlug,
+		UserID:   user.ID,
+		TenantID: user.TenantID,
+		StoreID:  user.StoreID,
+		Email:    user.Email,
+		Name:     user.Name,
+		Role:     user.RoleName,
+		Store:    user.StoreName,
+		Tenant:   user.TenantSlug,
 	})
 
 	if err != nil {

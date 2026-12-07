@@ -1,0 +1,1123 @@
+"use client";
+
+import { fetchJson } from "@/lib/api";
+import type { Product } from "@/lib/context/data-context";
+import type { DistribusiCategory, DistribusiPayment } from "@/lib/distribusi-data";
+import type {
+  CommunityRecord,
+  LibraryCarRecord,
+  PaymentRecord,
+  RolePermission,
+  ServiceRecord,
+  StoreRecord,
+  SupplierRecord,
+  UserRecord,
+} from "@/lib/master-data";
+import type { PurchaseOrderDetail, PurchaseOrderCategory } from "@/lib/purchase-data";
+import type {
+  DailySpendItemRecord,
+  FinanceStoreDayRecord,
+  MovementRecord,
+  SelloutItem,
+  SelloutRecord,
+  SelloutStatus,
+  TradeRecord,
+} from "@/lib/transaction-data";
+import type { CustomerRecord, DiscountRecord, ReceiptPORecord } from "@/lib/warehouse-data";
+
+type RawRecord = Record<string, unknown>;
+
+function str(v: unknown, fallback = ""): string {
+  return typeof v === "string" ? v : v == null ? fallback : String(v);
+}
+
+function num(v: unknown, fallback = 0): number {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "") {
+    const parsed = Number(v);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return fallback;
+}
+
+function bool(v: unknown, fallback = false): boolean {
+  if (typeof v === "boolean") return v;
+  return fallback;
+}
+
+function arr(v: unknown): RawRecord[] {
+  return Array.isArray(v) ? (v.filter((x) => x && typeof x === "object") as RawRecord[]) : [];
+}
+
+function dateSlice(v: unknown): string {
+  const s = str(v);
+  return s.length >= 10 ? s.slice(0, 10) : s;
+}
+
+function isUuid(v: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v);
+}
+
+/* ------------------------------------------------------------------ */
+/*  Mappers: Backend -> Frontend                                      */
+/* ------------------------------------------------------------------ */
+
+export function mapStoreFromApi(row: RawRecord): StoreRecord {
+  const webStatus = str(row.website_status, "live");
+  return {
+    id: str(row.id),
+    storeName: str(row.store_name ?? row.storeName),
+    province: str(row.province),
+    status: str(row.status, "ACTIVE"),
+    primaryPhone: str(row.primary_phone ?? row.primaryPhone),
+    secondaryPhone: str(row.secondary_phone ?? row.secondaryPhone),
+    letterFile: str(row.letter_file ?? row.letterFile),
+    alamatLengkap: str(row.address ?? row.alamatLengkap),
+    kota: str(row.city ?? row.kota),
+    kecamatan: str(row.kecamatan),
+    kelurahan: str(row.kelurahan),
+    warehouse: str(row.warehouse),
+    code: str(row.code),
+    locationType: str(row.location_type ?? row.locationType),
+    tenantId: str(row.tenant_id ?? row.tenantId) || undefined,
+    websiteStatus: webStatus === "soon" ? "soon" : "live",
+    logoFile: str(row.logo_file ?? row.logoFile),
+    themeColor: str(row.theme_color ?? row.themeColor) || undefined,
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+export function mapUserFromApi(row: RawRecord): UserRecord {
+  const period = str(row.salary_period, "Bulanan");
+  const status = str(row.status, "Aktif");
+  return {
+    id: str(row.id),
+    name: str(row.name),
+    email: str(row.email),
+    username: str(row.username),
+    role: str(row.role_name ?? row.role, "Staff"),
+    phone: str(row.phone),
+    store: str(row.store_name ?? row.store),
+    fotoKtp: str(row.ktp_file ?? row.fotoKtp),
+    status: status === "Nonaktif" ? "Nonaktif" : "Aktif",
+    gajiPokok: num(row.base_salary ?? row.gajiPokok),
+    periodeGaji: period === "Mingguan" ? "Mingguan" : "Bulanan",
+    hariGajian: str(row.salary_day ?? row.hariGajian),
+  };
+}
+
+export function mapSupplierFromApi(row: RawRecord): SupplierRecord {
+  const tipe = str(row.type, "Badan Usaha");
+  return {
+    id: str(row.id),
+    tipe: tipe === "Perorangan" ? "Perorangan" : "Badan Usaha",
+    name: str(row.name),
+    contactPerson: str(row.contact_person ?? row.contactPerson),
+    email: str(row.email),
+    primaryPhone: str(row.primary_phone ?? row.primaryPhone),
+    phone: str(row.phone),
+    fileDokumen: str(row.document_file ?? row.fileDokumen),
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+export function mapCustomerFromApi(row: RawRecord): CustomerRecord {
+  return {
+    id: str(row.id),
+    name: str(row.name),
+    phone: str(row.phone),
+    email: str(row.email),
+    address: str(row.address),
+    city: str(row.city),
+    type: str(row.customer_type_name ?? row.type ?? "Reguler"),
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+export function mapPaymentFromApi(row: RawRecord): PaymentRecord {
+  const status = str(row.status, "Aktif");
+  return {
+    id: str(row.id),
+    name: str(row.name),
+    status: status === "Tidak Aktif" ? "Tidak Aktif" : "Aktif",
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+export function mapServiceFromApi(row: RawRecord): ServiceRecord {
+  return {
+    id: str(row.id),
+    name: str(row.name),
+    serviceValue: num(row.service_value ?? row.serviceValue),
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+export function mapLibraryCarFromApi(row: RawRecord): LibraryCarRecord {
+  const sizes = arr(row.sizes);
+  const firstSize = sizes[0] ?? {};
+  return {
+    id: str(row.id),
+    merk: str(row.brand ?? row.merk),
+    type: str(row.model ?? row.type),
+    pcd: str(row.pcd),
+    cb: str(row.cb),
+    et: str(row.et),
+    sizeBan: str(firstSize.tire_size ?? row.sizeBan),
+    sizeVelg: str(firstSize.wheel_size ?? row.sizeVelg),
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+export function mapCommunityFromApi(row: RawRecord): CommunityRecord {
+  const status = str(row.status, "Aktif");
+  return {
+    id: str(row.id),
+    name: str(row.name),
+    leader: str(row.leader),
+    status: status === "Tidak Aktif" ? "Tidak Aktif" : "Aktif",
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+export function mapDiscountFromApi(row: RawRecord, storeNameById: Map<string, string>): DiscountRecord {
+  const status = str(row.status, "Aktif");
+  const storeId = str(row.store_id);
+  return {
+    id: str(row.id),
+    code: str(row.code),
+    store: str(row.store_name) || storeNameById.get(storeId) || "",
+    discountPercent: num(row.discount_percent),
+    maxCut: num(row.max_cut),
+    limit: num(row.usage_limit ?? row.limit),
+    fromDate: dateSlice(row.valid_from ?? row.fromDate),
+    toDate: dateSlice(row.valid_to ?? row.toDate),
+    status: status === "Tidak Aktif" ? "Tidak Aktif" : "Aktif",
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+function mapProductColumns(
+  row: RawRecord,
+  supplierNameById: Map<string, string> = new Map(),
+  storeNameById: Map<string, string> = new Map(),
+): Product {
+  const rawKind = str(row.kind ?? row.kategori, "Others");
+  const kategori: DistribusiCategory =
+    rawKind === "Ban" || rawKind === "Sorted" ? rawKind : "Others";
+  const pembayaranRaw = str(row.lunas ?? row.pembayaran);
+  const pembayaran: DistribusiPayment | undefined =
+    pembayaranRaw === "Lunas" || pembayaranRaw === "Bon" || pembayaranRaw === "Tidak Lunas"
+      ? pembayaranRaw
+      : undefined;
+
+  // Backend mengirim detail sebagai objek bersarang (tire_details, wheel_details)
+  // dan stok per toko sebagai array stocks, bukan kolom datar di baris produk.
+  const tire = arr([row.tire_details])[0] ?? {};
+  const wheel = arr([row.wheel_details])[0] ?? {};
+  const stocks = arr(row.stocks);
+  const stock = stocks.length > 0 ? stocks[0] : undefined;
+  const isBan = kategori === "Ban";
+
+  return {
+    id: str(row.id),
+    kategori,
+    kategoriUtama: kategori,
+    namaBarang: str(row.name ?? row.namaBarang),
+    subKategori: str(row.sub_category ?? row.subKategori),
+    supplier:
+      supplierNameById.get(str(row.supplier_id)) ??
+      str(row.supplier_name ?? row.supplier),
+    ukuran: str(row.size ?? row.ukuran),
+    ring: str(row.ring),
+    hargaModalAsli: num(row.capital_price ?? row.hargaModalAsli),
+    hargaModalToko: num(row.store_capital ?? row.hargaModalToko),
+    stok: stock ? num(stock.qty) : num(row.stock ?? row.stok),
+    gambar: str(row.image ?? row.image_url ?? row.gambar),
+    tanggal: dateSlice(row.created_at),
+    pembayaran,
+    jenisBarang: str(row.goods_type ?? row.item_type ?? row.jenisBarang) || undefined,
+    owner: str(row.owner) || undefined,
+    paymentDate: dateSlice(row.payment_date) || undefined,
+    nomorBon: str(row.bon_number ?? row.nomorBon) || undefined,
+    notes: str(row.notes) || undefined,
+    keterangan: str(row.description ?? row.keterangan) || undefined,
+    merekBan:
+      (isBan
+        ? str(tire.tire_brand) || str(row.tire_brand ?? row.merekBan) || str(row.brand)
+        : "") || undefined,
+    typeBan: str(tire.tire_type) || str(row.tire_type ?? row.typeBan) || undefined,
+    ukuranTapak:
+      str(tire.tread_size) || str(row.tire_width ?? row.ukuranTapak) || undefined,
+    ukuranTinggi:
+      str(tire.height_size) || str(row.tire_aspect ?? row.ukuranTinggi) || undefined,
+    merekProduk:
+      (isBan
+        ? ""
+        : str(wheel.brand) || str(row.product_brand ?? row.merekProduk) || str(row.brand)) ||
+      undefined,
+    typeVelg: str(wheel.wheel_type) || str(row.wheel_type ?? row.typeVelg) || undefined,
+    wide: str(wheel.wide) || str(row.wide) || undefined,
+    hole: str(wheel.hole) || str(row.hole) || undefined,
+    et: str(wheel.et) || str(row.et) || undefined,
+    colour: str(wheel.colour) || str(row.colour) || undefined,
+    nobes: str(wheel.nobes) || str(row.nobes) || undefined,
+    standarPrice: num(row.standard_price ?? row.standarPrice) || undefined,
+    hargaTagihanToko: num(row.store_billing ?? row.hargaTagihanToko) || undefined,
+    modalToko: num(row.sell_price ?? row.hargaJual) || undefined,
+    stockOwner:
+      (stock ? storeNameById.get(str(stock.store_id)) : undefined) ??
+      (str(row.store_name ?? row.toko) || undefined),
+    history: [],
+  };
+}
+
+// Record milik frontend (hasil hitungan PO/Receipt/stok) disimpan utuh di kolom
+// meta supaya bolak-balik ke backend tidak menghilangkan field apa pun.
+function metaOf(row: RawRecord): RawRecord {
+  return arr([row.meta])[0] ?? {};
+}
+
+export function mapProductFromApi(
+  row: RawRecord,
+  supplierNameById: Map<string, string> = new Map(),
+  storeNameById: Map<string, string> = new Map(),
+): Product {
+  const base = mapProductColumns(row, supplierNameById, storeNameById);
+  const meta = metaOf(row);
+  if (Object.keys(meta).length === 0) return base;
+  return {
+    ...base,
+    ...(meta as unknown as Partial<Product>),
+    id: base.id,
+    gambar: base.gambar,
+  };
+}
+
+function mapPurchaseOrderColumns(row: RawRecord): PurchaseOrderDetail {
+  const rawCat = str(row.category, "Others");
+  const category: PurchaseOrderCategory =
+    rawCat === "Ban" || rawCat === "Sorted" ? rawCat : "Others";
+  const statusRaw = str(row.status, "Draft");
+  const status: "Draft" | "Pending" | "Completed" =
+    statusRaw === "Completed" || statusRaw === "Pending" ? statusRaw : "Draft";
+  const items = arr(row.items);
+  const first = items[0] ?? {};
+  const poDate = dateSlice(row.po_date ?? row.created_at);
+
+  return {
+    id: str(row.id),
+    bulan: poDate.slice(0, 7),
+    date: poDate,
+    lunas: str(row.lunas, "Tidak Lunas") === "Lunas" ? "Lunas" : "Tidak Lunas",
+    kodeBarang: str(first.product_code ?? row.kode_barang),
+    supplier: str(row.supplier_name ?? row.supplier),
+    merek: str(first.brand ?? row.merek),
+    type: str(first.type ?? row.type),
+    ring: str(first.ring ?? row.ring),
+    wide: str(first.wide ?? row.wide),
+    hole: str(first.hole ?? row.hole),
+    et: str(first.et ?? row.et),
+    item: str(first.product_name ?? category),
+    qty: num(first.qty ?? row.qty, 1),
+    standarPrice: num(first.price ?? row.standar_price),
+    discount: num(row.discount),
+    dealerPrice: num(row.dealer_price),
+    totalPrice: num(row.total_price ?? first.total_price),
+    discTypeCash: str(row.disc_type_cash),
+    rawCase: num(row.raw_case),
+    sswDisc: num(row.ssw_disc),
+    rawPrice: num(row.raw_price),
+    shippingFee: num(row.shipping_fee),
+    shipFeePerSet: num(row.ship_fee_per_set),
+    subTotal: num(row.sub_total ?? row.total_price),
+    modalPerSet: num(row.modal_per_set),
+    paymentCash: num(row.payment_cash),
+    up: num(row.up),
+    modalToko: num(row.modal_toko),
+    arrivalDate: dateSlice(row.arrival_date),
+    stockOwner: str(row.stock_owner),
+    paymentDate: dateSlice(row.payment_date),
+    nomorBon: str(row.nomor_bon),
+    invoiceDate: dateSlice(row.invoice_date),
+    notes: str(row.notes),
+    status,
+    number: str(row.number),
+    category,
+    deliverTo: str(row.deliver_to),
+    invoiceNumber: str(row.invoice_number),
+    rawPriceAfterDisc: num(row.raw_price_after_disc),
+    shippingFeePercent: num(row.shipping_fee_percent),
+    additionalDiscount: num(row.additional_discount),
+    cashbackPercent: num(row.cashback_percent),
+    paymentTipe: str(row.payment_type ?? row.payment_name, "Cash"),
+    received: bool(row.received),
+    manualUP: str(row.manual_up) || undefined,
+  };
+}
+
+export function mapPurchaseOrderFromApi(row: RawRecord): PurchaseOrderDetail {
+  const base = mapPurchaseOrderColumns(row);
+  const meta = metaOf(row);
+  if (Object.keys(meta).length === 0) return base;
+  return { ...base, ...(meta as unknown as Partial<PurchaseOrderDetail>), id: base.id };
+}
+
+function mapReceiptColumns(row: RawRecord): ReceiptPORecord {
+  const statusRaw = str(row.status, "Pending");
+  return {
+    id: str(row.id),
+    number: str(row.number),
+    poNumber: str(row.po_number),
+    poId: str(row.purchase_order_id) || undefined,
+    supplier: str(row.supplier_name ?? row.supplier),
+    address: str(row.address),
+    date: dateSlice(row.receipt_date ?? row.created_at),
+    status: statusRaw === "Completed" ? "Completed" : "Pending",
+    shippingFee: num(row.shipping_fee) || undefined,
+    manualUP: str(row.manual_up) || undefined,
+    notes: str(row.notes) || undefined,
+    sentToDistribusi: bool(row.sent_to_distribusi),
+  };
+}
+
+export function mapReceiptFromApi(row: RawRecord): ReceiptPORecord {
+  const base = mapReceiptColumns(row);
+  const meta = metaOf(row);
+  if (Object.keys(meta).length === 0) return base;
+  return { ...base, ...(meta as unknown as Partial<ReceiptPORecord>), id: base.id };
+}
+
+export function mapSelloutFromApi(row: RawRecord): SelloutRecord {
+  const statusRaw = str(row.status, "Menunggu Approval");
+  const status: SelloutStatus =
+    statusRaw === "Siap Invoice" || statusRaw === "Sudah Invoice"
+      ? statusRaw
+      : "Menunggu Approval";
+  const items: SelloutItem[] = arr(row.items).map((it) => ({
+    productId: str(it.product_id ?? it.productId),
+    name: str(it.name ?? it.product_name),
+    qty: num(it.qty, 1),
+    price: num(it.price),
+  }));
+
+  return {
+    id: str(row.id),
+    number: str(row.number),
+    date: dateSlice(row.sellout_date ?? row.created_at),
+    dateISO: dateSlice(row.sellout_date ?? row.created_at),
+    paymentMethod: str(row.payment_name ?? row.payment_method) || undefined,
+    customer: str(row.customer_name ?? row.customer),
+    description: str(row.description),
+    car: str(row.car),
+    licensePlate: str(row.license_plate),
+    store: str(row.store_name ?? row.store),
+    items,
+    total: num(row.total),
+    discount: num(row.discount) || undefined,
+    status,
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+export function mapMovementFromApi(row: RawRecord): MovementRecord {
+  const items = arr(row.items).map((it) => ({
+    productId: str(it.product_id ?? it.productId),
+    name: str(it.name ?? it.product_name),
+    qty: num(it.qty, 1),
+  }));
+  return {
+    id: str(row.id),
+    number: str(row.number),
+    date: dateSlice(row.movement_date ?? row.created_at),
+    sourceStore: str(row.source_store_name ?? row.sourceStore),
+    destinationStore: str(row.destination_store_name ?? row.destinationStore),
+    items,
+    createdAt: dateSlice(row.created_at),
+  };
+}
+
+export function mapTradeFromApi(row: RawRecord): TradeRecord {
+  const statusRaw = str(row.status, "Available");
+  return {
+    id: str(row.id),
+    bonNumber: str(row.bon_number ?? row.number),
+    date: dateSlice(row.trade_date ?? row.created_at),
+    store: str(row.store_name ?? row.store),
+    product: str(row.product),
+    price: num(row.price),
+    notes: str(row.notes),
+    status: statusRaw === "Sold" ? "Sold" : "Available",
+  };
+}
+
+export function mapDailySpendFromApi(row: RawRecord): DailySpendItemRecord {
+  const statusRaw = str(row.status, "Pending");
+  return {
+    id: str(row.id),
+    date: dateSlice(row.spend_date ?? row.created_at),
+    dateISO: dateSlice(row.spend_date ?? row.created_at),
+    store: str(row.store_name ?? row.store),
+    description: str(row.description),
+    amount: num(row.amount),
+    spooring: num(row.spooring),
+    salary: num(row.salary),
+    category: str(row.category),
+    total: num(row.total),
+    status: statusRaw === "Approved" ? "Approved" : "Pending",
+    createdAt: dateSlice(row.created_at),
+    history: [],
+  };
+}
+
+export function mapFinanceStoreFromApi(row: RawRecord): FinanceStoreDayRecord {
+  const statusRaw = str(row.status, "Open");
+  return {
+    id: str(row.id),
+    date: dateSlice(row.day_date ?? row.created_at),
+    store: str(row.store_name ?? row.store),
+    payments: num(row.payments),
+    purchases: num(row.purchases),
+    sales: num(row.sales),
+    spends: num(row.spends),
+    remainder: num(row.remainder),
+    details: str(row.details),
+    status: statusRaw === "Closed" ? "Closed" : "Open",
+    createdAt: dateSlice(row.created_at),
+    closedAt: str(row.closed_at) || undefined,
+    closedBy: str(row.closed_by_name) || undefined,
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Fetch all collections from API                                    */
+/* ------------------------------------------------------------------ */
+
+export interface ApiHydratedPayload {
+  stores: StoreRecord[];
+  roles: string[];
+  rolePermissions: RolePermission[];
+  users: UserRecord[];
+  suppliers: SupplierRecord[];
+  customers: CustomerRecord[];
+  payments: PaymentRecord[];
+  services: ServiceRecord[];
+  libraryCars: LibraryCarRecord[];
+  communities: CommunityRecord[];
+  discounts: DiscountRecord[];
+  products: Product[];
+  purchaseOrders: PurchaseOrderDetail[];
+  receipts: ReceiptPORecord[];
+  sellouts: SelloutRecord[];
+  movements: MovementRecord[];
+  trades: TradeRecord[];
+  dailySpends: DailySpendItemRecord[];
+  financeStores: FinanceStoreDayRecord[];
+}
+
+async function safeGetList(path: string, key: "data" | "stores" = "data"): Promise<RawRecord[]> {
+  try {
+    const res = await fetchJson<Record<string, unknown>>(path, { method: "GET" });
+    if (!res) return [];
+    return arr(res[key]);
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchAllApiData(): Promise<ApiHydratedPayload> {
+  const [
+    rawStores,
+    rawRoles,
+    rawUsers,
+    rawSuppliers,
+    rawCustomers,
+    rawPayments,
+    rawServices,
+    rawCars,
+    rawCommunities,
+    rawDiscounts,
+    rawProducts,
+    rawPOs,
+    rawReceipts,
+    rawSellouts,
+    rawMovements,
+    rawTrades,
+    rawDailySpends,
+    rawFinanceDays,
+  ] = await Promise.all([
+    safeGetList("/api/v1/stores?limit=500", "stores"),
+    safeGetList("/api/v1/roles"),
+    safeGetList("/api/v1/users?limit=500"),
+    safeGetList("/api/v1/suppliers?limit=500"),
+    safeGetList("/api/v1/customers?limit=500"),
+    safeGetList("/api/v1/payments?limit=500"),
+    safeGetList("/api/v1/services?limit=500"),
+    safeGetList("/api/v1/library-cars"),
+    safeGetList("/api/v1/communities?limit=500"),
+    safeGetList("/api/v1/discounts?limit=500"),
+    safeGetList("/api/v1/products?limit=500"),
+    safeGetList("/api/v1/transactions/purchase-orders?limit=500"),
+    safeGetList("/api/v1/transactions/receipts?limit=500"),
+    safeGetList("/api/v1/transactions/sellouts?limit=500"),
+    safeGetList("/api/v1/transactions/movements?limit=500"),
+    safeGetList("/api/v1/transactions/trades?limit=500"),
+    safeGetList("/api/v1/daily-spends"),
+    safeGetList("/api/v1/finance-store-days"),
+  ]);
+
+  const stores = rawStores.map(mapStoreFromApi);
+  const storeNameById = new Map(stores.map((s) => [s.id, s.storeName]));
+
+  const supplierNameById = new Map(rawSuppliers.map((s) => [str(s.id), str(s.name)]));
+
+  const roles = rawRoles.map((r) => str(r.name)).filter(Boolean);
+  const rolePermissions: RolePermission[] = rawRoles.map((r) => ({
+    roleName: str(r.name),
+    permissions: Array.isArray(r.permissions)
+      ? (r.permissions.filter((p) => typeof p === "string") as string[])
+      : [],
+  }));
+
+  return {
+    stores,
+    roles,
+    rolePermissions,
+    users: rawUsers.map(mapUserFromApi),
+    suppliers: rawSuppliers.map(mapSupplierFromApi),
+    customers: rawCustomers.map(mapCustomerFromApi),
+    payments: rawPayments.map(mapPaymentFromApi),
+    services: rawServices.map(mapServiceFromApi),
+    libraryCars: rawCars.map(mapLibraryCarFromApi),
+    communities: rawCommunities.map(mapCommunityFromApi),
+    discounts: rawDiscounts.map((d) => mapDiscountFromApi(d, storeNameById)),
+    products: rawProducts.map((p) => mapProductFromApi(p, supplierNameById, storeNameById)),
+    purchaseOrders: rawPOs.map(mapPurchaseOrderFromApi),
+    receipts: rawReceipts.map(mapReceiptFromApi),
+    sellouts: rawSellouts.map(mapSelloutFromApi),
+    movements: rawMovements.map(mapMovementFromApi),
+    trades: rawTrades.map(mapTradeFromApi),
+    dailySpends: rawDailySpends.map(mapDailySpendFromApi),
+    financeStores: rawFinanceDays.map(mapFinanceStoreFromApi),
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/*  Diff-based Mutation Sync (FE -> BE)                               */
+/* ------------------------------------------------------------------ */
+
+export type SyncSliceName =
+  | "stores"
+  | "users"
+  | "suppliers"
+  | "customers"
+  | "payments"
+  | "services"
+  | "libraryCars"
+  | "communities"
+  | "discounts"
+  | "products"
+  | "purchaseOrders"
+  | "receipts"
+  | "sellouts"
+  | "movements"
+  | "trades"
+  | "dailySpends"
+  | "financeStores";
+
+type IdRecord = { id: string };
+
+function storeIdByName(stores: StoreRecord[], name?: string): string | undefined {
+  if (!name) return undefined;
+  const found = stores.find((s) => s.storeName.toLowerCase() === name.toLowerCase());
+  return found?.id;
+}
+
+function buildPayload(
+  slice: SyncSliceName,
+  item: unknown,
+  stores: StoreRecord[],
+): Record<string, unknown> {
+  switch (slice) {
+    case "stores": {
+      const s = item as StoreRecord;
+      return {
+        store_name: s.storeName,
+        warehouse: s.warehouse ?? "",
+        province: s.province,
+        city: s.kota ?? "",
+        kecamatan: s.kecamatan ?? "",
+        kelurahan: s.kelurahan ?? "",
+        address: s.alamatLengkap ?? "",
+        location_type: s.locationType ?? "",
+        primary_phone: s.primaryPhone,
+        secondary_phone: s.secondaryPhone,
+        letter_file: s.letterFile,
+        logo_file: s.logoFile ?? "",
+        theme_color: s.themeColor ?? "",
+        website_status: s.websiteStatus ?? "live",
+        status: s.status || "ACTIVE",
+        code: s.code,
+        tenant_id: s.tenantId,
+      };
+    }
+    case "users": {
+      const u = item as UserRecord;
+      return {
+        name: u.name,
+        email: u.email,
+        username: u.username,
+        ...(u.password ? { password: u.password } : {}),
+        role: u.role,
+        phone: u.phone,
+        store: u.store,
+        store_id: storeIdByName(stores, u.store),
+        ktp_file: u.fotoKtp,
+        status: u.status,
+        base_salary: u.gajiPokok,
+        salary_period: u.periodeGaji,
+        salary_day: u.hariGajian,
+      };
+    }
+    case "suppliers": {
+      const sup = item as SupplierRecord;
+      return {
+        name: sup.name,
+        type: sup.tipe,
+        contact_person: sup.contactPerson,
+        email: sup.email,
+        primary_phone: sup.primaryPhone,
+        phone: sup.phone,
+        document_file: sup.fileDokumen,
+        status: "Aktif",
+      };
+    }
+    case "customers": {
+      const c = item as CustomerRecord;
+      return {
+        name: c.name,
+        phone: c.phone,
+        email: c.email,
+        address: c.address,
+        city: c.city,
+        status: "Aktif",
+      };
+    }
+    case "payments": {
+      const p = item as PaymentRecord;
+      return { name: p.name, status: p.status };
+    }
+    case "services": {
+      const sv = item as ServiceRecord;
+      return { name: sv.name, service_value: sv.serviceValue, status: "Aktif" };
+    }
+    case "libraryCars": {
+      const lc = item as LibraryCarRecord;
+      return {
+        merk: lc.merk,
+        type: lc.type,
+        pcd: lc.pcd,
+        cb: lc.cb,
+        et: lc.et,
+        sizeBan: lc.sizeBan,
+        sizeVelg: lc.sizeVelg,
+      };
+    }
+    case "communities": {
+      const cm = item as CommunityRecord;
+      return { name: cm.name, leader: cm.leader, status: cm.status };
+    }
+    case "discounts": {
+      const d = item as DiscountRecord;
+      return {
+        code: d.code,
+        store_id: storeIdByName(stores, d.store),
+        discount_type: "Discount",
+        discount_percent: d.discountPercent,
+        max_cut: d.maxCut,
+        usage_limit: d.limit,
+        valid_from: d.fromDate || null,
+        valid_to: d.toDate || null,
+        status: d.status,
+      };
+    }
+    case "products": {
+      const p = item as Product;
+      return {
+        kategori: p.kategori,
+        namaBarang: p.namaBarang,
+        subKategori: p.subKategori,
+        supplier: p.supplier,
+        ukuran: p.ukuran,
+        ring: p.ring,
+        hargaModalAsli: p.hargaModalAsli,
+        hargaModalToko: p.hargaModalToko,
+        stok: p.stok,
+        gambar: p.gambar,
+        merekBan: p.merekBan,
+        typeBan: p.typeBan,
+        ukuranTapak: p.ukuranTapak,
+        ukuranTinggi: p.ukuranTinggi,
+        merekProduk: p.merekProduk,
+        typeVelg: p.typeVelg,
+        wide: p.wide,
+        hole: p.hole,
+        et: p.et,
+        colour: p.colour,
+        nobes: p.nobes,
+        standarPrice: p.standarPrice,
+        hargaTagihanToko: p.hargaTagihanToko,
+        hargaJual: p.modalToko,
+        store_id: storeIdByName(stores, p.stockOwner),
+        notes: p.notes,
+        keterangan: p.keterangan,
+        nomorBon: p.nomorBon,
+        item_code: p.kodeBarang,
+        meta: { ...p, gambar: undefined },
+      };
+    }
+    case "purchaseOrders": {
+      const po = item as PurchaseOrderDetail;
+      return {
+        frontend_managed: true,
+        number: po.number,
+        category: po.category,
+        supplier: po.supplier,
+        channel: "Distributor",
+        deliver_to: po.deliverTo,
+        invoice_number: po.invoiceNumber,
+        status: po.status,
+        received: Boolean(po.received),
+        lunas: po.lunas,
+        shipping_fee: po.shippingFee,
+        shipping_fee_percent: po.shippingFeePercent,
+        additional_discount: po.additionalDiscount,
+        cashback_percent: po.cashbackPercent,
+        payment_type: po.paymentTipe,
+        manual_up: po.manualUP ?? "",
+        notes: po.notes,
+        meta: po,
+        items: [
+          {
+            product_name: po.item,
+            item_code: po.kodeBarang,
+            brand: po.merek,
+            type: po.type,
+            ring: po.ring,
+            wide: po.wide,
+            hole: po.hole,
+            et: po.et,
+            qty: po.qty,
+            price: po.standarPrice,
+            total_price: po.totalPrice,
+          },
+        ],
+      };
+    }
+    case "receipts": {
+      const r = item as ReceiptPORecord;
+      return {
+        number: r.number,
+        po_number: r.poNumber,
+        purchase_order_id: r.poId,
+        supplier: r.supplier,
+        address: r.address,
+        status: r.status,
+        shipping_fee: r.shippingFee ?? 0,
+        manual_up: r.manualUP ?? "",
+        notes: r.notes ?? "",
+        sent_to_distribusi: Boolean(r.sentToDistribusi),
+        frontend_managed: true,
+        meta: r,
+      };
+    }
+    case "sellouts": {
+      const s = item as SelloutRecord;
+      return {
+        number: s.number,
+        customer_name: s.customer,
+        description: s.description,
+        car: s.car,
+        license_plate: s.licensePlate,
+        store_id: storeIdByName(stores, s.store),
+        payment_method: s.paymentMethod ?? "",
+        discount: s.discount ?? 0,
+        status: s.status,
+        items: s.items.map((it) => ({
+          product_id: isUuid(it.productId) ? it.productId : undefined,
+          name: it.name,
+          qty: it.qty,
+          price: it.price,
+        })),
+      };
+    }
+    case "movements": {
+      const m = item as MovementRecord;
+      return {
+        number: m.number,
+        source_store_id: storeIdByName(stores, m.sourceStore),
+        destination_store_id: storeIdByName(stores, m.destinationStore),
+        items: m.items.map((it) => ({
+          product_id: isUuid(it.productId) ? it.productId : undefined,
+          name: it.name,
+          qty: it.qty,
+        })),
+      };
+    }
+    case "trades": {
+      const t = item as TradeRecord;
+      return {
+        bon_number: t.bonNumber,
+        store_id: storeIdByName(stores, t.store),
+        product: t.product,
+        price: t.price,
+        notes: t.notes ?? "",
+        status: t.status,
+      };
+    }
+    case "dailySpends": {
+      const ds = item as DailySpendItemRecord;
+      return {
+        store_id: storeIdByName(stores, ds.store),
+        description: ds.description,
+        amount: ds.amount,
+        spooring: ds.spooring,
+        category: ds.category,
+        total: ds.total,
+        status: ds.status,
+      };
+    }
+    case "financeStores": {
+      const f = item as FinanceStoreDayRecord;
+      return {
+        store_id: storeIdByName(stores, f.store),
+        payments: f.payments,
+        purchases: f.purchases,
+        sales: f.sales,
+        spends: f.spends,
+        adjustments: f.snapshot?.adjustments ?? 0,
+        remainder: f.remainder,
+        status: f.status,
+      };
+    }
+  }
+}
+
+const SLICE_ENDPOINT: Record<SyncSliceName, string> = {
+  stores: "/api/v1/stores",
+  users: "/api/v1/users",
+  suppliers: "/api/v1/suppliers",
+  customers: "/api/v1/customers",
+  payments: "/api/v1/payments",
+  services: "/api/v1/services",
+  libraryCars: "/api/v1/library-cars",
+  communities: "/api/v1/communities",
+  discounts: "/api/v1/discounts",
+  products: "/api/v1/products",
+  purchaseOrders: "/api/v1/transactions/purchase-orders",
+  receipts: "/api/v1/transactions/receipts",
+  sellouts: "/api/v1/transactions/sellouts",
+  movements: "/api/v1/transactions/movements",
+  trades: "/api/v1/transactions/trades",
+  dailySpends: "/api/v1/daily-spends",
+  financeStores: "/api/v1/finance-store-days",
+};
+
+const SUPPORTS_PUT: Record<SyncSliceName, boolean> = {
+  stores: true,
+  users: true,
+  suppliers: true,
+  customers: true,
+  payments: true,
+  services: true,
+  libraryCars: true,
+  communities: true,
+  discounts: true,
+  products: true,
+  purchaseOrders: true,
+  receipts: true,
+  sellouts: false,
+  movements: false,
+  trades: false,
+  dailySpends: true,
+  financeStores: true,
+};
+
+const SUPPORTS_DELETE: Record<SyncSliceName, boolean> = {
+  stores: true,
+  users: true,
+  suppliers: true,
+  customers: true,
+  payments: true,
+  services: true,
+  libraryCars: true,
+  communities: true,
+  discounts: true,
+  products: true,
+  purchaseOrders: true,
+  receipts: true,
+  sellouts: false,
+  movements: false,
+  trades: false,
+  dailySpends: true,
+  financeStores: false,
+};
+
+function extractCreatedId(res: unknown): string {
+  if (!res || typeof res !== "object") return "";
+  const obj = res as RawRecord;
+  if (typeof obj.id === "string") return obj.id;
+  if (obj.data && typeof obj.data === "object") {
+    const d = obj.data as RawRecord;
+    if (typeof d.id === "string") return d.id;
+  }
+  if (obj.store && typeof obj.store === "object") {
+    const s = obj.store as RawRecord;
+    if (typeof s.id === "string") return s.id;
+  }
+  return "";
+}
+
+export async function syncSliceDiff<T extends IdRecord>(
+  slice: SyncSliceName,
+  prev: T[],
+  next: T[],
+  stores: StoreRecord[],
+  onIdAssigned?: (tempId: string, serverId: string) => void,
+): Promise<void> {
+  const endpoint = SLICE_ENDPOINT[slice];
+  const prevMap = new Map(prev.map((item) => [item.id, item]));
+  const nextMap = new Map(next.map((item) => [item.id, item]));
+
+  // Created items
+  for (const item of next) {
+    if (!prevMap.has(item.id)) {
+      try {
+        const res = await fetchJson<unknown>(endpoint, {
+          method: "POST",
+          body: JSON.stringify(buildPayload(slice, item, stores)),
+        });
+        const serverId = extractCreatedId(res);
+        if (serverId && serverId !== item.id && onIdAssigned) {
+          onIdAssigned(item.id, serverId);
+        }
+      } catch {
+        // Kegagalan sync tidak menjatuhkan UI; bisa dilihat di network tab.
+      }
+    }
+  }
+
+  // Updated items
+  if (SUPPORTS_PUT[slice]) {
+    for (const item of next) {
+      const old = prevMap.get(item.id);
+      if (old && old !== item && JSON.stringify(old) !== JSON.stringify(item)) {
+        try {
+          if (
+            slice === "financeStores" &&
+            (old as unknown as FinanceStoreDayRecord).status !== "Closed" &&
+            (item as unknown as FinanceStoreDayRecord).status === "Closed"
+          ) {
+            await fetchJson<unknown>(`${endpoint}/${item.id}/close`, {
+              method: "POST",
+              body: JSON.stringify({
+                closed_by_name: (item as unknown as FinanceStoreDayRecord).closedBy ?? "",
+              }),
+            });
+          } else {
+            await fetchJson<unknown>(`${endpoint}/${item.id}`, {
+              method: "PUT",
+              body: JSON.stringify(buildPayload(slice, item, stores)),
+            });
+          }
+        } catch {
+          // Abaikan error sync agar UI tetap responsif.
+        }
+      }
+    }
+  }
+
+  // Deleted items
+  if (SUPPORTS_DELETE[slice]) {
+    for (const old of prev) {
+      if (!nextMap.has(old.id) && isUuid(old.id)) {
+        try {
+          await fetchJson<unknown>(`${endpoint}/${old.id}`, { method: "DELETE" });
+        } catch {
+          // Abaikan error sync agar UI tetap responsif.
+        }
+      }
+    }
+  }
+}
+
+export async function syncRolesDiff(prev: string[], next: string[]): Promise<void> {
+  const prevSet = new Set(prev);
+  const nextSet = new Set(next);
+
+  for (const name of next) {
+    if (!prevSet.has(name)) {
+      try {
+        await fetchJson("/api/v1/roles", {
+          method: "POST",
+          body: JSON.stringify({ name }),
+        });
+      } catch {
+        // Abaikan error.
+      }
+    }
+  }
+
+  if (prevSet.size > nextSet.size) {
+    try {
+      const res = await fetchJson<{ data?: RawRecord[] }>("/api/v1/roles", { method: "GET" });
+      for (const row of res?.data ?? []) {
+        const name = str(row.name);
+        const id = str(row.id);
+        if (name && id && prevSet.has(name) && !nextSet.has(name)) {
+          await fetchJson(`/api/v1/roles/${id}`, { method: "DELETE" });
+        }
+      }
+    } catch {
+      // Abaikan error.
+    }
+  }
+}
+
+export async function syncRolePermissionsDiff(
+  prev: RolePermission[],
+  next: RolePermission[],
+): Promise<void> {
+  const prevMap = new Map(prev.map((r) => [r.roleName, r.permissions]));
+  const changed = next.filter(
+    (r) => JSON.stringify(prevMap.get(r.roleName) ?? []) !== JSON.stringify(r.permissions),
+  );
+  if (changed.length === 0) return;
+
+  try {
+    const res = await fetchJson<{ data?: RawRecord[] }>("/api/v1/roles", { method: "GET" });
+    const roleIdByName = new Map(
+      (res?.data ?? []).map((r) => [str(r.name), str(r.id)]),
+    );
+    for (const item of changed) {
+      const id = roleIdByName.get(item.roleName);
+      if (id) {
+        await fetchJson(`/api/v1/roles/${id}/permissions`, {
+          method: "PUT",
+          body: JSON.stringify({ permissions: item.permissions }),
+        });
+      }
+    }
+  } catch {
+    // Abaikan error.
+  }
+}

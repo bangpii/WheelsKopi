@@ -41,6 +41,7 @@ type ReceiptForm = {
   shippingFeePercent: string;
   manualUP: string;
   notes: string;
+  isLunas: boolean;
 };
 
 const emptyForm: ReceiptForm = {
@@ -55,6 +56,7 @@ const emptyForm: ReceiptForm = {
   shippingFeePercent: "",
   manualUP: "",
   notes: "",
+  isLunas: false,
 };
 
 const formatNumberInput = (val: string) => {
@@ -252,6 +254,7 @@ export default function ReceiptPurchaseOrderPage() {
     const poNumber = order?.number ?? "";
     const shippingTotal = Number(order?.shippingFee) || 0;
     const isSelesai = shippingTotal > 0;
+    const isLunas = order?.paymentStatus === "Lunas" || order?.lunas === "Lunas";
     setForm((c) => ({
       ...c,
       poId,
@@ -264,6 +267,7 @@ export default function ReceiptPurchaseOrderPage() {
       shippingFeePercent: percentInputOf(order, shippingTotal),
       manualUP: order?.manualUP ?? "",
       notes: autoNote(isSelesai ? "Completed" : "Pending", c.notes),
+      isLunas,
     }));
   };
 
@@ -282,6 +286,7 @@ export default function ReceiptPurchaseOrderPage() {
       shippingFeePercent: percentInputOf(order, receipt.shippingFee ?? order?.shippingFee ?? 0),
       manualUP: receipt.manualUP ?? order?.manualUP ?? "",
       notes: autoNote(receipt.status, receipt.notes),
+      isLunas: order?.paymentStatus === "Lunas" || order?.lunas === "Lunas",
     });
     setError("");
     setIsOpen(true);
@@ -316,7 +321,12 @@ export default function ReceiptPurchaseOrderPage() {
 
     const shippingTotal = shippingTotalFor(order, form.shippingFee, form.shippingFeePercent);
     const finalStatus = shippingTotal > 0 ? "Completed" : form.status;
-    const finalLunas: PurchaseOrderDetail["lunas"] = finalStatus === "Completed" ? "Lunas" : "Tidak Lunas";
+    const finalLunas: PurchaseOrderDetail["lunas"] = form.isLunas ? "Lunas" : "Tidak Lunas";
+    const finalPaymentStatus: PurchaseOrderDetail["paymentStatus"] = form.isLunas
+      ? "Lunas"
+      : order.paymentStatus === "Telat Bayar"
+        ? "Telat Bayar"
+        : "Belum Lunas";
     if (finalStatus === "Completed" && order.received && !editingId) {
       setError("PO ini sudah selesai diterima.");
       return;
@@ -348,6 +358,7 @@ export default function ReceiptPurchaseOrderPage() {
       arrivalDate: new Date(form.date).toLocaleDateString("id-ID"),
       status: finalStatus === "Completed" ? "Completed" : "Pending",
       lunas: finalLunas,
+      paymentStatus: finalPaymentStatus,
       received: finalStatus === "Completed" ? true : editingId ? false : order.received,
       notes: finalNotes,
     };
@@ -494,6 +505,7 @@ export default function ReceiptPurchaseOrderPage() {
                 <tr>
                   <th className={thClass}>Number Receipt</th>
                   <th className={thClass}>Number PO</th>
+                  <th className={thClass}>Status Bayar (PO)</th>
                   <th className={thClass}>Keterangan</th>
                   {poColumns.map((column) => (
                     <th
@@ -509,8 +521,14 @@ export default function ReceiptPurchaseOrderPage() {
               <tbody className="divide-y divide-border/70">
                 {filteredReceipts.map((receipt) => {
                   const linkedOrder = findOrderForReceipt(purchaseOrders, receipt);
+                  const payStatus = linkedOrder?.paymentStatus || (linkedOrder?.lunas === "Lunas" ? "Lunas" : "Belum Lunas");
+                  const isPaid = payStatus === "Lunas";
+                  const isLate = payStatus === "Telat Bayar";
+                  const arrived = receipt.status === "Completed";
+                  // Lunas & barang sudah sampai => hijau. Lunas tapi belum sampai => tanpa warna. Telat => merah.
+                  const rowTint = isPaid && arrived ? "bg-emerald-50/70 hover:bg-emerald-50" : isLate ? "bg-red-50/50 hover:bg-red-50" : "hover:bg-muted/40";
                   return (
-                    <tr key={receipt.id} className="transition-colors hover:bg-muted/40">
+                    <tr key={receipt.id} className={`transition-colors ${rowTint}`}>
                       <td className={tdClass}>
                         <div className="flex items-center gap-3">
                           <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
@@ -520,6 +538,11 @@ export default function ReceiptPurchaseOrderPage() {
                         </div>
                       </td>
                       <td className={`${tdClass} font-mono text-muted-foreground`}>{receipt.poNumber}</td>
+                      <td className={`${tdClass} text-center`}>
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${isPaid && arrived ? "bg-emerald-100 text-emerald-700" : isPaid ? "bg-muted text-muted-foreground" : isLate ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
+                          {isPaid && !arrived ? "Lunas (Belum Sampai)" : payStatus}
+                        </span>
+                      </td>
                       <td className={`${tdClass} max-w-64 truncate text-muted-foreground`}>
                         {autoNote(receipt.status, receipt.notes)}
                       </td>
@@ -733,6 +756,20 @@ export default function ReceiptPurchaseOrderPage() {
                       />
                       <span className="text-[11px] text-muted-foreground">Tambahan UP yang ditetapkan ke Harga Jual</span>
                     </label>
+                    <label className="flex items-start gap-3 rounded-xl border border-border bg-background/70 px-3 py-3 text-sm sm:col-span-2">
+                      <input
+                        type="checkbox"
+                        checked={form.isLunas}
+                        onChange={(e) => setForm({ ...form, isLunas: e.target.checked })}
+                        className="mt-0.5 size-4 rounded border-border accent-primary"
+                      />
+                      <div>
+                        <span className="font-medium">Tandai Lunas</span>
+                        <p className="text-[11px] text-muted-foreground">
+                          Centang jika PO ini sudah dibayar lunas. Status bayar PO akan ikut ter-update (lunas + barang sampai = hijau).
+                        </p>
+                      </div>
+                    </label>
                   </div>
                   {derived && (
                     <div className="grid grid-cols-2 gap-2 break-all text-sm sm:grid-cols-4 rounded-lg bg-muted/40 p-3 [&>div]:min-w-0">
@@ -787,6 +824,7 @@ export default function ReceiptPurchaseOrderPage() {
                 ["Alamat", viewing.address],
                 ["Tanggal", viewing.date],
                 ["Status", viewing.status === "Completed" ? "Selesai" : "Pending"],
+                ["Status Bayar (PO)", viewingOrder?.paymentStatus || (viewingOrder?.lunas === "Lunas" ? "Lunas" : "Belum Lunas")],
                 ["Shipping Fee", viewing.shippingFee != null ? money(viewing.shippingFee) : "-"],
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-xl border border-border bg-background/50 px-3 py-2">

@@ -13,8 +13,9 @@ import (
 type TokenType string
 
 const (
-	AccessToken  TokenType = "access"
-	RefreshToken TokenType = "refresh"
+	AccessToken         TokenType = "access"
+	RefreshToken        TokenType = "refresh"
+	DailyOpsUnlockToken TokenType = "daily_ops_unlock"
 )
 
 // ErrInvalidToken dikembalikan bila token tidak lolos validasi.
@@ -23,6 +24,8 @@ var ErrInvalidToken = errors.New("token tidak valid")
 // Claims adalah isi payload JWT WheelsKopi.
 type Claims struct {
 	UserID    string    `json:"uid"`
+	TenantID  string    `json:"tid,omitempty"`
+	StoreID   string    `json:"sid,omitempty"`
 	Email     string    `json:"email,omitempty"`
 	Name      string    `json:"name,omitempty"`
 	Role      string    `json:"role,omitempty"`
@@ -35,12 +38,14 @@ type Claims struct {
 
 // Identity adalah data pengguna yang ditanam ke dalam token.
 type Identity struct {
-	UserID string
-	Email  string
-	Name   string
-	Role   string
-	Store  string
-	Tenant string
+	UserID   string
+	TenantID string
+	StoreID  string
+	Email    string
+	Name     string
+	Role     string
+	Store    string
+	Tenant   string
 }
 
 // Manager menandatangani dan memvalidasi JWT memakai HS256.
@@ -80,6 +85,11 @@ func (m *Manager) GeneratePair(identity Identity) (string, string, error) {
 	return access, refresh, nil
 }
 
+// GenerateDailyOpsUnlock membuat token sementara untuk membuka konten Daily Ops.
+func (m *Manager) GenerateDailyOpsUnlock(identity Identity, ttl time.Duration) (string, error) {
+	return m.sign(identity, DailyOpsUnlockToken, ttl)
+}
+
 func (m *Manager) sign(identity Identity, tokenType TokenType, ttl time.Duration) (string, error) {
 	now := m.now()
 
@@ -91,6 +101,8 @@ func (m *Manager) sign(identity Identity, tokenType TokenType, ttl time.Duration
 
 	claims := Claims{
 		UserID:    identity.UserID,
+		TenantID:  identity.TenantID,
+		StoreID:   identity.StoreID,
 		Email:     identity.Email,
 		Name:      identity.Name,
 		Role:      identity.Role,

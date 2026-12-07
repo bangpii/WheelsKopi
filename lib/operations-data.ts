@@ -34,6 +34,14 @@ export interface OthersRecord {
   nomorBon: string;
   invoiceDate: string;
   notes: string;
+  /** Others(SSW): penanda merek SSW untuk rumus tenggat. */
+  isSSW?: boolean;
+  /** Others: tenor pembayaran dalam bulan. */
+  tenorBulan?: number;
+  /** Others: tanggal tenggat bayar (hasil rumus). */
+  dueDate?: string;
+  /** Status pembayaran PO (termasuk deteksi telat). */
+  paymentStatus?: "Lunas" | "Telat Bayar" | "Belum Lunas";
 }
 
 export const othersRecords: OthersRecord[] = [];

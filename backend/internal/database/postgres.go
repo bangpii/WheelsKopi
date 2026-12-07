@@ -13,11 +13,15 @@ type DB struct {
 }
 
 // New membuat connection pool dan memverifikasi koneksi lewat Ping.
-func New(ctx context.Context, databaseURL string, maxConns, minConns int32) (*DB, error) {
+func New(ctx context.Context, databaseURL string, maxConns, minConns int32, schema ...string) (*DB, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 
 	if err != nil {
 		return nil, err
+	}
+
+	if len(schema) > 0 && schema[0] != "" {
+		cfg.ConnConfig.RuntimeParams["search_path"] = schema[0] + ",public"
 	}
 
 	if maxConns <= 0 {

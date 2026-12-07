@@ -292,6 +292,7 @@ export function formToItem(
     ...(v.owner ? { owner: v.owner } : {}),
     ...(v.paymentDate ? { paymentDate: v.paymentDate } : {}),
     ...(v.nomorBon ? { nomorBon: v.nomorBon } : {}),
+    ...(v.stockOwner ? { stockOwner: v.stockOwner } : {}),
 
     ...(isBan
       ? {

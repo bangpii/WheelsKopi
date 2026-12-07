@@ -6,6 +6,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from "react";
@@ -37,7 +38,10 @@ import {
   seedUsers,
   stores as defaultStores,
 } from "@/lib/master-data";
-import { ADMIN_ROLE, OWNER_ROLE, SESSION_KEY } from "@/lib/auth";
+import { ADMIN_ROLE, OWNER_ROLE, SESSION_KEY, STORE_EVENT } from "@/lib/auth";
+import { getAccessToken, getWebSocketUrl, isApiMode } from "@/lib/api";
+import { type SyncSliceName } from "@/lib/api-sync";
+import { useAppStore } from "@/lib/store/app-store";
 import { slugifyTenantId } from "@/lib/tenant";
 import type {
   CommunityRecord,
@@ -199,6 +203,14 @@ const EMPTY_PURCHASE_ORDERS: PurchaseOrderDetail[] = [];
 
 const EMPTY_RECEIPTS: ReceiptPORecord[] = [];
 
+const EMPTY_ROLES: string[] = [];
+
+const EMPTY_ROLE_PERMISSIONS: RolePermission[] = [];
+
+const EMPTY_USERS: UserRecord[] = [];
+
+const EMPTY_STORES: StoreRecord[] = [];
+
 /* ------------------------------------------------------------------ */
 /*  localStorage helper                                               */
 /* ------------------------------------------------------------------ */
@@ -254,7 +266,7 @@ function clearTransactionReportDataOnce() {
   }
 }
 
-clearTransactionReportDataOnce();
+if (!isApiMode()) clearTransactionReportDataOnce();
 
 const SEED_DATA_MIGRATION_KEY = "wheelskopi_v5_seed_data_migrated_v1";
 
@@ -363,7 +375,7 @@ function migrateSeedDataOnce() {
   }
 }
 
-migrateSeedDataOnce();
+if (!isApiMode()) migrateSeedDataOnce();
 
 const MECHANIC_PERMISSION_MIGRATION_KEY =
   "wheelskopi_v5_mechanic_permissions_v1";
@@ -404,7 +416,7 @@ function migrateMechanicPermissionsOnce() {
   }
 }
 
-migrateMechanicPermissionsOnce();
+if (!isApiMode()) migrateMechanicPermissionsOnce();
 
 const ADMIN_SPLIT_MIGRATION_KEY = "wheelskopi_v6_admin_split_v1";
 
@@ -542,7 +554,7 @@ function migrateAdminRoleSplitOnce() {
   }
 }
 
-migrateAdminRoleSplitOnce();
+if (!isApiMode()) migrateAdminRoleSplitOnce();
 
 const STORE_SEED_MIGRATION_KEY = "wheelskopi_v6_store_seed_v1";
 
@@ -567,7 +579,7 @@ function migrateStoreSeedOnce() {
   }
 }
 
-migrateStoreSeedOnce();
+if (!isApiMode()) migrateStoreSeedOnce();
 
 const STORE_TENANT_MIGRATION_KEY = "wheelskopi_v7_store_tenant_v1";
 
@@ -619,7 +631,7 @@ function migrateStoreTenantsOnce() {
   }
 }
 
-migrateStoreTenantsOnce();
+if (!isApiMode()) migrateStoreTenantsOnce();
 
 const OWNER_USER_STORE_MIGRATION_KEY = "wheelskopi_v7_owner_user_store_v1";
 
@@ -708,7 +720,7 @@ function migrateOwnerAndUserStoresOnce() {
   }
 }
 
-migrateOwnerAndUserStoresOnce();
+if (!isApiMode()) migrateOwnerAndUserStoresOnce();
 
 const STORE_WEBSITE_LIVE_MIGRATION_KEY =
   "wheelskopi_v8_store_website_live_v1";
@@ -745,7 +757,7 @@ function migrateStoreWebsitesLiveOnce() {
   }
 }
 
-migrateStoreWebsitesLiveOnce();
+if (!isApiMode()) migrateStoreWebsitesLiveOnce();
 
 const ADMIN_PUSAT_MIGRATION_KEY = "wheelskopi_v9_admin_pusat_v1";
 
@@ -788,7 +800,7 @@ function migrateFullAccessUsersToPusatOnce() {
   }
 }
 
-migrateFullAccessUsersToPusatOnce();
+if (!isApiMode()) migrateFullAccessUsersToPusatOnce();
 
 function readStored<T>(key: string, fallback: T): T {
   if (typeof window === "undefined") return fallback;
@@ -987,25 +999,30 @@ function usePersistentCollection<T>(
     getServerSnapshot,
   );
 
-  const stored = useMemo(
-    () => (isClient ? readStored(key, fallback) : fallback),
-    [fallback, isClient, key],
-  );
+  const stored = useMemo(() => {
+    if (!isClient) return fallback;
+    if (isApiMode()) return fallback;
+    return readStored(key, fallback);
+  }, [fallback, isClient, key]);
 
   const [override, setOverride] = useState<T | null>(null);
   const value = override ?? stored;
+  const storedRef = useRef(stored);
+  useEffect(() => {
+    storedRef.current = stored;
+  }, [stored]);
 
   const setValue = useCallback<Dispatch<SetStateAction<T>>>(
     (action) => {
       setOverride((current) => {
-        const base = current ?? stored;
+        const base = current ?? storedRef.current;
 
         return typeof action === "function"
           ? (action as (previous: T) => T)(base)
           : action;
       });
     },
-    [stored],
+    [],
   );
 
   return [value, setValue, isClient];
@@ -1055,91 +1072,217 @@ export function DataProvider({ children }: { children: ReactNode }) {
     EMPTY_KPIS,
   );
 
-  const [customers, setCustomers, clientCustomers] = usePersistentCollection(
+  const [customersRaw, setCustomersRaw, clientCustomers] = usePersistentCollection(
     STORAGE_KEYS.customers,
     EMPTY_CUSTOMERS,
   );
 
-  const [suppliers, setSuppliers, clientSuppliers] = usePersistentCollection(
+  const [suppliersRaw, setSuppliersRaw, clientSuppliers] = usePersistentCollection(
     STORAGE_KEYS.suppliers,
     EMPTY_SUPPLIERS,
   );
 
-  const [products, setProducts, clientProducts] = usePersistentCollection(
+  const [productsRaw, setProductsRaw, clientProducts] = usePersistentCollection(
     STORAGE_KEYS.products,
     EMPTY_PRODUCTS,
   );
 
-  const [roles, setRoles, clientRoles] = usePersistentCollection(
+  const apiMode = isApiMode();
+
+  const [rolesRaw, setRolesRaw, clientRoles] = usePersistentCollection(
     STORAGE_KEYS.roles,
-    defaultRoles,
+    apiMode ? EMPTY_ROLES : defaultRoles,
   );
 
-  const [rolePermissions, setRolePermissions, clientPermissions] =
-    usePersistentCollection(STORAGE_KEYS.permissions, defaultPermissions);
+  const [rolePermissionsRaw, setRolePermissionsRaw, clientPermissions] =
+    usePersistentCollection(
+      STORAGE_KEYS.permissions,
+      apiMode ? EMPTY_ROLE_PERMISSIONS : defaultPermissions,
+    );
 
-  const [users, setUsers, clientUsers] = usePersistentCollection(
+  const [usersRaw, setUsersRaw, clientUsers] = usePersistentCollection(
     STORAGE_KEYS.users,
-    seedUsers,
+    apiMode ? EMPTY_USERS : seedUsers,
   );
 
-  const [sellouts, setSellouts, clientSellouts] = usePersistentCollection(
+  const [selloutsRaw, setSelloutsRaw, clientSellouts] = usePersistentCollection(
     STORAGE_KEYS.sellouts,
     EMPTY_SELLOUTS,
   );
 
-  const [movements, setMovements, clientMovements] = usePersistentCollection(
+  const [movementsRaw, setMovementsRaw, clientMovements] = usePersistentCollection(
     STORAGE_KEYS.movements,
     EMPTY_MOVEMENTS,
   );
 
-  const [dailySpends, setDailySpends, clientDailySpends] =
+  const [dailySpendsRaw, setDailySpendsRaw, clientDailySpends] =
     usePersistentCollection(STORAGE_KEYS.dailySpends, EMPTY_DAILY_SPENDS);
 
-  const [trades, setTrades, clientTrades] = usePersistentCollection(
+  const [tradesRaw, setTradesRaw, clientTrades] = usePersistentCollection(
     STORAGE_KEYS.trades,
     EMPTY_TRADES,
   );
 
-  const [financeStores, setFinanceStores, clientFinanceStores] =
+  const [financeStoresRaw, setFinanceStoresRaw, clientFinanceStores] =
     usePersistentCollection(STORAGE_KEYS.financeStores, EMPTY_FINANCE_STORES);
 
-  const [stores, setStores, clientStores] = usePersistentCollection(
+  const [storesRaw, setStoresRaw, clientStores] = usePersistentCollection(
     STORAGE_KEYS.stores,
-    defaultStores,
+    apiMode ? EMPTY_STORES : defaultStores,
   );
 
-  const [payments, setPayments, clientPayments] = usePersistentCollection(
+  const [paymentsRaw, setPaymentsRaw, clientPayments] = usePersistentCollection(
     STORAGE_KEYS.payments,
     EMPTY_PAYMENTS,
   );
 
-  const [services, setServices, clientServices] = usePersistentCollection(
+  const [servicesRaw, setServicesRaw, clientServices] = usePersistentCollection(
     STORAGE_KEYS.services,
     EMPTY_SERVICES,
   );
 
-  const [libraryCars, setLibraryCars, clientLibraryCars] =
+  const [libraryCarsRaw, setLibraryCarsRaw, clientLibraryCars] =
     usePersistentCollection(STORAGE_KEYS.libraryCars, EMPTY_LIBRARY_CARS);
 
-  const [communities, setCommunities, clientCommunities] =
+  const [communitiesRaw, setCommunitiesRaw, clientCommunities] =
     usePersistentCollection(STORAGE_KEYS.communities, EMPTY_COMMUNITIES);
 
-  const [discounts, setDiscounts, clientDiscounts] = usePersistentCollection(
+  const [discountsRaw, setDiscountsRaw, clientDiscounts] = usePersistentCollection(
     STORAGE_KEYS.discounts,
     EMPTY_DISCOUNTS,
   );
 
-  const [purchaseOrders, setPurchaseOrders, clientPurchaseOrders] =
+  const [purchaseOrdersRaw, setPurchaseOrdersRaw, clientPurchaseOrders] =
     usePersistentCollection(
       STORAGE_KEYS.purchaseOrders,
       EMPTY_PURCHASE_ORDERS,
     );
 
-  const [receipts, setReceipts, clientReceipts] = usePersistentCollection(
+  const [receiptsRaw, setReceiptsRaw, clientReceipts] = usePersistentCollection(
     STORAGE_KEYS.receipts,
     EMPTY_RECEIPTS,
   );
+
+  const apiStore = useAppStore();
+
+  const makeApiSetter = useCallback(
+    <K extends SyncSliceName>(
+      slice: K,
+      staticSetter: Dispatch<SetStateAction<typeof apiStore[K]>>,
+    ): Dispatch<SetStateAction<typeof apiStore[K]>> =>
+      (action) => {
+        if (apiMode) {
+          useAppStore.getState().setSlice(slice, action);
+          return;
+        }
+        staticSetter(action);
+      },
+    [apiMode],
+  );
+
+  const setCustomers = useMemo(() => makeApiSetter("customers", setCustomersRaw), [makeApiSetter, setCustomersRaw]);
+  const setSuppliers = useMemo(() => makeApiSetter("suppliers", setSuppliersRaw), [makeApiSetter, setSuppliersRaw]);
+  const setProducts = useMemo(() => makeApiSetter("products", setProductsRaw), [makeApiSetter, setProductsRaw]);
+  const setUsers = useMemo(() => makeApiSetter("users", setUsersRaw), [makeApiSetter, setUsersRaw]);
+  const setSellouts = useMemo(() => makeApiSetter("sellouts", setSelloutsRaw), [makeApiSetter, setSelloutsRaw]);
+  const setMovements = useMemo(() => makeApiSetter("movements", setMovementsRaw), [makeApiSetter, setMovementsRaw]);
+  const setDailySpends = useMemo(() => makeApiSetter("dailySpends", setDailySpendsRaw), [makeApiSetter, setDailySpendsRaw]);
+  const setTrades = useMemo(() => makeApiSetter("trades", setTradesRaw), [makeApiSetter, setTradesRaw]);
+  const setFinanceStores = useMemo(() => makeApiSetter("financeStores", setFinanceStoresRaw), [makeApiSetter, setFinanceStoresRaw]);
+  const setStores = useMemo(() => makeApiSetter("stores", setStoresRaw), [makeApiSetter, setStoresRaw]);
+  const setPayments = useMemo(() => makeApiSetter("payments", setPaymentsRaw), [makeApiSetter, setPaymentsRaw]);
+  const setServices = useMemo(() => makeApiSetter("services", setServicesRaw), [makeApiSetter, setServicesRaw]);
+  const setLibraryCars = useMemo(() => makeApiSetter("libraryCars", setLibraryCarsRaw), [makeApiSetter, setLibraryCarsRaw]);
+  const setCommunities = useMemo(() => makeApiSetter("communities", setCommunitiesRaw), [makeApiSetter, setCommunitiesRaw]);
+  const setDiscounts = useMemo(() => makeApiSetter("discounts", setDiscountsRaw), [makeApiSetter, setDiscountsRaw]);
+  const setPurchaseOrders = useMemo(() => makeApiSetter("purchaseOrders", setPurchaseOrdersRaw), [makeApiSetter, setPurchaseOrdersRaw]);
+  const setReceipts = useMemo(() => makeApiSetter("receipts", setReceiptsRaw), [makeApiSetter, setReceiptsRaw]);
+
+  const setRoles = useCallback<Dispatch<SetStateAction<string[]>>>(
+    (action) => {
+      if (apiMode) {
+        useAppStore.getState().setRoles(action);
+        return;
+      }
+      setRolesRaw(action);
+    },
+    [apiMode, setRolesRaw],
+  );
+
+  const setRolePermissions = useCallback<Dispatch<SetStateAction<RolePermission[]>>>(
+    (action) => {
+      if (apiMode) {
+        useAppStore.getState().setRolePermissions(action);
+        return;
+      }
+      setRolePermissionsRaw(action);
+    },
+    [apiMode, setRolePermissionsRaw],
+  );
+
+  const customers = apiMode ? apiStore.customers : customersRaw;
+  const suppliers = apiMode ? apiStore.suppliers : suppliersRaw;
+  const products = apiMode ? apiStore.products : productsRaw;
+  const roles = apiMode ? apiStore.roles : rolesRaw;
+  const rolePermissions = apiMode ? apiStore.rolePermissions : rolePermissionsRaw;
+  const users = apiMode ? apiStore.users : usersRaw;
+  const sellouts = apiMode ? apiStore.sellouts : selloutsRaw;
+  const movements = apiMode ? apiStore.movements : movementsRaw;
+  const dailySpends = apiMode ? apiStore.dailySpends : dailySpendsRaw;
+  const trades = apiMode ? apiStore.trades : tradesRaw;
+  const financeStores = apiMode ? apiStore.financeStores : financeStoresRaw;
+  const stores = apiMode ? apiStore.stores : storesRaw;
+  const payments = apiMode ? apiStore.payments : paymentsRaw;
+  const services = apiMode ? apiStore.services : servicesRaw;
+  const libraryCars = apiMode ? apiStore.libraryCars : libraryCarsRaw;
+  const communities = apiMode ? apiStore.communities : communitiesRaw;
+  const discounts = apiMode ? apiStore.discounts : discountsRaw;
+  const purchaseOrders = apiMode ? apiStore.purchaseOrders : purchaseOrdersRaw;
+  const receipts = apiMode ? apiStore.receipts : receiptsRaw;
+  const apiLoaded = apiMode ? apiStore.apiLoaded : true;
+
+  useEffect(() => {
+    if (!apiMode) return;
+    void useAppStore.getState().loadFromApi();
+
+    const onStoreEvent = () => {
+      void useAppStore.getState().loadFromApi();
+    };
+    window.addEventListener(STORE_EVENT, onStoreEvent);
+    return () => {
+      window.removeEventListener(STORE_EVENT, onStoreEvent);
+    };
+  }, [apiMode]);
+
+  useEffect(() => {
+    if (!apiMode || typeof window === "undefined") return;
+    if (!getAccessToken()) return;
+
+    let ws: WebSocket | null = null;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let closed = false;
+
+    try {
+      ws = new WebSocket(getWebSocketUrl());
+      ws.onmessage = () => {
+        if (closed) return;
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(() => {
+          void useAppStore.getState().loadFromApi();
+        }, 350);
+      };
+    } catch {
+      // Abaikan kegagalan WebSocket; data tetap bisa dimuat lewat HTTP.
+    }
+
+    return () => {
+      closed = true;
+      if (timer) clearTimeout(timer);
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.close();
+      }
+    };
+  }, [apiMode]);
 
   const transactions = useMemo(
     () => sellouts.map(selloutToTransaction),
@@ -1160,6 +1303,7 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   const hydrated =
     clientReady &&
+    apiLoaded &&
     clientKpis &&
     clientCustomers &&
     clientSuppliers &&
@@ -1276,121 +1420,121 @@ export function DataProvider({ children }: { children: ReactNode }) {
     setDiscounts,
   ]);
 
-  /* Persist ke localStorage */
+  /* Persist ke localStorage (hanya saat mode static) */
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.kpis, JSON.stringify(kpis));
-  }, [hydrated, kpis]);
+  }, [apiMode, hydrated, kpis]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.customers, JSON.stringify(customers));
-  }, [customers, hydrated]);
+  }, [apiMode, customers, hydrated]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.suppliers, JSON.stringify(suppliers));
-  }, [hydrated, suppliers]);
+  }, [apiMode, hydrated, suppliers]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.products, JSON.stringify(products));
-  }, [hydrated, products]);
+  }, [apiMode, hydrated, products]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.roles, JSON.stringify(roles));
-  }, [hydrated, roles]);
+  }, [apiMode, hydrated, roles]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(
       STORAGE_KEYS.permissions,
       JSON.stringify(rolePermissions),
     );
-  }, [hydrated, rolePermissions]);
+  }, [apiMode, hydrated, rolePermissions]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.users, JSON.stringify(users));
-  }, [hydrated, users]);
+  }, [apiMode, hydrated, users]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.sellouts, JSON.stringify(sellouts));
-  }, [hydrated, sellouts]);
+  }, [apiMode, hydrated, sellouts]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.movements, JSON.stringify(movements));
-  }, [hydrated, movements]);
+  }, [apiMode, hydrated, movements]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.dailySpends, JSON.stringify(dailySpends));
-  }, [dailySpends, hydrated]);
+  }, [apiMode, dailySpends, hydrated]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.trades, JSON.stringify(trades));
-  }, [hydrated, trades]);
+  }, [apiMode, hydrated, trades]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(
       STORAGE_KEYS.financeStores,
       JSON.stringify(financeStores),
     );
-  }, [financeStores, hydrated]);
+  }, [apiMode, financeStores, hydrated]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.stores, JSON.stringify(stores));
-  }, [hydrated, stores]);
+  }, [apiMode, hydrated, stores]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.payments, JSON.stringify(payments));
-  }, [hydrated, payments]);
+  }, [apiMode, hydrated, payments]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.services, JSON.stringify(services));
-  }, [hydrated, services]);
+  }, [apiMode, hydrated, services]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(
       STORAGE_KEYS.libraryCars,
       JSON.stringify(libraryCars),
     );
-  }, [hydrated, libraryCars]);
+  }, [apiMode, hydrated, libraryCars]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(
       STORAGE_KEYS.communities,
       JSON.stringify(communities),
     );
-  }, [communities, hydrated]);
+  }, [apiMode, communities, hydrated]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.discounts, JSON.stringify(discounts));
-  }, [discounts, hydrated]);
+  }, [apiMode, discounts, hydrated]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(
       STORAGE_KEYS.purchaseOrders,
       JSON.stringify(purchaseOrders),
     );
-  }, [hydrated, purchaseOrders]);
+  }, [apiMode, hydrated, purchaseOrders]);
 
   useEffect(() => {
-    if (!hydrated) return;
+    if (!hydrated || apiMode) return;
     localStorage.setItem(STORAGE_KEYS.receipts, JSON.stringify(receipts));
-  }, [hydrated, receipts]);
+  }, [apiMode, hydrated, receipts]);
 
   return (
     <DataContext.Provider

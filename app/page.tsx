@@ -10,11 +10,17 @@ import { OverviewHighlights } from "@/components/dashboard/overview-highlights";
 import { RecentTransactions } from "@/components/dashboard/recent-transactions";
 import { RevenueCard } from "@/components/dashboard/revenue-card";
 import { StockTable } from "@/components/dashboard/stock-table";
-import { useCan, useIsAdministrator } from "@/lib/permissions";
+import { ADMIN_ROLE } from "@/lib/auth";
+import { useCan } from "@/lib/permissions";
+import { useCurrentUser } from "@/lib/use-current-user";
+import { useTenant } from "@/lib/use-tenant";
 
 export default function DashboardPage() {
   const can = useCan();
-  const isAdministrator = useIsAdministrator();
+  const currentUser = useCurrentUser();
+  const tenant = useTenant();
+  const canResetData =
+    currentUser.role === ADMIN_ROLE && tenant.kind === "pusat";
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
@@ -99,8 +105,8 @@ export default function DashboardPage() {
               )}
             </div>
 
-            {/* TOMBOL RESET DATA BARU */}
-            {isAdministrator && (
+            {/* TOMBOL RESET DATA BARU (hanya untuk Administrator di Pusat) */}
+            {canResetData && (
               <button
                 type="button"
                 onClick={handleResetData}

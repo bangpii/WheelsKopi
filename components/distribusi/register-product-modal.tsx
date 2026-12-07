@@ -11,6 +11,10 @@ import type { Product } from "@/lib/context/data-context";
 
 interface RegisterProductModalProps {
   suppliers: { name: string }[];
+  /** Nama toko yang boleh jadi pemilik stok. */
+  stores?: string[];
+  /** Toko awal yang terpilih (toko user yang sedang login). */
+  defaultStore?: string;
   categories?: string[];
   sortedCategories?: string[];
   initialSubKategori?: string;
@@ -34,7 +38,7 @@ const formatPriceInput = (value: string) => {
 
 const parsePriceInput = (value?: string) => Number((value ?? "").replace(/\D/g, "")) || 0;
 
-function createInitialForm(initialData: Product | null | undefined, suppliers: { name: string }[], initialSubKategori?: string): DistribusiFormValues {
+function createInitialForm(initialData: Product | null | undefined, suppliers: { name: string }[], initialSubKategori?: string, initialStore = ""): DistribusiFormValues {
   if (initialData) {
     return {
       kategori: initialData.kategoriUtama, 
@@ -65,6 +69,7 @@ function createInitialForm(initialData: Product | null | undefined, suppliers: {
       hargaTagihanToko: String(initialData.hargaTagihanToko ?? ""), 
       standarPrice: formatPriceInput(String(initialData.standarPrice ?? "")),
       nomorBon: initialData.nomorBon ?? "",
+      stockOwner: initialData.stockOwner || initialStore,
     };
   }
   return {
@@ -74,14 +79,15 @@ function createInitialForm(initialData: Product | null | undefined, suppliers: {
     subKategori: initialSubKategori ?? "",
     merekProduk: "", typeVelg: "", wide: "", hole: "", et: "", colour: "", nobes: "",
     keterangan: "", notes: "", standarPrice: "", nomorBon: "",
+    stockOwner: initialStore,
   };
 }
 
 export function RegisterProductModal({
-  suppliers, categories = [...othersCategories], sortedCategories = [], initialSubKategori, initialData,
+  suppliers, stores = [], defaultStore = "", categories = [...othersCategories], sortedCategories = [], initialSubKategori, initialData,
   banData = {}, ringData = [], onClose, onSubmit,
 }: RegisterProductModalProps) {
-  const [formData, setFormData] = useState<DistribusiFormValues>(() => createInitialForm(initialData, suppliers, initialSubKategori));
+  const [formData, setFormData] = useState<DistribusiFormValues>(() => createInitialForm(initialData, suppliers, initialSubKategori, defaultStore || (stores.length === 1 ? stores[0] : "")));
   const [error, setError] = useState("");
 
   const isBan = formData.kategori === "Ban";
@@ -113,6 +119,7 @@ export function RegisterProductModal({
   const validate = (): string => {
     if (!formData.nomorBon?.trim()) return "Nomor Bon wajib diisi.";
     if (!formData.supplier.trim()) return "Supplier wajib dipilih.";
+    if (stores.length > 0 && !formData.stockOwner?.trim()) return "Toko pemilik stok wajib dipilih.";
     if (!formData.stok.trim() && !isBan) return "Stok wajib diisi angka 0+.";
     if (Number(formData.stok || 0) < 0) return "Stok wajib diisi angka 0+.";
     if (!formData.gambar && !initialData?.gambar) return "Upload gambar produk.";
@@ -159,13 +166,15 @@ export function RegisterProductModal({
       keterangan: isBan || isVelg ? undefined : formData.keterangan, notes: isBan || isVelg ? undefined : formData.notes,
       standarPrice: String(parsePriceInput(formData.standarPrice)),
       nomorBon: (formData.nomorBon ?? "").trim(),
+      stockOwner: formData.stockOwner?.trim() || undefined,
       hargaModalAsli: initialData ? String(initialData.hargaModalAsli ?? "") : undefined,
       hargaModalToko: initialData ? String(initialData.hargaModalToko ?? "") : undefined,
       hargaTagihanToko: initialData ? String(initialData.hargaTagihanToko ?? "") : undefined,
     });
   };
 
-  const availableTypes = formData.merekBan ? banData[formData.merekBan] || [] : [];
+  // Salin array agar daftar tipe master (banData) tidak ikut termutasi oleh unshift di bawah.
+  const availableTypes = formData.merekBan ? [...(banData[formData.merekBan] || [])] : [];
   if (formData.typeBan && !availableTypes.includes(formData.typeBan)) {
     availableTypes.unshift(formData.typeBan); 
   }
@@ -205,6 +214,16 @@ export function RegisterProductModal({
                 );
               })}
             </div>
+
+            {stores.length > 0 && (
+              <label className="mt-5 block">
+                <span className={labelClass}>Toko Pemilik Stok</span>
+                <select value={formData.stockOwner ?? ""} onChange={(e) => update({ stockOwner: e.target.value })} className={fieldClass}>
+                  <option value="" disabled>Pilih toko</option>
+                  {stores.map((name) => <option key={name} value={name}>{name}</option>)}
+                </select>
+              </label>
+            )}
 
             {isBan ? (
               /* ==================== FORM BAN ==================== */

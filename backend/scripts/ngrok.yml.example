@@ -1,0 +1,12 @@
+# Contoh named tunnel ngrok untuk WheelsKopi backend.
+# Gabungkan ke ~/.config/ngrok/ngrok.yml (jangan commit token).
+version: "3"
+agent:
+  authtoken: <ISI_AUTHTOKEN_NGROK_KAMU>
+
+tunnels:
+  wheelskopi-backend:
+    proto: http
+    addr: 8088
+    # domain statis (opsional, butuh plan ngrok yang mendukung):
+    # domain: your-subdomain.ngrok-free.app

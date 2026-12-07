@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 
+	"wheelskopi-backend/internal/api"
 	"wheelskopi-backend/internal/auth"
 	"wheelskopi-backend/internal/cache"
 	"wheelskopi-backend/internal/config"
@@ -39,6 +42,7 @@ type Deps struct {
 	OTP    *otp.Service
 	Auth   *auth.Service
 	Store  *store.Handler
+	API    *api.Handler
 }
 
 // Server membungkus router HTTP.
@@ -69,9 +73,31 @@ func (s *Server) buildRouter() http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(middleware.Timeout(30 * time.Second))
 	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   s.deps.Config.CORSOrigins,
+		AllowOriginFunc: func(_ *http.Request, origin string) bool {
+			for _, allowed := range s.deps.Config.CORSOrigins {
+				if strings.EqualFold(strings.TrimSpace(allowed), origin) {
+					return true
+				}
+			}
+			parsed, err := url.Parse(origin)
+			if err != nil {
+				return false
+			}
+			host := strings.ToLower(parsed.Hostname())
+			if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+				return true
+			}
+			// Izinkan domain ngrok agar backend bisa diakses online saat development/demo.
+			if strings.HasSuffix(host, ".ngrok-free.app") ||
+				strings.HasSuffix(host, ".ngrok.app") ||
+				strings.HasSuffix(host, ".ngrok.io") {
+				return true
+			}
+			// Izinkan frontend Vercel (preview/production) untuk sementara.
+			return strings.HasSuffix(host, ".vercel.app")
+		},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Requested-With"},
+		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Requested-With", "ngrok-skip-browser-warning"},
 		ExposedHeaders:   []string{"Link"},
 		AllowCredentials: true,
 		MaxAge:           300,
@@ -88,7 +114,7 @@ func (s *Server) buildRouter() http.Handler {
 		r.Use(middleware.Compress(5))
 
 		r.Get("/ping", s.handlePing)
-		r.Post("/media/upload", s.handleUpload)
+		r.Get("/public/tenant", s.handlePublicTenant)
 
 		if s.deps.Auth != nil {
 			s.deps.Auth.Mount(r)
@@ -96,6 +122,10 @@ func (s *Server) buildRouter() http.Handler {
 
 		if s.deps.Store != nil {
 			s.deps.Store.Mount(r, s.deps.Auth.RequireAuth, s.deps.Auth.RequireRole)
+		}
+
+		if s.deps.API != nil {
+			s.deps.API.Mount(r)
 		}
 	})
 
@@ -165,6 +195,39 @@ func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"message": "pong"})
+}
+
+func (s *Server) handlePublicTenant(w http.ResponseWriter, r *http.Request) {
+	slug := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("slug")))
+	if slug == "" || s.deps.DB == nil || s.deps.DB.Pool() == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"tenant": nil})
+		return
+	}
+
+	var storeName, logoFile, themeColor, websiteStatus, tenantSlug string
+	err := s.deps.DB.Pool().QueryRow(r.Context(), `
+		SELECT s.store_name, COALESCE(s.logo_file, ''), COALESCE(s.theme_color, ''),
+		       COALESCE(s.website_status, 'live'), COALESCE(t.slug, '')
+		FROM stores s
+		LEFT JOIN tenants t ON t.id = s.tenant_id
+		WHERE LOWER(COALESCE(t.slug, '')) = $1
+		   OR LOWER(TRIM(BOTH '-' FROM REGEXP_REPLACE(s.store_name, '[^a-zA-Z0-9]+', '-', 'g'))) = $1
+		   OR LOWER(REPLACE(s.store_name, ' ', '')) = REPLACE($1, '-', '')
+		LIMIT 1`, slug).Scan(&storeName, &logoFile, &themeColor, &websiteStatus, &tenantSlug)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"tenant": nil})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{
+		"tenant": map[string]any{
+			"slug":           tenantSlug,
+			"store_name":     storeName,
+			"logo_file":      logoFile,
+			"theme_color":    themeColor,
+			"website_status": websiteStatus,
+		},
+	})
 }
 
 func (s *Server) handleUpload(w http.ResponseWriter, r *http.Request) {

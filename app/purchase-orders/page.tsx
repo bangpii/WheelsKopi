@@ -59,7 +59,7 @@ const fmt = (value: number) => {
 /** ID PO baru. Dipanggil dari handler simpan, bukan saat render. */
 const newPurchaseOrderId = (nomorBon: string) => `PO-${nomorBon}-${Date.now()}`;
 
-const PAYMENT_TIPE_OPTIONS = ["Cash", "Tidak Cash"] as const;
+const PAYMENT_TIPE_OPTIONS = ["Cash", "Transfer"] as const;
 const STOCK_OWNER_OPTIONS = ["BCA", "CV.Koko Wheels", "Banpindo"] as const;
 
 const parseFormattedNumber = (val: string) => {
@@ -81,7 +81,7 @@ export const poColumns: POColumn[] = [
   { key: "et", label: "ET", hideForBan: true, value: (row) => row.et },
   { key: "item", label: "Item", value: (row) => row.item },
   { key: "qty", label: "Qty", align: "right", value: (row) => String(row.qty) },
-  { key: "standarPrice", label: "Standar Price (Rp)", align: "right", value: (row) => money(row.standarPrice) },
+  { key: "standarPrice", label: "Standar Price (Rp) *", align: "right", value: (row) => money(row.standarPrice) },
   { key: "discount", label: "Discount (%)", align: "right", value: (row) => `${row.discount}%` },
   { key: "additionalDiscount", label: "Additional Discount (Rp)", align: "right", value: (row) => money(row.additionalDiscount) },
   { key: "discTypeCash", label: "Disc Type/Cash (%)", align: "center", value: (row) => `${row.discTypeCash}%` },
@@ -106,8 +106,12 @@ export const poColumns: POColumn[] = [
   { key: "modalToko", label: "Modal Toko", hideForBan: true, align: "right", value: (row) => money(row.modalToko) },
   { key: "paymentTipe", label: "Payment Tipe", hideForBan: true, value: (row) => row.paymentTipe || "-" },
   { key: "stockOwner", label: "Stock Owner", value: (row) => row.stockOwner || "-" },
-  { key: "arrivalDate", label: "Arrival Date", value: (row) => row.arrivalDate },
-  { key: "paymentDate", label: "Payment Date", hideForBan: true, value: (row) => row.paymentDate },
+  { key: "arrivalDate", label: "Arrival Date", value: (row) => row.arrivalDate || "-" },
+  { key: "paymentDate", label: "Payment Date", hideForBan: true, value: (row) => row.paymentDate || "-" },
+  { key: "isSSW", label: "Pengecekan SSW", hideForBan: true, align: "center", value: (row) => (row.isSSW ? "SSW" : "-") },
+  { key: "tenorBulan", label: "Tenor (Bulan)", hideForBan: true, align: "right", value: (row) => (row.tenorBulan ? `${row.tenorBulan} bln` : "-") },
+  { key: "dueDate", label: "Tenggat Bayar", hideForBan: true, value: (row) => row.dueDate || "-" },
+  { key: "paymentStatus", label: "Status Bayar", hideForBan: true, align: "center", value: (row) => row.paymentStatus || (row.lunas === "Lunas" ? "Lunas" : "Belum Lunas") },
   { key: "nomorBon", label: "Nomor Bon", value: (row) => row.nomorBon },
   { key: "invoiceDate", label: "Invoice Date", value: (row) => row.invoiceDate },
   { key: "notes", label: "Notes", value: (row) => row.notes || "-" },
@@ -144,6 +148,8 @@ interface DetailForm {
   invoiceDate: string;
   notes: string;
   status: "Pending" | "Completed";
+  isSSW: boolean;
+  tenorBulan: string;
 }
 
 const emptyForm: DetailForm = {
@@ -176,6 +182,8 @@ const emptyForm: DetailForm = {
   invoiceDate: "",
   notes: "",
   status: "Pending",
+  isSSW: false,
+  tenorBulan: "",
 };
 
 const inputClass = "w-full rounded-xl border border-border bg-background/60 px-3 py-2 text-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20";
@@ -201,6 +209,42 @@ const toInputDate = (value: string) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "";
   return date.toISOString().slice(0, 10);
+};
+
+const addMonthsToDate = (value: string, months: number) => {
+  if (!value) return "";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime()) || months <= 0) return "";
+  const day = date.getDate();
+  date.setMonth(date.getMonth() + months);
+  if (date.getDate() < day) date.setDate(0);
+  return date.toISOString().slice(0, 10);
+};
+
+const parseAnyDate = (value: string) => {
+  if (!value || value === "-") return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const computeDueDate = (category: string, isSSW: boolean, baseDate: string, tenorBulan: number) => {
+  if (category !== "Others" || tenorBulan <= 0) return "";
+  if (isSSW) {
+    // SSW: Arrival Date + tenor bulan.
+    return baseDate ? addMonthsToDate(baseDate, tenorBulan) : "";
+  }
+  // Non-SSW: Tanggal Bon Pemesanan + tenor bulan.
+  return baseDate ? addMonthsToDate(baseDate, tenorBulan) : "";
+};
+
+const computePaymentStatus = (paymentDate: string, dueDate: string): "Lunas" | "Telat Bayar" | "Belum Lunas" => {
+  const pay = parseAnyDate(paymentDate);
+  const due = parseAnyDate(dueDate);
+  if (!pay || !due) return "Belum Lunas";
+  // Lunas jika bayar <= tenggat (sesuai/tidak telat).
+  pay.setHours(0,0,0,0);
+  due.setHours(0,0,0,0);
+  return pay.getTime() <= due.getTime() ? "Lunas" : "Telat Bayar";
 };
 
 function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: ReactNode; }) {
@@ -320,7 +364,8 @@ export default function PurchaseOrdersPage() {
   const subModalPT = rawPriceAfterDisc + shippingFee;
   const modalPercent = qty > 0 ? subModalPT / qty : 0;
   const modalToko = parseFormattedNumber(form.modalToko);
-  const up = modalPercent - modalToko;
+  // Others: UP = tambahan harga dari Modal Toko (kebalikan dari minus).
+  const up = modalToko - modalPercent;
   const sswDisc = Number(form.sswDisc) || 0;
   const totalPrice = totalDPrice;
   const subTotal = subModalPT;
@@ -385,6 +430,8 @@ export default function PurchaseOrdersPage() {
       invoiceDate: toInputDate(row.invoiceDate),
       notes: row.notes,
       status: row.status === "Completed" ? "Completed" : "Pending",
+      isSSW: Boolean(row.isSSW),
+      tenorBulan: row.tenorBulan ? String(row.tenorBulan) : "",
     });
     setError("");
     setIsOpen(true);
@@ -407,6 +454,15 @@ export default function PurchaseOrdersPage() {
     const number = `PO-${nomorBon}`;
     const finalStatus = form.status === "Completed" || shippingFee > 0 ? "Completed" : "Pending";
 
+    const isSSW = form.category === "Others" && form.isSSW;
+    const tenorBulan = form.category === "Others" ? Math.max(0, Number(form.tenorBulan) || 0) : 0;
+    const dueBase = isSSW ? form.arrivalDate : form.date;
+    const dueDateIso = computeDueDate(form.category, isSSW, dueBase, tenorBulan);
+    const dueDate = dueDateIso ? toDisplayDate(dueDateIso) : "";
+    const paymentStatus = form.category === "Others" && tenorBulan > 0
+      ? computePaymentStatus(form.paymentDate, dueDateIso)
+      : (finalStatus === "Completed" ? "Lunas" : "Belum Lunas");
+
     const record: PurchaseDetail = {
       id: editingId ?? newPurchaseOrderId(nomorBon),
       number,
@@ -415,7 +471,7 @@ export default function PurchaseOrdersPage() {
       date: toDisplayDate(form.date),
       deliverTo: form.deliverTo,
       invoiceNumber: form.invoiceNumber.trim(),
-      lunas: finalStatus === "Completed" ? "Lunas" : "Tidak Lunas",
+      lunas: paymentStatus === "Lunas" ? "Lunas" : "Tidak Lunas",
       kodeBarang: form.kodeBarang.trim(),
       supplier: form.supplier,
       merek: form.merek,
@@ -455,6 +511,10 @@ export default function PurchaseOrdersPage() {
       notes: form.notes,
       status: finalStatus,
       received: finalStatus === "Completed",
+      isSSW,
+      tenorBulan,
+      dueDate,
+      paymentStatus,
     };
 
     setDetails((current) => editingId
@@ -599,6 +659,8 @@ export default function PurchaseOrdersPage() {
                               <span className="font-semibold">{value}</span>
                             ) : column.key === "status" ? (
                               <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${value === "Selesai" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>{value}</span>
+                            ) : column.key === "paymentStatus" ? (
+                              <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${value === "Lunas" ? "bg-success-soft text-success" : value === "Telat Bayar" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{value}</span>
                             ) : (value)}
                           </td>
                         );
@@ -757,7 +819,7 @@ export default function PurchaseOrdersPage() {
                     <input type="number" min={1} required value={form.qty} onChange={(event) => update("qty", event.target.value)} className={inputClass} />
                   </Field>
                   
-                  <Field label="Standar Price (Rp)">
+                  <Field label="Standar Price (Rp) *">
                     <input value={form.standarPrice} onChange={(event) => update("standarPrice", formatNumberInput(event.target.value))} className={inputClass} placeholder="1.000.000" />
                   </Field>
                   
@@ -805,12 +867,23 @@ export default function PurchaseOrdersPage() {
                     <input value={form.modalToko} onChange={(event) => update("modalToko", formatNumberInput(event.target.value))} className={inputClass} placeholder="0" />
                   </Field>
 
-                  <Field label="UP">
+                  <Field label="UP (Tambahan dari Modal Toko)">
                     <input readOnly value={fmt(up)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
 
                   <Field label="SSW Disc (%)">
                     <input type="number" min={0} max={100} value={form.sswDisc} onChange={(event) => update("sswDisc", event.target.value)} className={inputClass} placeholder="0" />
+                  </Field>
+
+                  <Field label="Pengecekan SSW">
+                    <label className="flex h-[42px] items-center gap-2 rounded-xl border border-border bg-background/60 px-3 text-sm">
+                      <input type="checkbox" checked={form.isSSW} onChange={(event) => setForm((c) => ({ ...c, isSSW: event.target.checked }))} />
+                      <span>{form.isSSW ? "SSW (rumus Arrival Date)" : "Bukan SSW"}</span>
+                    </label>
+                  </Field>
+
+                  <Field label="Tenor Bayar (Bulan)" hint={form.isSSW ? "SSW: tenggat = Arrival Date + tenor" : "Non-SSW: tenggat = Tanggal Bon + tenor"}>
+                    <input type="number" min={0} value={form.tenorBulan} onChange={(event) => update("tenorBulan", event.target.value)} className={inputClass} placeholder="cth: 3" />
                   </Field>
                   
                   <Field label="Payment Tipe">
@@ -834,6 +907,23 @@ export default function PurchaseOrdersPage() {
                   <Field label="Arrival Date">
                     <input type="date" value={form.arrivalDate} onChange={(event) => update("arrivalDate", event.target.value)} className={inputClass} />
                   </Field>
+
+                  <div className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
+                    <p><span className="font-medium text-foreground">Tenggat Bayar: </span>{(() => {
+                      const tenor = Math.max(0, Number(form.tenorBulan) || 0);
+                      const dueBase = form.isSSW ? form.arrivalDate : form.date;
+                      const due = computeDueDate("Others", form.isSSW, dueBase, tenor);
+                      return due ? toDisplayDate(due) : "-";
+                    })()}</p>
+                    <p className="mt-1"><span className="font-medium text-foreground">Status Bayar: </span>{(() => {
+                      const tenor = Math.max(0, Number(form.tenorBulan) || 0);
+                      const dueBase = form.isSSW ? form.arrivalDate : form.date;
+                      const due = computeDueDate("Others", form.isSSW, dueBase, tenor);
+                      const st = tenor > 0 ? computePaymentStatus(form.paymentDate, due) : "-";
+                      return st;
+                    })()}</p>
+                  </div>
+
                   <Field label="Invoice Date">
                     <input type="date" value={form.invoiceDate} onChange={(event) => update("invoiceDate", event.target.value)} className={inputClass} />
                   </Field>
@@ -878,6 +968,10 @@ export default function PurchaseOrdersPage() {
 
                   <Field label="Payment Date">
                     <input type="date" value={form.paymentDate} onChange={(event) => update("paymentDate", event.target.value)} className={inputClass} />
+                  </Field>
+
+                  <Field label="Arrival Date (Opsional)">
+                    <input type="date" value={form.arrivalDate} onChange={(event) => update("arrivalDate", event.target.value)} className={inputClass} />
                   </Field>
 
                   <div className="sm:col-span-2 lg:col-span-4">

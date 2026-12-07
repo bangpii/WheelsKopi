@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { fetchJson, getDailyOpsUnlockToken, isApiMode } from "@/lib/api";
 import {
   DAILY_OPS_FALLBACK_STORES,
   DAILY_OPS_STORAGE_KEY,
@@ -113,16 +114,48 @@ function getServerDate(): string {
 }
 
 export function useDailyOps(storeNames: string[]) {
-  const activities = useSyncExternalStore(
+  const apiMode = isApiMode();
+
+  const localActivities = useSyncExternalStore(
     subscribe,
     readSnapshot,
     getServerSnapshot,
   );
 
+  const [apiActivities, setApiActivities] = useState<DailyOpsActivity[]>([]);
+
   const today = useSyncExternalStore(subscribeDate, readDate, getServerDate);
 
   useEffect(() => {
     if (!today) return;
+
+    if (apiMode) {
+      const unlockToken = getDailyOpsUnlockToken();
+      if (!unlockToken) return;
+      void fetchJson<{ data?: Array<Record<string, unknown>> }>(
+        "/api/v1/daily-ops/activities",
+        { method: "GET" },
+        unlockToken,
+      )
+        .then((res) => {
+          const mapped: DailyOpsActivity[] = (res?.data ?? []).map((row) => ({
+            id: String(row.id ?? ""),
+            storeName: String(row.store_name ?? ""),
+            date: String(row.activity_date ?? today).slice(0, 10),
+            time: String(row.activity_time ?? "00:00").slice(0, 5),
+            title: String(row.title ?? ""),
+            subtitle: String(row.subtitle ?? ""),
+            status: (row.status === "On Going" || row.status === "Selesai"
+              ? row.status
+              : "Pending") as DailyOpsActivity["status"],
+            mechanic: String(row.mechanic ?? ""),
+            createdAt: Date.now(),
+          }));
+          setApiActivities(mapped);
+        })
+        .catch(() => {});
+      return;
+    }
 
     const raw = window.localStorage.getItem(DAILY_OPS_STORAGE_KEY);
 
@@ -134,7 +167,9 @@ export function useDailyOps(storeNames: string[]) {
 
       if (kept.length !== parsed.length) writeSnapshot(kept);
     }
-  }, [storeNames, today]);
+  }, [apiMode, storeNames, today]);
+
+  const activities = apiMode ? apiActivities : localActivities;
 
   const setActivities = useCallback(
     (
@@ -142,12 +177,19 @@ export function useDailyOps(storeNames: string[]) {
         | DailyOpsActivity[]
         | ((current: DailyOpsActivity[]) => DailyOpsActivity[]),
     ) => {
+      if (apiMode) {
+        setApiActivities((current) =>
+          Array.isArray(next) ? next : next(current),
+        );
+        return;
+      }
+
       const current = readSnapshot();
       const resolved = Array.isArray(next) ? next : next(current);
 
       writeSnapshot(resolved);
     },
-    [],
+    [apiMode],
   );
 
   const updateActivity = useCallback(
@@ -155,21 +197,52 @@ export function useDailyOps(storeNames: string[]) {
       setActivities((current) =>
         current.map((item) => (item.id === id ? { ...item, ...patch } : item)),
       );
+      if (apiMode) {
+        const unlockToken = getDailyOpsUnlockToken();
+        if (unlockToken) {
+          void fetchJson(
+            `/api/v1/daily-ops/activities/${id}`,
+            {
+              method: "PUT",
+              body: JSON.stringify({
+                ...(patch.title !== undefined ? { title: patch.title } : {}),
+                ...(patch.subtitle !== undefined ? { subtitle: patch.subtitle } : {}),
+                ...(patch.status !== undefined ? { status: patch.status } : {}),
+              }),
+            },
+            unlockToken,
+          ).catch(() => {});
+        }
+      }
     },
-    [setActivities],
+    [apiMode, setActivities],
   );
 
   const advanceStatus = useCallback(
     (id: string) => {
+      let nextStatus: DailyOpsActivity["status"] | undefined;
       setActivities((current) =>
-        current.map((item) =>
-          item.id === id
-            ? { ...item, status: nextDailyOpsStatus(item.status) }
-            : item,
-        ),
+        current.map((item) => {
+          if (item.id !== id) return item;
+          nextStatus = nextDailyOpsStatus(item.status);
+          return { ...item, status: nextStatus };
+        }),
       );
+      if (apiMode && nextStatus) {
+        const unlockToken = getDailyOpsUnlockToken();
+        if (unlockToken) {
+          void fetchJson(
+            `/api/v1/daily-ops/activities/${id}`,
+            {
+              method: "PUT",
+              body: JSON.stringify({ status: nextStatus }),
+            },
+            unlockToken,
+          ).catch(() => {});
+        }
+      }
     },
-    [setActivities],
+    [apiMode, setActivities],
   );
 
   const addActivity = useCallback(
@@ -181,15 +254,42 @@ export function useDailyOps(storeNames: string[]) {
       );
 
       setActivities((current) => [item, ...current]);
+      if (apiMode) {
+        const unlockToken = getDailyOpsUnlockToken();
+        if (unlockToken) {
+          void fetchJson<{ data?: Record<string, unknown> }>(
+            "/api/v1/daily-ops/activities",
+            {
+              method: "POST",
+              body: JSON.stringify({
+                title: item.title,
+                subtitle: item.subtitle,
+                status: item.status,
+              }),
+            },
+            unlockToken,
+          )
+            .then((res) => {
+              const serverId = typeof res?.data?.id === "string" ? res.data.id : "";
+              if (serverId) {
+                setApiActivities((curr) =>
+                  curr.map((x) => (x.id === item.id ? { ...x, id: serverId } : x)),
+                );
+              }
+            })
+            .catch(() => {});
+        }
+      }
     },
-    [setActivities, today],
+    [apiMode, setActivities, today],
   );
 
   const resetDemo = useCallback(() => {
+    if (apiMode) return;
     const stores = storeNames.length ? storeNames : DAILY_OPS_FALLBACK_STORES;
 
     writeSnapshot(seedDailyOps(stores, today || dailyOpsDateKey()));
-  }, [storeNames, today]);
+  }, [apiMode, storeNames, today]);
 
   return {
     activities,

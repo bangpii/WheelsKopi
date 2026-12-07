@@ -37,8 +37,9 @@ type User struct {
 	Name         string
 	Email        string
 	Username     string
-	PasswordHash string
-	Phone        string
+	PasswordHash      string
+	PasswordEncrypted string
+	Phone             string
 	KTPFile      string
 	Status       string
 	RoleName     string
@@ -55,7 +56,9 @@ type UserDTO struct {
 	Username string `json:"username"`
 	Role     string `json:"role"`
 	Store    string `json:"store,omitempty"`
+	StoreID  string `json:"storeId,omitempty"`
 	Tenant   string `json:"tenant,omitempty"`
+	TenantID string `json:"tenantId,omitempty"`
 	Photo    string `json:"photo,omitempty"`
 	Status   string `json:"status"`
 }
@@ -68,7 +71,9 @@ func (u User) DTO() UserDTO {
 		Username: u.Username,
 		Role:     u.RoleName,
 		Store:    u.StoreName,
+		StoreID:  u.StoreID,
 		Tenant:   u.TenantSlug,
+		TenantID: u.TenantID,
 		Photo:    u.KTPFile,
 		Status:   u.Status,
 	}

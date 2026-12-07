@@ -16,7 +16,9 @@ import (
 
 	"github.com/joho/godotenv"
 
+	"wheelskopi-backend/internal/api"
 	"wheelskopi-backend/internal/auth"
+	"wheelskopi-backend/internal/branch"
 	"wheelskopi-backend/internal/cache"
 	"wheelskopi-backend/internal/config"
 	"wheelskopi-backend/internal/database"
@@ -44,7 +46,7 @@ func main() {
 	redisItem := startup.Item{Tool: "Redis", Status: startup.Off, Detail: "tidak terhubung"}
 	mediaItem := startup.Item{Tool: "Cloudinary", Status: startup.Off, Detail: "belum dikonfigurasi"}
 
-	db, err := database.New(ctx, cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBMinConns)
+	db, err := database.New(ctx, cfg.DatabaseURL, cfg.DBMaxConns, cfg.DBMinConns, cfg.DatabaseSchema)
 
 	if err != nil {
 		logger.Warn("PostgreSQL tidak tersedia", "err", err)
@@ -150,7 +152,7 @@ func main() {
 
 	hub := realtime.NewHub(logger, !cfg.IsProduction(), cfg.CORSOrigins)
 
-	authService := auth.NewService(auth.NewRepository(db), jwtManager, logger)
+	authService := auth.NewService(auth.NewRepository(db), jwtManager, aesCipher, logger)
 
 	authItem := startup.Item{Tool: "Auth API", Status: startup.Warn, Detail: "menunggu database & JWT"}
 
@@ -159,8 +161,28 @@ func main() {
 		authItem.Detail = "/api/v1/auth • JWT • bcrypt"
 	}
 
-	storeService := store.NewService(store.NewRepository(db.Pool()), logger)
+	var branchManager *branch.Manager
+	if db != nil {
+		branchManager = branch.New(db.Pool(), cfg.DatabaseURL, cfg.Branch, cfg.MigrationsPath, logger)
+		defer branchManager.Close()
+	}
+
+	storeService := store.NewService(store.NewRepository(db.Pool()), branchManager, logger)
 	storeHandler := store.NewHandler(storeService)
+
+	apiHandler := api.New(api.Deps{
+		Config: cfg,
+		Logger: logger,
+		DB:     db,
+		Hub:    hub,
+		JWT:    jwtManager,
+		Auth:   authService,
+		AES:    aesCipher,
+		Mail:   mailService,
+		OTP:    otpService,
+		Media:  mediaService,
+		Branch: branchManager,
+	})
 
 	app := server.New(server.Deps{
 		Config: cfg,
@@ -175,6 +197,7 @@ func main() {
 		OTP:    otpService,
 		Auth:   authService,
 		Store:  storeHandler,
+		API:    apiHandler,
 	})
 
 	httpServer := &http.Server{

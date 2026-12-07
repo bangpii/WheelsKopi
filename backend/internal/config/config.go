@@ -9,19 +9,22 @@ import (
 
 // Config menampung seluruh konfigurasi runtime yang dibaca dari environment.
 type Config struct {
-	AppEnv      string
-	LogLevel    string
-	Port        string
-	CORSOrigins []string
-	DatabaseURL string
-	DBMaxConns  int32
-	DBMinConns  int32
-	RedisURL    string
-	JWT         JWTConfig
-	AESKey      string
-	OTP         OTPConfig
-	SMTP        SMTPConfig
-	Cloudinary  CloudinaryConfig
+	AppEnv         string
+	LogLevel       string
+	Port           string
+	CORSOrigins    []string
+	DatabaseURL    string
+	DatabaseSchema string
+	MigrationsPath string
+	DBMaxConns     int32
+	DBMinConns     int32
+	RedisURL       string
+	JWT            JWTConfig
+	AESKey         string
+	OTP            OTPConfig
+	SMTP           SMTPConfig
+	Cloudinary     CloudinaryConfig
+	Branch         BranchConfig
 }
 
 // JWTConfig mengatur penerbitan dan validasi token.
@@ -37,6 +40,7 @@ type OTPConfig struct {
 	Length      int
 	TTL         time.Duration
 	MaxAttempts int
+	UnlockTTL   time.Duration
 }
 
 // SMTPConfig menyimpan kredensial pengiriman email (OTP).
@@ -47,6 +51,13 @@ type SMTPConfig struct {
 	Password string
 	From     string
 	FromName string
+}
+
+// BranchConfig mengatur provisioning database/schema cabang.
+type BranchConfig struct {
+	Mode         string
+	ProvisionURL string
+	Prefix       string
 }
 
 // CloudinaryConfig menyimpan kredensial Cloudinary.
@@ -61,13 +72,15 @@ type CloudinaryConfig struct {
 // pengembangan lokal. File .env sudah dimuat lebih dulu oleh main.
 func Load() Config {
 	return Config{
-		AppEnv:      getenv("APP_ENV", "development"),
-		LogLevel:    getenv("LOG_LEVEL", "warn"),
-		Port:        getenv("PORT", "8088"),
-		DatabaseURL: getenv("DATABASE_URL", "postgres://postgres@127.0.0.1:5432/wheelskopi?sslmode=disable"),
-		DBMaxConns:  int32(IntEnv("DB_MAX_CONNS", 25)),
-		DBMinConns:  int32(IntEnv("DB_MIN_CONNS", 5)),
-		RedisURL:    getenv("REDIS_URL", "redis://127.0.0.1:6379/0"),
+		AppEnv:         getenv("APP_ENV", "development"),
+		LogLevel:       getenv("LOG_LEVEL", "warn"),
+		Port:           getenv("PORT", "8088"),
+		DatabaseURL:    getenv("DATABASE_URL", "postgres://postgres@127.0.0.1:5432/wheelskopi?sslmode=disable"),
+		DatabaseSchema: getenv("DB_SCHEMA", ""),
+		MigrationsPath: getenv("MIGRATIONS_PATH", "migrations"),
+		DBMaxConns:     int32(IntEnv("DB_MAX_CONNS", 25)),
+		DBMinConns:     int32(IntEnv("DB_MIN_CONNS", 5)),
+		RedisURL:       getenv("REDIS_URL", "redis://127.0.0.1:6379/0"),
 		JWT: JWTConfig{
 			Secret:          getenv("JWT_SECRET", ""),
 			Issuer:          getenv("JWT_ISSUER", "wheelskopi"),
@@ -79,6 +92,7 @@ func Load() Config {
 			Length:      IntEnv("OTP_LENGTH", 6),
 			TTL:         getduration("OTP_TTL", 5*time.Minute),
 			MaxAttempts: IntEnv("OTP_MAX_ATTEMPTS", 3),
+			UnlockTTL:   getduration("DAILY_OPS_UNLOCK_TTL", 30*time.Minute),
 		},
 		SMTP: SMTPConfig{
 			Host:     getenv("MAIL_HOST", ""),
@@ -97,6 +111,11 @@ func Load() Config {
 			APIKey:    getenv("CLOUDINARY_API_KEY", ""),
 			APISecret: getenv("CLOUDINARY_API_SECRET", ""),
 			Folder:    getenv("CLOUDINARY_FOLDER", "wheelskopi"),
+		},
+		Branch: BranchConfig{
+			Mode:         getenv("BRANCH_DB_MODE", "schema"),
+			ProvisionURL: getenv("PROVISION_DATABASE_URL", ""),
+			Prefix:       getenv("BRANCH_DB_PREFIX", "wheelskopi_branch_"),
 		},
 	}
 }

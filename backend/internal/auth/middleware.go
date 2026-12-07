@@ -55,6 +55,30 @@ func (s *Service) RequireRole(roles ...string) func(http.Handler) http.Handler {
 	}
 }
 
+// RequireDailyOpsUnlock memvalidasi token unlock Daily Ops (bukan access token).
+func (s *Service) RequireDailyOpsUnlock(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		raw := bearerToken(r)
+
+		if raw == "" {
+			writeError(w, http.StatusUnauthorized, "daily_ops_locked", "Buka Daily Ops dengan OTP terlebih dahulu.")
+
+			return
+		}
+
+		claims, err := s.jwt.Parse(raw)
+
+		if err != nil || claims.TokenType != DailyOpsUnlockToken {
+			writeError(w, http.StatusUnauthorized, "daily_ops_locked", "Token Daily Ops tidak valid atau sudah kedaluwarsa.")
+
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), claimsContextKey, claims)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
 // ClaimsFrom mengambil claims auth dari context.
 func ClaimsFrom(ctx context.Context) (*Claims, bool) {
 	claims, ok := ctx.Value(claimsContextKey).(*Claims)

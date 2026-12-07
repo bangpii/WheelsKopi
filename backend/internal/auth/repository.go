@@ -23,6 +23,7 @@ SELECT
     u.email,
     u.username,
     u.password_hash,
+    COALESCE(u.password_encrypted, ''),
     COALESCE(u.phone, ''),
     COALESCE(u.ktp_file, ''),
     u.status,
@@ -76,7 +77,7 @@ func (r *Repository) AdminExists(ctx context.Context) (bool, error) {
 
 // CreateAdmin membuat user Administrator pertama. Aman dari race condition
 // karena memakai advisory lock transaksional dan mengecek ulang di dalamnya.
-func (r *Repository) CreateAdmin(ctx context.Context, input RegisterAdminInput, passwordHash string) (User, error) {
+func (r *Repository) CreateAdmin(ctx context.Context, input RegisterAdminInput, passwordHash, passwordEncrypted string) (User, error) {
 	if !r.Ready() {
 		return User{}, ErrDatabaseUnready
 	}
@@ -124,10 +125,10 @@ func (r *Repository) CreateAdmin(ctx context.Context, input RegisterAdminInput, 
 	var user User
 
 	err = tx.QueryRow(ctx, `
-        INSERT INTO users (role_id, name, email, username, password_hash, phone, status, base_salary, salary_period)
-        VALUES ($1, $2, $3, $4, $5, $6, 'Aktif', 0, 'Bulanan')
+        INSERT INTO users (role_id, name, email, username, password_hash, password_encrypted, phone, status, base_salary, salary_period)
+        VALUES ($1, $2, $3, $4, $5, NULLIF($6, ''), $7, 'Aktif', 0, 'Bulanan')
         RETURNING id, name, email, username, status, created_at`,
-		roleID, input.Name, input.Email, input.Username, passwordHash, input.Phone,
+		roleID, input.Name, input.Email, input.Username, passwordHash, passwordEncrypted, input.Phone,
 	).Scan(&user.ID, &user.Name, &user.Email, &user.Username, &user.Status, &user.CreatedAt)
 
 	if err != nil {
@@ -175,6 +176,7 @@ func scanUser(row pgx.Row) (User, error) {
 		&user.Email,
 		&user.Username,
 		&user.PasswordHash,
+		&user.PasswordEncrypted,
 		&user.Phone,
 		&user.KTPFile,
 		&user.Status,

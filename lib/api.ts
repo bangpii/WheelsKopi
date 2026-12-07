@@ -5,6 +5,82 @@ const API_BASE =
     ? process.env.NEXT_PUBLIC_API_URL
     : "http://localhost:8088";
 
+export type DataMode = "api" | "static";
+
+export const DATA_MODE: DataMode =
+  typeof process !== "undefined" && process.env.NEXT_PUBLIC_DATA_MODE === "static"
+    ? "static"
+    : "api";
+
+export function isApiMode(): boolean {
+  return DATA_MODE === "api";
+}
+
+export const ACCESS_TOKEN_KEY = "wheelskopi_access_token";
+export const REFRESH_TOKEN_KEY = "wheelskopi_refresh_token";
+export const DAILY_OPS_UNLOCK_KEY = "wheelskopi_daily_ops_unlock_token";
+
+export function getAccessToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(ACCESS_TOKEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function getRefreshToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(REFRESH_TOKEN_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveAuthTokens(accessToken: string, refreshToken: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(ACCESS_TOKEN_KEY, accessToken);
+    window.localStorage.setItem(REFRESH_TOKEN_KEY, refreshToken);
+  } catch {
+    // Penyimpanan browser diblokir.
+  }
+}
+
+export function clearAuthTokens(): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(ACCESS_TOKEN_KEY);
+    window.localStorage.removeItem(REFRESH_TOKEN_KEY);
+    window.localStorage.removeItem(DAILY_OPS_UNLOCK_KEY);
+  } catch {
+    // Penyimpanan browser diblokir.
+  }
+}
+
+export function getDailyOpsUnlockToken(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(DAILY_OPS_UNLOCK_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function saveDailyOpsUnlockToken(token: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(DAILY_OPS_UNLOCK_KEY, token);
+  } catch {
+    // Penyimpanan browser diblokir.
+  }
+}
+
+export function getWebSocketUrl(): string {
+  return API_BASE.replace(/^http/i, "ws").replace(/\/+$/, "") + "/ws";
+}
+
 type ErrorBody = {
   error?: string;
   code?: string;
@@ -25,22 +101,74 @@ export class ApiError extends Error {
   }
 }
 
+let refreshPromise: Promise<string | null> | null = null;
+
+async function tryRefreshAccessToken(): Promise<string | null> {
+  if (refreshPromise) return refreshPromise;
+  const refresh = getRefreshToken();
+  if (!refresh) return null;
+
+  refreshPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ refreshToken: refresh }),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as AuthResult;
+      if (data.accessToken && data.refreshToken) {
+        saveAuthTokens(data.accessToken, data.refreshToken);
+        return data.accessToken;
+      }
+      return null;
+    } catch {
+      return null;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+
+  return refreshPromise;
+}
+
 async function fetchJson<T>(
   path: string,
   init: RequestInit = {},
   token?: string,
+  allowRefresh = true,
 ): Promise<T> {
-  const headersList = new Headers();
-  headersList.set("Content-Type", "application/json");
+  const activeToken = token ?? getAccessToken();
+  const headersList = new Headers(init.headers);
+  if (!headersList.has("Content-Type") && !(init.body instanceof FormData)) {
+    headersList.set("Content-Type", "application/json");
+  }
+  // Lewati halaman warning ngrok (free plan) saat backend diekspos via ngrok.
+  if (API_BASE.includes("ngrok")) {
+    headersList.set("ngrok-skip-browser-warning", "1");
+  }
 
-  if (token) {
-    headersList.set("Authorization", `Bearer ${token}`);
+  if (activeToken) {
+    headersList.set("Authorization", `Bearer ${activeToken}`);
   }
 
   const res = await fetch(`${API_BASE}${path}`, {
     ...init,
     headers: headersList,
   });
+
+  if (
+    res.status === 401 &&
+    allowRefresh &&
+    !token &&
+    !path.startsWith("/api/v1/auth/login") &&
+    !path.startsWith("/api/v1/auth/refresh")
+  ) {
+    const nextToken = await tryRefreshAccessToken();
+    if (nextToken) {
+      return fetchJson<T>(path, init, nextToken, false);
+    }
+  }
 
   if (!res.ok) {
     let body: ErrorBody = {};

@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { fetchJson, isApiMode } from "@/lib/api";
 import { useData } from "@/lib/context/data-context";
 import {
   DEFAULT_TENANT,
@@ -47,6 +48,38 @@ export function useTenant() {
   );
 
   const { stores } = useData();
+  const apiMode = isApiMode();
+
+  const [publicTenant, setPublicTenant] = useState<{
+    store_name?: string;
+    logo_file?: string;
+    theme_color?: string;
+    website_status?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!apiMode || hostTenant.id === "pusat") return;
+    let cancelled = false;
+    void fetchJson<{
+      tenant?: {
+        store_name?: string;
+        logo_file?: string;
+        theme_color?: string;
+        website_status?: string;
+      } | null;
+    }>(`/api/v1/public/tenant?slug=${encodeURIComponent(hostTenant.id)}`, {
+      method: "GET",
+    })
+      .then((res) => {
+        if (!cancelled && res?.tenant) {
+          setPublicTenant(res.tenant);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [apiMode, hostTenant.id]);
 
   const brandRaw = useSyncExternalStore(
     subscribeTenantBrand,
@@ -61,20 +94,40 @@ export function useTenant() {
         hostTenant.id,
     );
 
-    const tenant = store ? tenantFromStore(store) : hostTenant;
+    const tenant = store
+      ? tenantFromStore(store)
+      : publicTenant
+        ? {
+            ...hostTenant,
+            name: publicTenant.store_name || hostTenant.name,
+            logo: publicTenant.logo_file || hostTenant.logo,
+            themeColor:
+              hostTenant.kind === "cabang"
+                ? normalizeThemeColor(publicTenant.theme_color) ?? hostTenant.themeColor
+                : undefined,
+            websiteStatus:
+              publicTenant.website_status === "soon" ? ("soon" as const) : ("live" as const),
+          }
+        : hostTenant;
+
     const brand = parseTenantBrand(brandRaw);
 
     if (!brand) return tenant;
 
+    // Saat mode API dan data store/publicTenant sudah ada, utamakan data terbaru dari backend.
+    const preferRemoteTheme = apiMode && (Boolean(store) || Boolean(publicTenant?.theme_color));
+
     return {
       ...tenant,
-      name: brand.name || tenant.name,
+      name: (store || publicTenant?.store_name) ? tenant.name : brand.name || tenant.name,
       subtitle: brand.subtitle || tenant.subtitle,
-      logo: brand.logo || tenant.logo,
+      logo: (store || publicTenant?.logo_file) ? tenant.logo : brand.logo || tenant.logo,
       themeColor:
         tenant.kind === "cabang"
-          ? normalizeThemeColor(brand.themeColor) ?? tenant.themeColor
+          ? preferRemoteTheme
+            ? tenant.themeColor ?? normalizeThemeColor(brand.themeColor)
+            : normalizeThemeColor(brand.themeColor) ?? tenant.themeColor
           : undefined,
     };
-  }, [brandRaw, hostTenant, stores]);
+  }, [apiMode, brandRaw, hostTenant, publicTenant, stores]);
 }

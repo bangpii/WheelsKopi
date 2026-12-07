@@ -4,10 +4,14 @@ import type { SetStateAction } from "react";
 import { create } from "zustand";
 import { getAccessToken, isApiMode } from "@/lib/api";
 import {
-  fetchAllApiData,
+  ALL_API_SLICES,
+  loadApiSlices,
+  slicesForEvent,
   syncRolePermissionsDiff,
   syncRolesDiff,
   syncSliceDiff,
+  type ApiHydratedPayload,
+  type ApiLoadSlice,
   type SyncSliceName,
 } from "@/lib/api-sync";
 import type { Product } from "@/lib/context/data-context";
@@ -64,6 +68,8 @@ export interface AppStoreState {
   setRoles: (action: SetStateAction<string[]>) => void;
   setRolePermissions: (action: SetStateAction<RolePermission[]>) => void;
   loadFromApi: () => Promise<void>;
+  /** Ambil ulang hanya data yang terpengaruh event WebSocket (mis. "transactions.sellout.created"). */
+  refreshFromEvent: (eventType: string) => void;
   resetApiState: () => void;
 }
 
@@ -124,7 +130,72 @@ const EMPTY_STATE = {
   financeStores: [] as FinanceStoreDayRecord[],
 };
 
-export const useAppStore = create<AppStoreState>((set, get) => ({
+/** Pemuatan penuh yang berulang dalam jeda ini (dengan token sama) dilewati. */
+const FULL_LOAD_MIN_GAP_MS = 5_000;
+
+/** Event WebSocket yang datang beruntun digabung jadi satu pengambilan data. */
+const EVENT_REFRESH_DELAY_MS = 300;
+
+let fullLoadPromise: Promise<void> | null = null;
+
+let lastFullLoadAt = 0;
+
+let lastFullLoadToken = "";
+
+const pendingRefreshSlices = new Set<ApiLoadSlice>();
+
+let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+
+export const useAppStore = create<AppStoreState>((set, get) => {
+  // Menaruh bagian data yang baru tiba ke store; dipanggil per bagian.
+  const applyPart = (part: Partial<ApiHydratedPayload>) => {
+    const next: Partial<AppStoreState> = {};
+
+    if (part.stores) next.stores = dedupeById(part.stores);
+    if (part.roles) next.roles = dedupeStrings(part.roles);
+    if (part.rolePermissions) {
+      next.rolePermissions = dedupeRolePermissions(part.rolePermissions);
+    }
+    if (part.users) next.users = dedupeById(part.users);
+    if (part.suppliers) next.suppliers = dedupeById(part.suppliers);
+    if (part.customers) next.customers = dedupeById(part.customers);
+    if (part.payments) next.payments = dedupeById(part.payments);
+    if (part.services) next.services = dedupeById(part.services);
+    if (part.libraryCars) next.libraryCars = dedupeById(part.libraryCars);
+    if (part.communities) next.communities = dedupeById(part.communities);
+    if (part.discounts) next.discounts = dedupeById(part.discounts);
+    if (part.products) next.products = dedupeById(part.products);
+    if (part.purchaseOrders) next.purchaseOrders = dedupeById(part.purchaseOrders);
+    if (part.receipts) next.receipts = dedupeById(part.receipts);
+    if (part.sellouts) next.sellouts = dedupeById(part.sellouts);
+    if (part.movements) next.movements = dedupeById(part.movements);
+    if (part.trades) next.trades = dedupeById(part.trades);
+    if (part.dailySpends) next.dailySpends = dedupeById(part.dailySpends);
+    if (part.financeStores) next.financeStores = dedupeById(part.financeStores);
+
+    set(next);
+  };
+
+  const loadSlices = async (slices: ApiLoadSlice[]): Promise<void> => {
+    const { stores, suppliers } = get();
+
+    await loadApiSlices(slices, { stores, suppliers }, applyPart);
+  };
+
+  const flushRefresh = async (): Promise<void> => {
+    refreshTimer = undefined;
+
+    // Bila pemuatan penuh sedang jalan, tunggu dulu agar hasilnya tidak tertimpa.
+    if (fullLoadPromise) await fullLoadPromise;
+
+    const batch = Array.from(pendingRefreshSlices);
+
+    pendingRefreshSlices.clear();
+
+    if (batch.length > 0) await loadSlices(batch);
+  };
+
+  return {
   ...EMPTY_STATE,
   apiLoaded: !isApiMode(),
 
@@ -201,37 +272,55 @@ export const useAppStore = create<AppStoreState>((set, get) => ({
 
   loadFromApi: async () => {
     if (!isApiMode()) return;
-    if (!getAccessToken()) {
+
+    const token = getAccessToken();
+
+    if (!token) {
+      lastFullLoadAt = 0;
+      lastFullLoadToken = "";
       set({ ...EMPTY_STATE, apiLoaded: true });
       return;
     }
 
-    try {
-      const data = await fetchAllApiData();
-      set({
-        stores: dedupeById(data.stores),
-        roles: dedupeStrings(data.roles),
-        rolePermissions: dedupeRolePermissions(data.rolePermissions),
-        users: dedupeById(data.users),
-        suppliers: dedupeById(data.suppliers),
-        customers: dedupeById(data.customers),
-        payments: dedupeById(data.payments),
-        services: dedupeById(data.services),
-        libraryCars: dedupeById(data.libraryCars),
-        communities: dedupeById(data.communities),
-        discounts: dedupeById(data.discounts),
-        products: dedupeById(data.products),
-        purchaseOrders: dedupeById(data.purchaseOrders),
-        receipts: dedupeById(data.receipts),
-        sellouts: dedupeById(data.sellouts),
-        movements: dedupeById(data.movements),
-        trades: dedupeById(data.trades),
-        dailySpends: dedupeById(data.dailySpends),
-        financeStores: dedupeById(data.financeStores),
-        apiLoaded: true,
-      });
-    } catch {
-      set({ apiLoaded: true });
+    // Sedang memuat: pakai pemuatan yang sama, jangan kirim 18 permintaan lagi.
+    if (fullLoadPromise) return fullLoadPromise;
+
+    // Pemuatan penuh baru saja selesai untuk sesi yang sama: lewati.
+    if (
+      token === lastFullLoadToken &&
+      Date.now() - lastFullLoadAt < FULL_LOAD_MIN_GAP_MS
+    ) {
+      return;
     }
+
+    fullLoadPromise = (async () => {
+      try {
+        await loadSlices(ALL_API_SLICES);
+        lastFullLoadToken = token;
+        lastFullLoadAt = Date.now();
+      } finally {
+        set({ apiLoaded: true });
+        fullLoadPromise = null;
+      }
+    })();
+
+    return fullLoadPromise;
   },
-}));
+
+  refreshFromEvent: (eventType) => {
+    if (!isApiMode() || !getAccessToken()) return;
+
+    for (const slice of slicesForEvent(eventType)) {
+      pendingRefreshSlices.add(slice);
+    }
+
+    if (pendingRefreshSlices.size === 0) return;
+
+    if (refreshTimer) clearTimeout(refreshTimer);
+
+    refreshTimer = setTimeout(() => {
+      void flushRefresh();
+    }, EVENT_REFRESH_DELAY_MS);
+  },
+  };
+});

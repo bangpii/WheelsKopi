@@ -1259,17 +1259,21 @@ export function DataProvider({ children }: { children: ReactNode }) {
     if (!getAccessToken()) return;
 
     let ws: WebSocket | null = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
     let closed = false;
 
     try {
       ws = new WebSocket(getWebSocketUrl());
-      ws.onmessage = () => {
+      ws.onmessage = (message) => {
         if (closed) return;
-        if (timer) clearTimeout(timer);
-        timer = setTimeout(() => {
-          void useAppStore.getState().loadFromApi();
-        }, 350);
+        // Ambil ulang hanya data yang terpengaruh event ini (bukan semua endpoint).
+        let eventType = "";
+        try {
+          const parsed: { type?: string } = JSON.parse(String(message.data));
+          eventType = typeof parsed.type === "string" ? parsed.type : "";
+        } catch {
+          eventType = "";
+        }
+        useAppStore.getState().refreshFromEvent(eventType);
       };
     } catch {
       // Abaikan kegagalan WebSocket; data tetap bisa dimuat lewat HTTP.
@@ -1277,7 +1281,6 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
     return () => {
       closed = true;
-      if (timer) clearTimeout(timer);
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.close();
       }

@@ -619,6 +619,258 @@ export async function fetchAllApiData(): Promise<ApiHydratedPayload> {
 }
 
 /* ------------------------------------------------------------------ */
+/*  Pemuatan per bagian (progresif) + refresh per event realtime      */
+/* ------------------------------------------------------------------ */
+
+/** Satu "bagian" data aplikasi; "roles" mengisi roles + rolePermissions. */
+export type ApiLoadSlice = SyncSliceName | "roles";
+
+export const ALL_API_SLICES: ApiLoadSlice[] = [
+  "stores",
+  "roles",
+  "users",
+  "suppliers",
+  "customers",
+  "payments",
+  "services",
+  "libraryCars",
+  "communities",
+  "discounts",
+  "products",
+  "purchaseOrders",
+  "receipts",
+  "sellouts",
+  "movements",
+  "trades",
+  "dailySpends",
+  "financeStores",
+];
+
+const LOAD_PATH: Record<ApiLoadSlice, string> = {
+  stores: "/api/v1/stores?limit=500",
+  roles: "/api/v1/roles",
+  users: "/api/v1/users?limit=500",
+  suppliers: "/api/v1/suppliers?limit=500",
+  customers: "/api/v1/customers?limit=500",
+  payments: "/api/v1/payments?limit=500",
+  services: "/api/v1/services?limit=500",
+  libraryCars: "/api/v1/library-cars",
+  communities: "/api/v1/communities?limit=500",
+  discounts: "/api/v1/discounts?limit=500",
+  products: "/api/v1/products?limit=500",
+  purchaseOrders: "/api/v1/transactions/purchase-orders?limit=500",
+  receipts: "/api/v1/transactions/receipts?limit=500",
+  sellouts: "/api/v1/transactions/sellouts?limit=500",
+  movements: "/api/v1/transactions/movements?limit=500",
+  trades: "/api/v1/transactions/trades?limit=500",
+  dailySpends: "/api/v1/daily-spends",
+  financeStores: "/api/v1/finance-store-days",
+};
+
+/** Data yang sudah ada di aplikasi; dipakai untuk mencari nama toko/supplier. */
+export interface ApiKnownData {
+  stores: StoreRecord[];
+  suppliers: SupplierRecord[];
+}
+
+/** Seperti safeGetList, tetapi null bila gagal agar data lama tidak terhapus. */
+async function getListOrNull(
+  path: string,
+  key: "data" | "stores",
+): Promise<RawRecord[] | null> {
+  try {
+    const res = await fetchJson<Record<string, unknown>>(path, { method: "GET" });
+
+    if (!res) return null;
+
+    return arr(res[key]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Mengambil bagian data yang diminta SECARA PARALEL dan memanggil onPart
+ * begitu satu bagian siap, tanpa menunggu bagian lain. Halaman yang hanya
+ * butuh sebagian data (mis. dashboard) langsung terisi. Bagian yang gagal
+ * diambil dilewati (data lama tetap dipakai).
+ */
+export async function loadApiSlices(
+  slices: ApiLoadSlice[],
+  known: ApiKnownData,
+  onPart: (part: Partial<ApiHydratedPayload>) => void,
+): Promise<void> {
+  const wanted = new Set<ApiLoadSlice>(slices);
+  const rawBySlice = new Map<ApiLoadSlice, Promise<RawRecord[] | null>>();
+
+  const rawOf = (slice: ApiLoadSlice): Promise<RawRecord[] | null> => {
+    const existing = rawBySlice.get(slice);
+
+    if (existing) return existing;
+
+    const created = getListOrNull(
+      LOAD_PATH[slice],
+      slice === "stores" ? "stores" : "data",
+    );
+
+    rawBySlice.set(slice, created);
+
+    return created;
+  };
+
+  // Semua permintaan dikirim sekarang juga (paralel).
+  for (const slice of wanted) rawOf(slice);
+
+  const storeNameById = async (): Promise<Map<string, string>> => {
+    const rows = wanted.has("stores") ? await rawOf("stores") : null;
+    const stores = rows ? rows.map(mapStoreFromApi) : known.stores;
+
+    return new Map(stores.map((store) => [store.id, store.storeName]));
+  };
+
+  const supplierNameById = async (): Promise<Map<string, string>> => {
+    const rows = wanted.has("suppliers") ? await rawOf("suppliers") : null;
+
+    if (rows) return new Map(rows.map((row) => [str(row.id), str(row.name)]));
+
+    return new Map(known.suppliers.map((item) => [item.id, item.name]));
+  };
+
+  const run = async (slice: ApiLoadSlice): Promise<void> => {
+    const rows = await rawOf(slice);
+
+    if (!rows) return;
+
+    switch (slice) {
+      case "stores":
+        onPart({ stores: rows.map(mapStoreFromApi) });
+        return;
+      case "roles":
+        onPart({
+          roles: rows.map((r) => str(r.name)).filter(Boolean),
+          rolePermissions: rows.map((r) => ({
+            roleName: str(r.name),
+            permissions: Array.isArray(r.permissions)
+              ? (r.permissions.filter((p) => typeof p === "string") as string[])
+              : [],
+          })),
+        });
+        return;
+      case "users":
+        onPart({ users: rows.map(mapUserFromApi) });
+        return;
+      case "suppliers":
+        onPart({ suppliers: rows.map(mapSupplierFromApi) });
+        return;
+      case "customers":
+        onPart({ customers: rows.map(mapCustomerFromApi) });
+        return;
+      case "payments":
+        onPart({ payments: rows.map(mapPaymentFromApi) });
+        return;
+      case "services":
+        onPart({ services: rows.map(mapServiceFromApi) });
+        return;
+      case "libraryCars":
+        onPart({ libraryCars: rows.map(mapLibraryCarFromApi) });
+        return;
+      case "communities":
+        onPart({ communities: rows.map(mapCommunityFromApi) });
+        return;
+      case "discounts": {
+        const storeNames = await storeNameById();
+
+        onPart({ discounts: rows.map((d) => mapDiscountFromApi(d, storeNames)) });
+        return;
+      }
+      case "products": {
+        const [supplierNames, storeNames] = await Promise.all([
+          supplierNameById(),
+          storeNameById(),
+        ]);
+
+        onPart({
+          products: rows.map((p) => mapProductFromApi(p, supplierNames, storeNames)),
+        });
+        return;
+      }
+      case "purchaseOrders":
+        onPart({ purchaseOrders: rows.map(mapPurchaseOrderFromApi) });
+        return;
+      case "receipts":
+        onPart({ receipts: rows.map(mapReceiptFromApi) });
+        return;
+      case "sellouts":
+        onPart({ sellouts: rows.map(mapSelloutFromApi) });
+        return;
+      case "movements":
+        onPart({ movements: rows.map(mapMovementFromApi) });
+        return;
+      case "trades":
+        onPart({ trades: rows.map(mapTradeFromApi) });
+        return;
+      case "dailySpends":
+        onPart({ dailySpends: rows.map(mapDailySpendFromApi) });
+        return;
+      case "financeStores":
+        onPart({ financeStores: rows.map(mapFinanceStoreFromApi) });
+        return;
+    }
+  };
+
+  await Promise.allSettled(Array.from(wanted, run));
+}
+
+const EVENT_SLICES: Record<string, ApiLoadSlice[]> = {
+  stores: ["stores"],
+  users: ["users"],
+  roles: ["roles"],
+  suppliers: ["suppliers", "products"],
+  customers: ["customers"],
+  payments: ["payments"],
+  services: ["services"],
+  communities: ["communities"],
+  discounts: ["discounts"],
+  "library-cars": ["libraryCars"],
+  products: ["products"],
+  "daily-spends": ["dailySpends", "financeStores"],
+  "finance-days": ["financeStores"],
+  invoices: ["sellouts", "financeStores"],
+  // Transaksi ikut mengubah stok, customer, dan laporan keuangan toko.
+  "transactions.purchase_order": ["purchaseOrders", "receipts", "products", "financeStores"],
+  "transactions.receipt": ["purchaseOrders", "receipts", "products", "financeStores"],
+  "transactions.sellout": ["sellouts", "products", "customers", "financeStores"],
+  "transactions.movement": ["movements", "products"],
+  "transactions.trade": ["trades", "sellouts", "products", "financeStores"],
+  // Perubahan status mekanik hanya menyentuh data sellout.
+  "transactions.sellout.mechanic_updated": ["sellouts"],
+  // Tidak memengaruhi data yang dimuat di sini.
+  "daily-ops": [],
+  media: [],
+};
+
+/**
+ * Bagian data yang perlu diambil ulang untuk satu event WebSocket
+ * (mis. "transactions.sellout.created"). Event yang tidak dikenal
+ * mengambil ulang semua bagian agar data tidak pernah basi.
+ */
+export function slicesForEvent(eventType: string): ApiLoadSlice[] {
+  const exact = EVENT_SLICES[eventType];
+
+  if (exact) return exact;
+
+  const parts = eventType.split(".");
+
+  for (let length = Math.min(parts.length - 1, 2); length >= 1; length -= 1) {
+    const prefixed = EVENT_SLICES[parts.slice(0, length).join(".")];
+
+    if (prefixed) return prefixed;
+  }
+
+  return ALL_API_SLICES;
+}
+
+/* ------------------------------------------------------------------ */
 /*  Diff-based Mutation Sync (FE -> BE)                               */
 /* ------------------------------------------------------------------ */
 

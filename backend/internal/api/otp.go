@@ -161,7 +161,7 @@ func (h *Handler) handleDailyOpsVerifyOTP(w http.ResponseWriter, r *http.Request
 		candidates = append(candidates, c)
 	}
 	if len(candidates) == 0 {
-		writeError(w, http.StatusUnauthorized, "otp_expired", "Kode OTP sudah kedaluwarsa. Minta kode baru.")
+		writeError(w, http.StatusBadRequest, "otp_expired", "Kode OTP sudah kedaluwarsa. Minta kode baru.")
 		return
 	}
 
@@ -180,7 +180,7 @@ func (h *Handler) handleDailyOpsVerifyOTP(w http.ResponseWriter, r *http.Request
 			return
 		}
 		_, _ = pool.Exec(r.Context(), `UPDATE otp_codes SET attempts = attempts + 1 WHERE id = $1::uuid`, latest.id)
-		writeError(w, http.StatusUnauthorized, "otp_invalid", "Kode OTP salah.")
+		writeError(w, http.StatusBadRequest, "otp_invalid", "Kode OTP salah.")
 		return
 	}
 

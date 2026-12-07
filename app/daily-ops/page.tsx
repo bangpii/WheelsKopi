@@ -14,6 +14,11 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { OtpGate } from "@/components/daily-ops/otp-gate";
+import {
+  getDailyOpsUnlockToken,
+  isApiMode,
+  saveDailyOpsUnlockToken,
+} from "@/lib/api";
 import { useData } from "@/lib/context/data-context";
 import {
   DAILY_OPS_UNLOCK_KEY,
@@ -33,7 +38,10 @@ function subscribeUnlock(onChange: () => void): () => void {
 }
 
 function readUnlock(): boolean {
-  return window.sessionStorage.getItem(DAILY_OPS_UNLOCK_KEY) === "1";
+  if (window.sessionStorage.getItem(DAILY_OPS_UNLOCK_KEY) !== "1") return false;
+
+  // Mode API: gerbang hanya terbuka bila token unlock dari backend ada.
+  return isApiMode() ? Boolean(getDailyOpsUnlockToken()) : true;
 }
 
 function getServerUnlock(): boolean {
@@ -152,6 +160,7 @@ export default function DailyOpsPage() {
 
   const handleLock = () => {
     window.sessionStorage.removeItem(DAILY_OPS_UNLOCK_KEY);
+    saveDailyOpsUnlockToken("");
     unlockListeners.forEach((listener) => listener());
   };
 

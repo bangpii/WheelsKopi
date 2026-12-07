@@ -1,25 +1,65 @@
 "use client";
 
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, KeyRound, RotateCcw, ShieldCheck, X } from "lucide-react";
+import {
+  ArrowRight,
+  KeyRound,
+  Mail,
+  RotateCcw,
+  ShieldCheck,
+  X,
+} from "lucide-react";
+import {
+  ApiError,
+  fetchJson,
+  isApiMode,
+  saveDailyOpsUnlockToken,
+} from "@/lib/api";
 
 interface OtpGateProps {
   onUnlock: () => void;
   onCancel: () => void;
 }
 
+/** Tantangan OTP simulasi (hanya dipakai saat mode static / tanpa backend). */
 interface OtpChallenge {
   code: string;
   expiresAt: number;
   attempts: number;
 }
 
+interface OtpRequestResult {
+  sent?: boolean;
+  email?: string;
+  expiresIn?: number;
+  attempts?: number;
+}
+
+interface OtpVerifyResult {
+  unlockToken?: string;
+  expiresIn?: number;
+}
+
+type SendState = "sending" | "sent" | "failed";
+
 const OTP_LENGTH = 6;
 
 const OTP_TTL_MS = 5 * 60 * 1000;
 
 const MAX_ATTEMPTS = 3;
+
+/** Backend menolak permintaan kode baru dalam 60 detik terakhir. */
+const RESEND_COOLDOWN_MS = 60 * 1000;
+
+const API_MODE = isApiMode();
 
 function createChallenge(): OtpChallenge {
   return {
@@ -37,14 +77,102 @@ function formatRemaining(ms: number): string {
   return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
 }
 
+function errorMessage(error: unknown): string {
+  if (error instanceof ApiError) return error.message;
+
+  return "Tidak dapat menghubungi server. Coba lagi.";
+}
+
 export function OtpGate({ onUnlock, onCancel }: OtpGateProps) {
   const titleId = useId();
   const descriptionId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
+  const requestedRef = useRef(false);
+  const hasCodeRef = useRef(false);
+
+  // Mode static: kode dibuat di browser (simulasi).
   const [challenge, setChallenge] = useState(createChallenge);
+
+  // Mode API: kode dikirim backend lewat email (SMTP).
+  const [sendState, setSendState] = useState<SendState>(
+    API_MODE ? "sending" : "sent",
+  );
+  const [maskedEmail, setMaskedEmail] = useState("");
+  const [apiExpiresAt, setApiExpiresAt] = useState(0);
+  const [apiAttempts, setApiAttempts] = useState(0);
+  const [apiMaxAttempts, setApiMaxAttempts] = useState(MAX_ATTEMPTS);
+  const [resendAt, setResendAt] = useState(0);
+  const [verifying, setVerifying] = useState(false);
+
   const [input, setInput] = useState("");
   const [error, setError] = useState("");
   const [now, setNow] = useState(() => Date.now());
+
+  const expiresAt = API_MODE ? apiExpiresAt : challenge.expiresAt;
+  const attempts = API_MODE ? apiAttempts : challenge.attempts;
+  const maxAttempts = API_MODE ? apiMaxAttempts : MAX_ATTEMPTS;
+  const hasCode = API_MODE ? apiExpiresAt > 0 : true;
+  const sending = sendState === "sending";
+
+  const remainingMs = hasCode ? Math.max(0, expiresAt - now) : 0;
+  const expired = hasCode && remainingMs <= 0;
+  const lockedOut = attempts >= maxAttempts;
+  const resendWaitMs = Math.max(0, resendAt - now);
+  const canResend = !sending && !verifying && resendWaitMs <= 0;
+
+  const canSubmit =
+    hasCode &&
+    input.length === OTP_LENGTH &&
+    !expired &&
+    !lockedOut &&
+    !sending &&
+    !verifying;
+
+  /** Minta backend membuat kode baru dan mengirimkannya ke email Administrator. */
+  const requestCode = useCallback(async () => {
+    try {
+      const result = await fetchJson<OtpRequestResult>(
+        "/api/v1/daily-ops/unlock/request",
+        { method: "POST", body: JSON.stringify({}) },
+      );
+
+      const startedAt = Date.now();
+      const ttlSeconds = result?.expiresIn ?? OTP_TTL_MS / 1000;
+
+      hasCodeRef.current = true;
+      setMaskedEmail(result?.email ?? "");
+      setApiExpiresAt(startedAt + ttlSeconds * 1000);
+      setApiMaxAttempts(result?.attempts ?? MAX_ATTEMPTS);
+      setApiAttempts(0);
+      setResendAt(startedAt + RESEND_COOLDOWN_MS);
+      setNow(startedAt);
+      setInput("");
+      setError("");
+    } catch (requestError) {
+      if (requestError instanceof ApiError && requestError.code === "otp_cooldown") {
+        // Kode sebelumnya masih berlaku; user tetap boleh memasukkannya.
+        setResendAt(Date.now() + RESEND_COOLDOWN_MS);
+
+        if (!hasCodeRef.current) {
+          hasCodeRef.current = true;
+          setApiExpiresAt(Date.now() + OTP_TTL_MS);
+          setMaskedEmail("email Administrator");
+        }
+      }
+
+      setError(errorMessage(requestError));
+    } finally {
+      setSendState(hasCodeRef.current ? "sent" : "failed");
+    }
+  }, []);
+
+  // Kirim kode otomatis saat gerbang dibuka (sekali; aman dari StrictMode).
+  useEffect(() => {
+    if (!API_MODE || requestedRef.current) return;
+
+    requestedRef.current = true;
+    void requestCode();
+  }, [requestCode]);
 
   useEffect(() => {
     inputRef.current?.focus();
@@ -64,22 +192,85 @@ export function OtpGate({ onUnlock, onCancel }: OtpGateProps) {
     return () => document.removeEventListener("keydown", handleKeyDown);
   }, [onCancel]);
 
-  const remainingMs = Math.max(0, challenge.expiresAt - now);
-  const expired = remainingMs <= 0;
-  const lockedOut = challenge.attempts >= MAX_ATTEMPTS;
-  const canSubmit = input.length === OTP_LENGTH && !expired && !lockedOut;
+  const handleResend = () => {
+    if (!canResend) return;
 
-  const regenerate = () => {
-    setChallenge(createChallenge());
     setInput("");
     setError("");
+
+    if (API_MODE) {
+      setSendState("sending");
+      void requestCode();
+
+      return;
+    }
+
+    setChallenge(createChallenge());
     setNow(Date.now());
     inputRef.current?.focus();
   };
 
-  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  const verifyWithBackend = async () => {
+    if (expired) {
+      setError("Kode sudah kedaluwarsa. Kirim ulang kode.");
 
+      return;
+    }
+
+    if (input.length !== OTP_LENGTH) {
+      setError("Masukkan 6 digit kode.");
+
+      return;
+    }
+
+    setVerifying(true);
+    setError("");
+
+    try {
+      const result = await fetchJson<OtpVerifyResult>(
+        "/api/v1/daily-ops/unlock/verify",
+        { method: "POST", body: JSON.stringify({ code: input }) },
+      );
+
+      if (!result?.unlockToken) {
+        setError("Server tidak mengembalikan token akses. Coba lagi.");
+
+        return;
+      }
+
+      saveDailyOpsUnlockToken(result.unlockToken);
+      onUnlock();
+    } catch (verifyError) {
+      const code = verifyError instanceof ApiError ? verifyError.code : "";
+
+      if (code === "otp_invalid") {
+        const used = apiAttempts + 1;
+        const left = apiMaxAttempts - used;
+
+        setApiAttempts(used);
+        setError(
+          left > 0
+            ? `Kode salah. Sisa ${left} percobaan.`
+            : "Percobaan habis. Kirim ulang kode untuk melanjutkan.",
+        );
+      } else if (code === "otp_attempts") {
+        setApiAttempts(apiMaxAttempts);
+        setError(errorMessage(verifyError));
+      } else if (code === "otp_expired") {
+        setApiExpiresAt(Date.now());
+        setError(errorMessage(verifyError));
+      } else {
+        setError(errorMessage(verifyError));
+      }
+
+      setInput("");
+      inputRef.current?.focus();
+    } finally {
+      setVerifying(false);
+    }
+  };
+
+  const verifySimulation = () => {
     if (expired) {
       setError("Kode sudah kedaluwarsa. Buat kode demo baru.");
 
@@ -98,16 +289,41 @@ export function OtpGate({ onUnlock, onCancel }: OtpGateProps) {
       return;
     }
 
-    const attempts = challenge.attempts + 1;
-    setChallenge((current) => ({ ...current, attempts }));
+    const nextAttempts = challenge.attempts + 1;
+
+    setChallenge((current) => ({ ...current, attempts: nextAttempts }));
     setInput("");
     setError(
-      attempts >= MAX_ATTEMPTS
+      nextAttempts >= MAX_ATTEMPTS
         ? "Percobaan habis. Buat kode demo baru untuk melanjutkan."
-        : `Kode salah. Sisa ${MAX_ATTEMPTS - attempts} percobaan.`,
+        : `Kode salah. Sisa ${MAX_ATTEMPTS - nextAttempts} percobaan.`,
     );
     inputRef.current?.focus();
   };
+
+  const handleSubmit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    if (API_MODE) {
+      void verifyWithBackend();
+
+      return;
+    }
+
+    verifySimulation();
+  };
+
+  const sendStatusLabel = sending
+    ? "Mengirim kode..."
+    : sendState === "sent"
+      ? "Kode dikirim ke email"
+      : "Kode belum terkirim";
+
+  const resendLabel = API_MODE
+    ? resendWaitMs > 0
+      ? `Kirim ulang (${Math.ceil(resendWaitMs / 1000)}d)`
+      : "Kirim ulang"
+    : "Kode baru";
 
   return createPortal(
     <div className="modal-backdrop fixed inset-0 z-[130] flex items-center justify-center p-4">
@@ -150,28 +366,56 @@ export function OtpGate({ onUnlock, onCancel }: OtpGateProps) {
           id={descriptionId}
           className="mt-2 text-sm leading-6 text-muted-foreground"
         >
-          Masukkan kode 6 digit untuk membuka papan On Going Daily Ops.
+          {API_MODE
+            ? "Masukkan kode 6 digit yang dikirim ke email untuk membuka papan On Going Daily Ops."
+            : "Masukkan kode 6 digit untuk membuka papan On Going Daily Ops."}
         </p>
 
-        <div className="mt-5 rounded-2xl border border-primary/20 bg-primary-soft px-4 py-3">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-2 text-xs font-medium text-primary">
-              <KeyRound className="size-4" />
-              Kode demo simulasi
+        {API_MODE ? (
+          <div className="mt-5 rounded-2xl border border-primary/20 bg-primary-soft px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-primary">
+                <Mail className="size-4" />
+                {sendStatusLabel}
+              </div>
+              {hasCode && (
+                <span
+                  className={`font-mono text-xs tabular-nums ${expired ? "text-danger" : "text-primary"}`}
+                >
+                  {formatRemaining(remainingMs)}
+                </span>
+              )}
             </div>
-            <span
-              className={`font-mono text-xs tabular-nums ${expired ? "text-danger" : "text-primary"}`}
-            >
-              {formatRemaining(remainingMs)}
-            </span>
+            {maskedEmail && (
+              <p className="font-mono mt-2 text-sm font-semibold break-all text-primary">
+                {maskedEmail}
+              </p>
+            )}
+            <p className="mt-1 text-[11px] leading-5 text-primary/80">
+              Periksa kotak masuk atau folder Spam. Kode hanya berlaku sebentar.
+            </p>
           </div>
-          <p className="font-mono mt-2 text-2xl font-semibold tracking-[0.32em] text-primary">
-            {challenge.code}
-          </p>
-          <p className="mt-1 text-[11px] leading-5 text-primary/80">
-            Tidak ada backend. Kode ini hanya untuk mencoba alur verifikasi.
-          </p>
-        </div>
+        ) : (
+          <div className="mt-5 rounded-2xl border border-primary/20 bg-primary-soft px-4 py-3">
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 text-xs font-medium text-primary">
+                <KeyRound className="size-4" />
+                Kode demo simulasi
+              </div>
+              <span
+                className={`font-mono text-xs tabular-nums ${expired ? "text-danger" : "text-primary"}`}
+              >
+                {formatRemaining(remainingMs)}
+              </span>
+            </div>
+            <p className="font-mono mt-2 text-2xl font-semibold tracking-[0.32em] text-primary">
+              {challenge.code}
+            </p>
+            <p className="mt-1 text-[11px] leading-5 text-primary/80">
+              Tidak ada backend. Kode ini hanya untuk mencoba alur verifikasi.
+            </p>
+          </div>
+        )}
 
         <form onSubmit={handleSubmit} className="mt-5">
           <label
@@ -199,24 +443,28 @@ export function OtpGate({ onUnlock, onCancel }: OtpGateProps) {
           />
 
           <div className="mt-3 flex items-center justify-between gap-3">
-            <div className="flex items-center gap-1.5" aria-label={`Sisa ${MAX_ATTEMPTS - challenge.attempts} percobaan`}>
-              {Array.from({ length: MAX_ATTEMPTS }).map((_, index) => (
+            <div
+              className="flex items-center gap-1.5"
+              aria-label={`Sisa ${Math.max(0, maxAttempts - attempts)} percobaan`}
+            >
+              {Array.from({ length: maxAttempts }).map((_, index) => (
                 <span
                   key={index}
-                  className={`size-1.5 rounded-full ${index < challenge.attempts ? "bg-danger" : "bg-border"}`}
+                  className={`size-1.5 rounded-full ${index < attempts ? "bg-danger" : "bg-border"}`}
                 />
               ))}
               <span className="ml-1.5 text-[11px] text-muted-foreground">
-                {MAX_ATTEMPTS - challenge.attempts} percobaan
+                {Math.max(0, maxAttempts - attempts)} percobaan
               </span>
             </div>
             <button
               type="button"
-              onClick={regenerate}
-              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+              onClick={handleResend}
+              disabled={!canResend}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-medium text-primary transition-colors hover:bg-primary-soft focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RotateCcw className="size-3.5" />
-              Kode baru
+              {resendLabel}
             </button>
           </div>
 
@@ -235,7 +483,7 @@ export function OtpGate({ onUnlock, onCancel }: OtpGateProps) {
             disabled={!canSubmit}
             className="mt-5 flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:outline-none active:bg-primary/80 disabled:cursor-not-allowed disabled:opacity-50"
           >
-            Masuk ke papan ops
+            {verifying ? "Memverifikasi..." : "Masuk ke papan ops"}
             <ArrowRight className="size-4" />
           </button>
         </form>

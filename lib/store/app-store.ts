@@ -293,10 +293,17 @@ export const useAppStore = create<AppStoreState>((set, get) => {
       return;
     }
 
+    // Sesi baru (mis. baru selesai login): tampilkan lagi overlay pemuatan awal.
+    if (token !== lastFullLoadToken) {
+      lastFullLoadToken = token;
+      lastFullLoadAt = 0;
+
+      if (get().apiLoaded) set({ apiLoaded: false });
+    }
+
     fullLoadPromise = (async () => {
       try {
         await loadSlices(ALL_API_SLICES);
-        lastFullLoadToken = token;
         lastFullLoadAt = Date.now();
       } finally {
         set({ apiLoaded: true });

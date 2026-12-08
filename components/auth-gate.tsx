@@ -4,6 +4,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import type { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LoginModal } from "../components/login-modal";
+import { DataLoadingOverlay } from "./data-loading-overlay";
 import { markDataBoundaryHydrated, useData } from "@/lib/context/data-context";
 import {
   clearSession,
@@ -108,6 +109,7 @@ export function AuthGate({ children }: AuthGateProps) {
         {children}
       </div>
       {showLogin && <LoginModal users={users} />}
+      {status === "authed" && <DataLoadingOverlay />}
     </>
   );
 }

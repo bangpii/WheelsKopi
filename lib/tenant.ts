@@ -96,6 +96,9 @@ export function normalizeHostname(host: string): string {
 
 const DYNAMIC_TENANT_SUFFIXES = [".localhost", ".wheelskopi.com"];
 
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 const dynamicTenantCache = new Map<string, Tenant>();
 
 /** Buang aksen/spasi lalu jadikan slug subdomain yang aman. */
@@ -146,9 +149,10 @@ export function tenantFromStore(store: {
   logoFile?: string;
   themeColor?: string;
 }): Tenant {
-  const id = store.tenantId?.trim()
-    ? slugifyTenantId(store.tenantId)
-    : slugifyTenantId(store.storeName);
+  const rawTenantId = store.tenantId?.trim();
+  const usableTenantId =
+    rawTenantId && !UUID_PATTERN.test(rawTenantId) ? rawTenantId : "";
+  const id = slugifyTenantId(usableTenantId || store.storeName);
 
   const known = findTenant(id);
   const base = known ?? tenantFromSlug(id) ?? DEFAULT_TENANT;
@@ -172,7 +176,27 @@ export function tenantFromStore(store: {
   };
 }
 
-export function resolveTenant(host: string): Tenant {
+/** Tenant eksplisit dari ?tenant= / cookie; null jika tidak diisi. */
+export function resolveRequestedTenant(value?: string | null): Tenant | null {
+  const slug = value?.trim() ? slugifyTenantId(value) : "";
+
+  if (!slug) return null;
+
+  return findTenant(slug) ?? tenantFromSlug(slug);
+}
+
+export function readTenantCookie(cookieHeader?: string | null): string | null {
+  if (!cookieHeader) return null;
+
+  const match = cookieHeader.match(/(?:^|;\s*)wk_tenant=([^;]+)/);
+
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+export function resolveTenant(
+  host: string,
+  requestedTenant?: string | null,
+): Tenant {
   const hostname = normalizeHostname(host);
 
   const match = TENANTS.find(
@@ -186,18 +210,21 @@ export function resolveTenant(host: string): Tenant {
     hostname.endsWith(entry),
   );
 
-  if (!suffix) return DEFAULT_TENANT;
+  if (suffix) {
+    const cached = dynamicTenantCache.get(hostname);
 
-  const cached = dynamicTenantCache.get(hostname);
+    if (cached) return cached;
 
-  if (cached) return cached;
+    const tenant =
+      tenantFromSlug(hostname.slice(0, -suffix.length)) ?? DEFAULT_TENANT;
 
-  const tenant =
-    tenantFromSlug(hostname.slice(0, -suffix.length)) ?? DEFAULT_TENANT;
+    dynamicTenantCache.set(hostname, tenant);
 
-  dynamicTenantCache.set(hostname, tenant);
+    return tenant;
+  }
 
-  return tenant;
+  // Host umum (Vercel/ngrok/localhost polos) memakai ?tenant= atau cookie.
+  return resolveRequestedTenant(requestedTenant) ?? DEFAULT_TENANT;
 }
 
 export function findTenant(id: string): Tenant | undefined {
@@ -214,6 +241,24 @@ export function isDevHostname(host: string): boolean {
   );
 }
 
+/** Host yang tidak punya subdomain tenant (mis. *.vercel.app atau ngrok). */
+export function isGenericTenantHost(host: string): boolean {
+  const hostname = normalizeHostname(host);
+
+  if (!hostname || isDevHostname(hostname)) return false;
+
+  const known = TENANTS.some(
+    (tenant) =>
+      tenant.productionHost === hostname || tenant.devHost === hostname,
+  );
+
+  if (known) return false;
+
+  return !DYNAMIC_TENANT_SUFFIXES.some((suffix) =>
+    hostname.endsWith(suffix),
+  );
+}
+
 /**
  * Origin website sebuah tenant, mengikuti lingkungan yang sedang dipakai
  * (produksi -> https://kokowheels.com, lokal -> http://kokowheels.localhost:3000).
@@ -226,6 +271,12 @@ export function tenantOrigin(
   port: string,
 ): string | null {
   if (tenant.status !== "live") return null;
+
+  if (isGenericTenantHost(currentHost)) {
+    const suffix = port ? `:${port}` : "";
+
+    return `${protocol}//${normalizeHostname(currentHost)}${suffix}`;
+  }
 
   if (isDevHostname(currentHost)) {
     const suffix = port ? `:${port}` : "";

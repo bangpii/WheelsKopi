@@ -35,26 +35,27 @@ func (r *Repository) EnsureTenant(ctx context.Context, slug, name string) (uuid.
 
 // Store adalah representasi baris tabel stores.
 type Store struct {
-	ID             uuid.UUID  `json:"id"`
-	TenantID       uuid.UUID  `json:"tenant_id"`
-	Code           string     `json:"code"`
-	StoreName      string     `json:"store_name"`
-	Warehouse      *string    `json:"warehouse"`
-	Province       *string    `json:"province"`
-	City           *string    `json:"city"`
-	Kecamatan      *string    `json:"kecamatan"`
-	Kelurahan      *string    `json:"kelurahan"`
-	Address        *string    `json:"address"`
-	LocationType   *string    `json:"location_type"`
-	PrimaryPhone   *string    `json:"primary_phone"`
-	SecondaryPhone *string    `json:"secondary_phone"`
-	LetterFile     *string    `json:"letter_file"`
-	LogoFile       *string    `json:"logo_file"`
-	ThemeColor     *string    `json:"theme_color"`
-	WebsiteStatus  string     `json:"website_status"`
-	Status         string     `json:"status"`
-	CreatedAt      time.Time  `json:"created_at"`
-	UpdatedAt      time.Time  `json:"updated_at"`
+	ID             uuid.UUID `json:"id"`
+	TenantID       uuid.UUID `json:"tenant_id"`
+	TenantSlug     string    `json:"tenant_slug"`
+	Code           string    `json:"code"`
+	StoreName      string    `json:"store_name"`
+	Warehouse      *string   `json:"warehouse"`
+	Province       *string   `json:"province"`
+	City           *string   `json:"city"`
+	Kecamatan      *string   `json:"kecamatan"`
+	Kelurahan      *string   `json:"kelurahan"`
+	Address        *string   `json:"address"`
+	LocationType   *string   `json:"location_type"`
+	PrimaryPhone   *string   `json:"primary_phone"`
+	SecondaryPhone *string   `json:"secondary_phone"`
+	LetterFile     *string   `json:"letter_file"`
+	LogoFile       *string   `json:"logo_file"`
+	ThemeColor     *string   `json:"theme_color"`
+	WebsiteStatus  string    `json:"website_status"`
+	Status         string    `json:"status"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 // RepoCreateInput adalah data untuk membuat toko baru di repository.
@@ -143,13 +144,25 @@ func (r *Repository) Create(ctx context.Context, input RepoCreateInput) (*Store,
 		return nil, err
 	}
 
+	if slug, slugErr := r.tenantSlug(ctx, s.TenantID); slugErr == nil {
+		s.TenantSlug = slug
+	}
+
 	return &s, nil
+}
+
+func (r *Repository) tenantSlug(ctx context.Context, id uuid.UUID) (string, error) {
+	var slug string
+	err := r.Pool.QueryRow(ctx, `SELECT COALESCE(slug, '') FROM tenants WHERE id = $1`, id).Scan(&slug)
+	return slug, err
 }
 
 // List mengambil semua toko dengan pagination sederhana.
 func (r *Repository) List(ctx context.Context, limit, offset int) ([]Store, error) {
 	query := fmt.Sprintf(`
-		SELECT %s FROM stores
+		SELECT %s,
+		       COALESCE((SELECT t.slug FROM tenants t WHERE t.id = stores.tenant_id), '') AS tenant_slug
+		FROM stores
 		ORDER BY created_at DESC
 		LIMIT $1 OFFSET $2`, storeSelect)
 
@@ -171,7 +184,7 @@ func (r *Repository) List(ctx context.Context, limit, offset int) ([]Store, erro
 			&s.Province, &s.City, &s.Kecamatan, &s.Kelurahan, &s.Address,
 			&s.LocationType, &s.PrimaryPhone, &s.SecondaryPhone,
 			&s.LetterFile, &s.LogoFile, &s.ThemeColor, &s.WebsiteStatus,
-			&s.Status, &s.CreatedAt, &s.UpdatedAt,
+			&s.Status, &s.CreatedAt, &s.UpdatedAt, &s.TenantSlug,
 		); err != nil {
 			return nil, err
 		}
@@ -184,7 +197,10 @@ func (r *Repository) List(ctx context.Context, limit, offset int) ([]Store, erro
 
 // GetByID mengambil toko berdasarkan id.
 func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (*Store, error) {
-	query := fmt.Sprintf(`SELECT %s FROM stores WHERE id = $1`, storeSelect)
+	query := fmt.Sprintf(`
+		SELECT %s,
+		       COALESCE((SELECT t.slug FROM tenants t WHERE t.id = stores.tenant_id), '') AS tenant_slug
+		FROM stores WHERE id = $1`, storeSelect)
 
 	var s Store
 
@@ -193,7 +209,7 @@ func (r *Repository) GetByID(ctx context.Context, id uuid.UUID) (*Store, error) 
 		&s.Province, &s.City, &s.Kecamatan, &s.Kelurahan, &s.Address,
 		&s.LocationType, &s.PrimaryPhone, &s.SecondaryPhone,
 		&s.LetterFile, &s.LogoFile, &s.ThemeColor, &s.WebsiteStatus,
-		&s.Status, &s.CreatedAt, &s.UpdatedAt,
+		&s.Status, &s.CreatedAt, &s.UpdatedAt, &s.TenantSlug,
 	)
 
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -269,6 +285,8 @@ func (r *Repository) Update(ctx context.Context, id uuid.UUID, input RepoUpdateI
 		return nil, err
 	}
 
+	s.TenantSlug = existing.TenantSlug
+
 	return &s, nil
 }
 
@@ -313,6 +331,6 @@ func (e *FieldError) Error() string {
 
 // Errors.
 var (
-	ErrNotFound  = errors.New("toko tidak ditemukan")
-	ErrDatabase  = errors.New("database tidak tersedia")
+	ErrNotFound = errors.New("toko tidak ditemukan")
+	ErrDatabase = errors.New("database tidak tersedia")
 )

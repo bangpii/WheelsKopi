@@ -157,7 +157,18 @@ func (s *Service) Login(ctx context.Context, input LoginInput, meta RequestMeta)
 		return AuthResult{}, ErrInactiveUser
 	}
 
+	if !isCentralRole(user.RoleName) {
+		tenant := strings.ToLower(strings.TrimSpace(input.Tenant))
+		if tenant == "" || !strings.EqualFold(strings.TrimSpace(user.TenantSlug), tenant) {
+			return AuthResult{}, ErrInvalidCredentials
+		}
+	}
+
 	return s.issueTokens(ctx, user, meta)
+}
+
+func isCentralRole(role string) bool {
+	return strings.EqualFold(role, RoleAdministrator) || strings.EqualFold(role, RoleOwner)
 }
 
 // Refresh menukar refresh token sekali pakai dengan pasangan token baru.

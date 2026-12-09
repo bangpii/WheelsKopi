@@ -1,0 +1,2 @@
+ALTER TABLE products DROP COLUMN IF EXISTS meta;
+ALTER TABLE products DROP COLUMN IF EXISTS bon_number;

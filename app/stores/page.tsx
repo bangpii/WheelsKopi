@@ -16,7 +16,11 @@ import { useCan } from "@/lib/permissions";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { saveTenantBrand } from "@/lib/tenant-brand";
-import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
+import {
+  isGenericTenantHost,
+  slugifyTenantId,
+  tenantFromStore,
+} from "@/lib/tenant";
 import {
   buildTenantPalette,
   DEFAULT_STORE_THEME,
@@ -280,6 +284,13 @@ export default function StoresPage() {
         });
       }
     } else {
+      const suffix = Math.random().toString(36).slice(2, 7).toUpperCase();
+
+      const tenantId = uniqueTenantId(
+        stores,
+        `${formData.storeName}-${suffix.toLowerCase()}`,
+      );
+
       const newStore: Store = {
         id: Date.now().toString(),
         storeName: formData.storeName,
@@ -292,14 +303,17 @@ export default function StoresPage() {
         primaryPhone: formData.primaryPhone,
         secondaryPhone: formData.secondaryPhone,
         letterFile: formData.letterFile,
-        tenantId: uniqueTenantId(stores, formData.storeName),
+        code: tenantId.toUpperCase(),
+        tenantId,
         websiteStatus: "live",
         logoFile: formData.logoFile || undefined,
         themeColor: normalizeThemeColor(formData.themeColor) ?? DEFAULT_STORE_THEME,
         createdAt: new Date().toLocaleString(),
         history: [
           "Dibuat pada " + new Date().toLocaleString(),
-          `Website cabang otomatis dibuat dengan ID tenant ${uniqueTenantId(stores, formData.storeName)}`,
+          isGenericTenantHost(window.location.hostname)
+            ? `Website cabang otomatis dibuat: /?tenant=${tenantId}`
+            : `Website cabang otomatis dibuat: ${tenantId}.wheelskopi.com`,
         ]
       };
 

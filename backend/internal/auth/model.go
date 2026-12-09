@@ -30,22 +30,22 @@ func (e *FieldError) Error() string {
 
 // User adalah representasi baris `users` beserta relasi yang sering dipakai.
 type User struct {
-	ID           string
-	TenantID     string
-	StoreID      string
-	RoleID       string
-	Name         string
-	Email        string
-	Username     string
+	ID                string
+	TenantID          string
+	StoreID           string
+	RoleID            string
+	Name              string
+	Email             string
+	Username          string
 	PasswordHash      string
 	PasswordEncrypted string
 	Phone             string
-	KTPFile      string
-	Status       string
-	RoleName     string
-	StoreName    string
-	TenantSlug   string
-	CreatedAt    time.Time
+	KTPFile           string
+	Status            string
+	RoleName          string
+	StoreName         string
+	TenantSlug        string
+	CreatedAt         time.Time
 }
 
 // UserDTO adalah bentuk aman user untuk dikirim ke klien (tanpa hash password).
@@ -92,6 +92,7 @@ type RegisterAdminInput struct {
 type LoginInput struct {
 	Email    string `json:"email"`
 	Password string `json:"password"`
+	Tenant   string `json:"tenant"`
 }
 
 // TokenInput dipakai endpoint refresh dan logout.

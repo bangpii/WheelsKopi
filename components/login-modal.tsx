@@ -83,7 +83,7 @@ export function LoginModal({ users }: LoginModalProps) {
     setSubmitting(true);
     setError("");
     try {
-      const result = await postLogin(inputEmail, password);
+      const result = await postLogin(inputEmail, password, tenant.id);
       if (!roleCanUseTenant(result.user.role, tenant)) {
         setError("Email atau password salah.");
         return;

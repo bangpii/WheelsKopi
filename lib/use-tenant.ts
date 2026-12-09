@@ -5,6 +5,7 @@ import { fetchJson, isApiMode } from "@/lib/api";
 import { useData } from "@/lib/context/data-context";
 import {
   DEFAULT_TENANT,
+  readTenantCookie,
   resolveTenant,
   slugifyTenantId,
   tenantFromStore,
@@ -18,16 +19,26 @@ import { normalizeThemeColor } from "@/lib/tenant-theme";
 
 const noopSubscribe = () => () => {};
 
-let cachedHostname = "";
+let cachedKey = "";
 
 let cachedTenant = DEFAULT_TENANT;
 
+function getRequestedTenantId() {
+  const fromQuery = new URLSearchParams(window.location.search).get("tenant");
+
+  if (fromQuery) return fromQuery;
+
+  return readTenantCookie(document.cookie);
+}
+
 function getClientSnapshot() {
   const hostname = window.location.hostname;
+  const requested = getRequestedTenantId();
+  const key = `${hostname}|${requested ?? ""}`;
 
-  if (hostname !== cachedHostname) {
-    cachedHostname = hostname;
-    cachedTenant = resolveTenant(hostname);
+  if (key !== cachedKey) {
+    cachedKey = key;
+    cachedTenant = resolveTenant(hostname, requested);
   }
 
   return cachedTenant;

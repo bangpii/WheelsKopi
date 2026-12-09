@@ -35,6 +35,7 @@ func (s *Service) Ready() bool {
 // CreateInput untuk membuat toko baru (dari API).
 type CreateInput struct {
 	TenantID       string `json:"tenant_id"`
+	TenantSlug     string `json:"tenant_slug"`
 	Code           string `json:"code"`
 	StoreName      string `json:"store_name"`
 	Warehouse      string `json:"warehouse"`
@@ -74,30 +75,31 @@ type UpdateInput struct {
 
 // StoreDTO adalah data toko untuk respons API.
 type StoreDTO struct {
-	ID             *string  `json:"id"`
-	BranchStatus   string   `json:"branch_status,omitempty"`
-	BranchDatabase string   `json:"branch_database,omitempty"`
-	BranchMode     string   `json:"branch_mode,omitempty"`
-	BranchError    string   `json:"branch_error,omitempty"`
-	TenantID       *string  `json:"tenant_id"`
-	Code           string   `json:"code"`
-	StoreName      string   `json:"store_name"`
-	Warehouse      *string  `json:"warehouse"`
-	Province       *string  `json:"province"`
-	City           *string  `json:"city"`
-	Kecamatan      *string  `json:"kecamatan"`
-	Kelurahan      *string  `json:"kelurahan"`
-	Address        *string  `json:"address"`
-	LocationType   *string  `json:"location_type"`
-	PrimaryPhone   *string  `json:"primary_phone"`
-	SecondaryPhone *string  `json:"secondary_phone"`
-	LetterFile     *string  `json:"letter_file"`
-	LogoFile       *string  `json:"logo_file"`
-	ThemeColor     *string  `json:"theme_color"`
-	WebsiteStatus  string   `json:"website_status"`
-	Status         string   `json:"status"`
-	CreatedAt      string   `json:"created_at"`
-	UpdatedAt      string   `json:"updated_at"`
+	ID             *string `json:"id"`
+	BranchStatus   string  `json:"branch_status,omitempty"`
+	BranchDatabase string  `json:"branch_database,omitempty"`
+	BranchMode     string  `json:"branch_mode,omitempty"`
+	BranchError    string  `json:"branch_error,omitempty"`
+	TenantID       *string `json:"tenant_id"`
+	TenantSlug     string  `json:"tenant_slug"`
+	Code           string  `json:"code"`
+	StoreName      string  `json:"store_name"`
+	Warehouse      *string `json:"warehouse"`
+	Province       *string `json:"province"`
+	City           *string `json:"city"`
+	Kecamatan      *string `json:"kecamatan"`
+	Kelurahan      *string `json:"kelurahan"`
+	Address        *string `json:"address"`
+	LocationType   *string `json:"location_type"`
+	PrimaryPhone   *string `json:"primary_phone"`
+	SecondaryPhone *string `json:"secondary_phone"`
+	LetterFile     *string `json:"letter_file"`
+	LogoFile       *string `json:"logo_file"`
+	ThemeColor     *string `json:"theme_color"`
+	WebsiteStatus  string  `json:"website_status"`
+	Status         string  `json:"status"`
+	CreatedAt      string  `json:"created_at"`
+	UpdatedAt      string  `json:"updated_at"`
 }
 
 // Create membuat toko baru dengan validasi.
@@ -123,15 +125,21 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (*StoreDTO, err
 	}
 
 	var tenantID uuid.UUID
+	var tenantSlug string
 	var err error
 
 	if strings.TrimSpace(input.TenantID) == "" {
-		slug := strings.ToLower(strings.TrimSpace(input.Code))
-		slug = strings.ReplaceAll(slug, " ", "-")
-		if slug == "" {
-			slug = "store-" + strings.ToLower(strings.ReplaceAll(input.StoreName, " ", "-"))
+		tenantSlug = normalizeTenantSlug(input.TenantSlug)
+		if tenantSlug == "" {
+			tenantSlug = normalizeTenantSlug(input.Code)
 		}
-		tenantID, err = s.repo.EnsureTenant(ctx, slug, input.StoreName)
+		if tenantSlug == "" {
+			tenantSlug = normalizeTenantSlug("store-" + input.StoreName)
+		}
+		if !validTenantSlug(tenantSlug) {
+			return nil, &FieldError{Field: "tenant_slug", Message: "Slug tenant tidak valid."}
+		}
+		tenantID, err = s.repo.EnsureTenant(ctx, tenantSlug, input.StoreName)
 	} else {
 		tenantID, err = parseUUID(input.TenantID)
 	}
@@ -164,6 +172,10 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (*StoreDTO, err
 
 	if err != nil {
 		return nil, err
+	}
+
+	if st.TenantSlug == "" {
+		st.TenantSlug = tenantSlug
 	}
 
 	dto := toDTO(st)
@@ -325,6 +337,7 @@ func toDTO(st *Store) *StoreDTO {
 	return &StoreDTO{
 		ID:             &id,
 		TenantID:       &tenantID,
+		TenantSlug:     st.TenantSlug,
 		Code:           st.Code,
 		StoreName:      st.StoreName,
 		Warehouse:      st.Warehouse,
@@ -344,6 +357,33 @@ func toDTO(st *Store) *StoreDTO {
 		CreatedAt:      st.CreatedAt.Format("2006-01-02T15:04:05Z07:00"),
 		UpdatedAt:      st.UpdatedAt.Format("2006-01-02T15:04:05Z07:00"),
 	}
+}
+
+func normalizeTenantSlug(value string) string {
+	value = strings.ToLower(strings.TrimSpace(value))
+
+	var b strings.Builder
+	lastDash := false
+
+	for _, r := range value {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+			lastDash = false
+		case r == '-' || r == ' ' || r == '_' || r == '.':
+			if b.Len() > 0 && !lastDash {
+				b.WriteByte('-')
+				lastDash = true
+			}
+		}
+	}
+
+	return strings.Trim(b.String(), "-")
+}
+
+func validTenantSlug(value string) bool {
+	return len(value) > 0 && len(value) <= 63 &&
+		value[0] != '-' && value[len(value)-1] != '-'
 }
 
 // parseUUID mengurai string ke uuid.UUID.

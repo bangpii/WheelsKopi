@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import {
   Check,
   Edit3,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
+import { isApiMode } from "@/lib/api";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useClientMounted } from "@/lib/use-client-mounted";
 import { hasFullAccessRole } from "@/lib/auth";
@@ -43,24 +44,30 @@ export default function UtilityPage() {
   const storedIsAdministrator = useIsAdministrator();
   const clientMounted = useClientMounted();
   const isAdministrator = clientMounted ? storedIsAdministrator : true;
-  const activeRoles = clientMounted ? roles : defaultRoleNames;
+  const apiMode = isApiMode();
+  const activeRoles = apiMode
+    ? roles
+    : clientMounted
+      ? roles
+      : defaultRoleNames;
 
-  const activeRolePermissions = clientMounted
+  const activeRolePermissions = apiMode
     ? rolePermissions
-    : defaultRolePermissions;
+    : clientMounted
+      ? rolePermissions
+      : defaultRolePermissions;
 
   const [editingRole, setEditingRole] = useState<RolePermission | null>(null);
   const [selectedTab, setSelectedTab] = useState(0);
   const roleDraft = useRef<RolePermission | null>(null);
 
-  const allRoles = useMemo(
-    () => Array.from(new Set([...defaultRoleNames, ...activeRoles])),
-    [activeRoles],
-  );
+  // Satu sumber role dengan "Kelola Role" di Management User: data dari
+  // backend (mode API) atau koleksi lokal (mode static), bukan gabungan
+  // daftar default.
+  const allRoles = activeRoles;
 
   const getRolePermissions = (roleName: string) =>
-    activeRolePermissions.find((entry) => entry.roleName === roleName) ??
-    defaultRolePermissions.find((entry) => entry.roleName === roleName) ?? {
+    activeRolePermissions.find((entry) => entry.roleName === roleName) ?? {
       roleName,
       permissions: [],
     };

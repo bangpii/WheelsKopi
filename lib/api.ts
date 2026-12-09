@@ -237,10 +237,18 @@ export interface AuthResult {
 export async function postLogin(
   email: string,
   password: string,
+  tenant?: string,
 ): Promise<AuthResult> {
+  const payload: { email: string; password: string; tenant?: string } = {
+    email,
+    password,
+  };
+
+  if (tenant) payload.tenant = tenant;
+
   return fetchJson<AuthResult>("/api/v1/auth/login", {
     method: "POST",
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify(payload),
   });
 }
 

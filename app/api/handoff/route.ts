@@ -6,7 +6,12 @@ import {
   requestHostname,
   signHandoff,
 } from "@/lib/handoff";
-import { findTenant, resolveTenant, slugifyTenantId } from "@/lib/tenant";
+import {
+  findTenant,
+  readTenantCookie,
+  resolveTenant,
+  slugifyTenantId,
+} from "@/lib/tenant";
 import type { TenantBrand } from "@/lib/tenant";
 import { normalizeThemeColor } from "@/lib/tenant-theme";
 
@@ -70,7 +75,10 @@ export async function POST(request: Request) {
     return reject("Hanya Administrator atau Owner yang dapat berpindah website.", 403);
   }
 
-  const source = resolveTenant(requestHostname(request.headers));
+  const requested =
+    new URL(request.url).searchParams.get("tenant") ??
+    readTenantCookie(request.headers.get("cookie"));
+  const source = resolveTenant(requestHostname(request.headers), requested);
   const rawTarget = String(body.target ?? "").trim();
   const targetId = rawTarget ? slugifyTenantId(rawTarget) : "";
   const knownTarget = targetId ? findTenant(targetId) : undefined;

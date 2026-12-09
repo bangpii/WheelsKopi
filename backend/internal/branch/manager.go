@@ -243,14 +243,64 @@ var masterTables = []string{
 
 func (m *Manager) copyMasterSchema(ctx context.Context, schema string) error {
 	for _, table := range masterTables {
-		target := pgx.Identifier{schema, table}.Sanitize()
 		source := pgx.Identifier{"public", table}.Sanitize()
-		sql := fmt.Sprintf(`INSERT INTO %s SELECT * FROM %s ON CONFLICT DO NOTHING`, target, source)
+		target := pgx.Identifier{schema, table}.Sanitize()
+		sourceCols, err := tableColumns(ctx, m.central, source)
+		if err != nil {
+			return fmt.Errorf("baca kolom master %s: %w", table, err)
+		}
+		targetCols, err := tableColumns(ctx, m.central, target)
+		if err != nil {
+			return fmt.Errorf("baca kolom cabang %s: %w", table, err)
+		}
+		cols := sharedColumns(sourceCols, targetCols)
+		if len(cols) == 0 {
+			return fmt.Errorf("tidak ada kolom yang sama untuk %s", table)
+		}
+		list := quoteColumns(cols)
+		sql := fmt.Sprintf(`INSERT INTO %s (%s) SELECT %s FROM %s ON CONFLICT DO NOTHING`, target, list, list, source)
 		if _, err := m.central.Exec(ctx, sql); err != nil {
 			return fmt.Errorf("salin master %s: %w", table, err)
 		}
 	}
 	return nil
+}
+
+func tableColumns(ctx context.Context, pool *pgxpool.Pool, qualified string) ([]string, error) {
+	rows, err := pool.Query(ctx, `SELECT * FROM `+qualified+` LIMIT 0`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	fields := rows.FieldDescriptions()
+	cols := make([]string, 0, len(fields))
+	for _, field := range fields {
+		cols = append(cols, field.Name)
+	}
+	return cols, rows.Err()
+}
+
+func sharedColumns(source, target []string) []string {
+	available := make(map[string]struct{}, len(target))
+	for _, col := range target {
+		available[col] = struct{}{}
+	}
+	shared := make([]string, 0, len(source))
+	for _, col := range source {
+		if _, ok := available[col]; ok {
+			shared = append(shared, col)
+		}
+	}
+	return shared
+}
+
+func quoteColumns(cols []string) string {
+	quoted := make([]string, len(cols))
+	for i, col := range cols {
+		quoted[i] = pgx.Identifier{col}.Sanitize()
+	}
+	return strings.Join(quoted, ", ")
 }
 
 func (m *Manager) copyMasterDatabase(ctx context.Context, target *pgxpool.Pool) error {
@@ -263,28 +313,36 @@ func (m *Manager) copyMasterDatabase(ctx context.Context, target *pgxpool.Pool) 
 }
 
 func copyTable(ctx context.Context, source, target *pgxpool.Pool, table string) error {
-	rows, err := source.Query(ctx, `SELECT * FROM `+pgx.Identifier{"public", table}.Sanitize())
+	sourceName := pgx.Identifier{"public", table}.Sanitize()
+	targetName := pgx.Identifier{"public", table}.Sanitize()
+	sourceCols, err := tableColumns(ctx, source, sourceName)
+	if err != nil {
+		return fmt.Errorf("baca kolom %s: %w", table, err)
+	}
+	targetCols, err := tableColumns(ctx, target, targetName)
+	if err != nil {
+		return fmt.Errorf("baca kolom cabang %s: %w", table, err)
+	}
+	cols := sharedColumns(sourceCols, targetCols)
+	if len(cols) == 0 {
+		return fmt.Errorf("tidak ada kolom yang sama untuk %s", table)
+	}
+	list := quoteColumns(cols)
+
+	rows, err := source.Query(ctx, `SELECT `+list+` FROM `+sourceName)
 	if err != nil {
 		return fmt.Errorf("baca %s: %w", table, err)
 	}
 	defer rows.Close()
 
-	fields := rows.FieldDescriptions()
-	if len(fields) == 0 {
-		return nil
-	}
-	cols := make([]string, len(fields))
-	for i, field := range fields {
-		cols[i] = pgx.Identifier{field.Name}.Sanitize()
-	}
-	placeholders := make([]string, len(fields))
-	for i := range fields {
+	placeholders := make([]string, len(cols))
+	for i := range cols {
 		placeholders[i] = fmt.Sprintf("$%d", i+1)
 	}
 	insertSQL := fmt.Sprintf(
 		`INSERT INTO %s (%s) VALUES (%s) ON CONFLICT DO NOTHING`,
-		pgx.Identifier{"public", table}.Sanitize(),
-		strings.Join(cols, ", "),
+		targetName,
+		list,
 		strings.Join(placeholders, ", "),
 	)
 

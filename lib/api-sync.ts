@@ -79,7 +79,7 @@ export function mapStoreFromApi(row: RawRecord): StoreRecord {
     warehouse: str(row.warehouse),
     code: str(row.code),
     locationType: str(row.location_type ?? row.locationType),
-    tenantId: str(row.tenant_id ?? row.tenantId) || undefined,
+    tenantId: str(row.tenant_slug ?? row.tenantSlug) || undefined,
     websiteStatus: webStatus === "soon" ? "soon" : "live",
     logoFile: str(row.logo_file ?? row.logoFile),
     themeColor: str(row.theme_color ?? row.themeColor) || undefined,
@@ -909,7 +909,12 @@ function buildPayload(
   switch (slice) {
     case "stores": {
       const s = item as StoreRecord;
-      return {
+      const tenantId = s.tenantId?.trim() ?? "";
+      const isUuid =
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+          tenantId,
+        );
+      const payload: Record<string, unknown> = {
         store_name: s.storeName,
         warehouse: s.warehouse ?? "",
         province: s.province,
@@ -926,8 +931,12 @@ function buildPayload(
         website_status: s.websiteStatus ?? "live",
         status: s.status || "ACTIVE",
         code: s.code,
-        tenant_id: s.tenantId,
       };
+
+      if (isUuid) payload.tenant_id = tenantId;
+      else if (tenantId) payload.tenant_slug = tenantId;
+
+      return payload;
     }
     case "users": {
       const u = item as UserRecord;

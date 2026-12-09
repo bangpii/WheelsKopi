@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { getHandoffSecret, requestHostname, verifyHandoff } from "@/lib/handoff";
-import { resolveTenant } from "@/lib/tenant";
+import { readTenantCookie, resolveTenant } from "@/lib/tenant";
 
 interface VerifyBody {
   token: string;
@@ -30,7 +30,10 @@ export async function POST(request: Request) {
   }
 
   const payload = await verifyHandoff(String(body.token ?? ""), secret);
-  const current = resolveTenant(requestHostname(request.headers));
+  const requested =
+    new URL(request.url).searchParams.get("tenant") ??
+    readTenantCookie(request.headers.get("cookie"));
+  const current = resolveTenant(requestHostname(request.headers), requested);
 
   if (!payload || payload.aud !== current.id) {
     return reject("Tautan masuk tidak valid atau sudah kedaluwarsa.", 401);

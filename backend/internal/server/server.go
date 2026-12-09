@@ -75,7 +75,7 @@ func (s *Server) buildRouter() http.Handler {
 	r.Use(cors.Handler(cors.Options{
 		AllowOriginFunc: func(_ *http.Request, origin string) bool {
 			for _, allowed := range s.deps.Config.CORSOrigins {
-				if strings.EqualFold(strings.TrimSpace(allowed), origin) {
+				if originAllowed(allowed, origin) {
 					return true
 				}
 			}
@@ -94,7 +94,9 @@ func (s *Server) buildRouter() http.Handler {
 				return true
 			}
 			// Izinkan frontend Vercel (preview/production) untuk sementara.
-			return strings.HasSuffix(host, ".vercel.app")
+			return strings.HasSuffix(host, ".vercel.app") ||
+				host == "wheelskopi.com" ||
+				strings.HasSuffix(host, ".wheelskopi.com")
 		},
 		AllowedMethods:   []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
 		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type", "X-Requested-With", "ngrok-skip-browser-warning"},
@@ -287,4 +289,42 @@ func writeJSON(w http.ResponseWriter, status int, payload any) {
 	w.WriteHeader(status)
 
 	_ = json.NewEncoder(w).Encode(payload)
+}
+
+func originAllowed(pattern, origin string) bool {
+	pattern = strings.TrimSpace(pattern)
+	if pattern == "" {
+		return false
+	}
+	if strings.EqualFold(pattern, origin) {
+		return true
+	}
+	if !strings.Contains(pattern, "://") {
+		return hostPatternMatch(pattern, origin)
+	}
+	parsedPattern, err := url.Parse(pattern)
+	if err != nil {
+		return false
+	}
+	parsedOrigin, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	if !strings.EqualFold(parsedPattern.Scheme, parsedOrigin.Scheme) {
+		return false
+	}
+	return hostPatternMatch(parsedPattern.Hostname(), parsedOrigin.Hostname())
+}
+
+func hostPatternMatch(pattern, host string) bool {
+	pattern = strings.ToLower(strings.TrimSpace(pattern))
+	host = strings.ToLower(strings.TrimSpace(host))
+	if pattern == "" || host == "" {
+		return false
+	}
+	if strings.HasPrefix(pattern, "*.") {
+		suffix := pattern[1:]
+		return len(host) > len(suffix) && strings.HasSuffix(host, suffix)
+	}
+	return pattern == host
 }

@@ -5,7 +5,7 @@ import { TriangleAlert } from "lucide-react";
 import { RadarErrorPage } from "@/components/error/radar-error";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useIsAdministrator } from "@/lib/permissions";
-import { tenantOrigin } from "@/lib/tenant";
+import { isGenericTenantHost, tenantOrigin } from "@/lib/tenant";
 import type { Tenant, TenantId } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
 
@@ -93,9 +93,16 @@ export function useTenantHandoff() {
         return;
       }
 
+      const handoff = new URL("/handoff", origin);
+
+      if (isGenericTenantHost(hostname)) {
+        handoff.searchParams.set("tenant", tenant.id);
+      }
+
+      handoff.hash = `token=${data.token}`;
+
       // Pindah ke domain lain (bukan route internal), jadi bukan router.push.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign(`${origin}/handoff#token=${data.token}`);
+      window.location.assign(handoff.toString());
     } catch {
       setError("Tidak dapat terhubung ke server. Coba lagi.");
       setOpeningId(null);

@@ -397,7 +397,35 @@ func (h *Handler) handleRevealPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleListRoles(w http.ResponseWriter, r *http.Request) {
-	h.listSimple(w, r, "roles", "id, name, is_system, created_at, updated_at", "created_at ASC")
+	pool := h.db()
+	if pool == nil {
+		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
+		return
+	}
+	var raw []byte
+	sql := `
+		SELECT COALESCE(json_agg(row_to_json(t) ORDER BY t.created_at ASC), '[]'::json)
+		FROM (
+			SELECT
+				r.id,
+				r.name,
+				r.is_system,
+				r.created_at,
+				r.updated_at,
+				COALESCE(
+					json_agg(p.key ORDER BY p.key) FILTER (WHERE p.key IS NOT NULL),
+					'[]'::json
+				) AS permissions
+			FROM roles r
+			LEFT JOIN role_permissions rp ON rp.role_id = r.id
+			LEFT JOIN permissions p ON p.id = rp.permission_id
+			GROUP BY r.id
+		) t`
+	if err := pool.QueryRow(r.Context(), sql).Scan(&raw); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(raw)})
 }
 
 func (h *Handler) handleCreateRole(w http.ResponseWriter, r *http.Request) {
@@ -505,6 +533,21 @@ func (h *Handler) handleUpdateRolePermissions(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if len(keys) > 0 {
+		// Katalog permission mengikuti key yang dikirim UI (mis. "dashboard_view").
+		// Dengan begitu Utility tidak bergantung pada seed permission terpisah.
+		if _, err := tx.Exec(r.Context(), `
+			INSERT INTO permissions (key, module, action, label)
+			SELECT DISTINCT
+				key,
+				split_part(key, '_', 1),
+				split_part(key, '_', 2),
+				initcap(split_part(key, '_', 2))
+			FROM unnest($1::text[]) AS key
+			WHERE key <> ''
+			ON CONFLICT (key) DO NOTHING`, keys); err != nil {
+			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+			return
+		}
 		if _, err := tx.Exec(r.Context(), `
 			INSERT INTO role_permissions (role_id, permission_id)
 			SELECT $1::uuid, id FROM permissions WHERE key = ANY($2::text[])

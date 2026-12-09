@@ -1,8 +1,12 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { LogOut, X } from "lucide-react";
+
+const subscribeToClient = () => () => {};
+const getClientSnapshot = () => true;
+const getServerSnapshot = () => false;
 
 interface LogoutConfirmModalProps {
   open: boolean;
@@ -17,11 +21,11 @@ export function LogoutConfirmModal({
 }: LogoutConfirmModalProps) {
   const titleId = useId();
   const descriptionId = useId();
-  const [mounted, setMounted] = useState(false);
-
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+  const mounted = useSyncExternalStore(
+    subscribeToClient,
+    getClientSnapshot,
+    getServerSnapshot,
+  );
 
   useEffect(() => {
     if (!open) return;
@@ -64,7 +68,7 @@ export function LogoutConfirmModal({
           <X className="size-4" />
         </button>
 
-        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-danger-soft text-danger">
+        <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-primary-soft text-primary">
           <LogOut className="size-6" />
         </span>
         <h2
@@ -91,7 +95,7 @@ export function LogoutConfirmModal({
           <button
             type="button"
             onClick={onConfirm}
-            className="flex-1 rounded-xl bg-red-600 px-4 py-2.5 text-sm font-semibold text-white shadow-[0_12px_24px_-12px_rgba(220,38,38,0.8)] transition-colors hover:bg-red-700 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-red-800"
+            className="flex-1 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_12px_24px_-12px_var(--primary)] transition-colors hover:bg-primary/90 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:bg-primary/80"
           >
             Ya, Logout
           </button>

@@ -61,16 +61,31 @@ export function authenticate(
     return { ok: false, message: "Email dan password wajib diisi." };
   }
 
-  const user = users.find((entry) => entry.email.trim().toLowerCase() === inputEmail);
+  const user = users.find(
+    (entry) =>
+      entry.email.trim().toLowerCase() === inputEmail ||
+      entry.username.trim().toLowerCase() === inputEmail,
+  );
 
-  if (!user || !user.password || user.password !== password) {
-    return { ok: false, message: "Email atau password salah." };
+  if (!user) {
+    return { ok: false, message: "Email Anda salah." };
   }
 
-  // Pusat: akun non-Administrator ditolak dengan pesan yang sama seperti
-  // password salah, sehingga tidak ada petunjuk bahwa akunnya valid.
+  if (!user.password || user.password !== password) {
+    return { ok: false, message: "Password anda salah." };
+  }
+
   if (!roleCanUseTenant(user.role, tenant)) {
-    return { ok: false, message: "Email atau password salah." };
+    return { ok: false, message: "Anda bukan Administrator." };
+  }
+
+  if (
+    !hasFullAccessRole(user.role) &&
+    tenant.kind === "cabang" &&
+    user.store?.trim() &&
+    user.store.trim() !== tenant.name.trim()
+  ) {
+    return { ok: false, message: `Anda bukan Karyawan ${tenant.name}.` };
   }
 
   if (user.status !== "Aktif") {

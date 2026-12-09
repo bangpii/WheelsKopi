@@ -711,7 +711,16 @@ export async function loadApiSlices(
     const created = getListOrNull(
       LOAD_PATH[slice],
       slice === "stores" ? "stores" : "data",
-    );
+    ).then((rows) => {
+      // /roles hanya untuk Administrator/Owner (403 untuk role lain, mis. "Admin").
+      // Role lain cukup membaca role dan izin miliknya sendiri agar akses tetap
+      // mengikuti pengaturan Utility.
+      if (rows === null && slice === "roles") {
+        return getListOrNull("/api/v1/roles/mine", "data");
+      }
+
+      return rows;
+    });
 
     rawBySlice.set(slice, created);
 

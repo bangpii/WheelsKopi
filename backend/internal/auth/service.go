@@ -133,7 +133,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput, meta RequestMeta)
 		if errors.Is(err, pgx.ErrNoRows) {
 			equalizeTiming(input.Password)
 
-			return AuthResult{}, ErrInvalidCredentials
+			return AuthResult{}, ErrEmailNotFound
 		}
 
 		return AuthResult{}, err
@@ -150,7 +150,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput, meta RequestMeta)
 	}
 
 	if !passwordOK {
-		return AuthResult{}, ErrInvalidCredentials
+		return AuthResult{}, ErrWrongPassword
 	}
 
 	if user.Status != "Aktif" {
@@ -159,8 +159,19 @@ func (s *Service) Login(ctx context.Context, input LoginInput, meta RequestMeta)
 
 	if !isCentralRole(user.RoleName) {
 		tenant := strings.ToLower(strings.TrimSpace(input.Tenant))
-		if tenant == "" || !strings.EqualFold(strings.TrimSpace(user.TenantSlug), tenant) {
-			return AuthResult{}, ErrInvalidCredentials
+
+		if tenant == "" || tenant == "pusat" {
+			return AuthResult{}, ErrNotAdministrator
+		}
+
+		if !strings.EqualFold(strings.TrimSpace(user.TenantSlug), tenant) {
+			branchName, nameErr := s.repo.TenantNameBySlug(ctx, tenant)
+
+			if nameErr != nil {
+				return AuthResult{}, nameErr
+			}
+
+			return AuthResult{}, &BranchAccessError{Branch: branchName}
 		}
 	}
 

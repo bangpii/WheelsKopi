@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -146,13 +147,38 @@ func (r *Repository) CreateAdmin(ctx context.Context, input RegisterAdminInput, 
 	return user, nil
 }
 
-// FindByEmail mengambil user berdasarkan email (case-insensitive di sisi service).
+// FindByEmail mengambil user berdasarkan email atau username (case-insensitive).
 func (r *Repository) FindByEmail(ctx context.Context, email string) (User, error) {
 	if !r.Ready() {
 		return User{}, ErrDatabaseUnready
 	}
 
-	return scanUser(r.pool().QueryRow(ctx, userSelect+` WHERE u.email = $1`, email))
+	return scanUser(r.pool().QueryRow(
+		ctx,
+		userSelect+` WHERE lower(u.email) = $1 OR lower(u.username) = $1`,
+		email,
+	))
+}
+
+// TenantNameBySlug mengambil nama tampilan cabang untuk pesan login.
+func (r *Repository) TenantNameBySlug(ctx context.Context, slug string) (string, error) {
+	if !r.Ready() {
+		return "", ErrDatabaseUnready
+	}
+
+	var name string
+
+	err := r.pool().QueryRow(
+		ctx,
+		`SELECT name FROM tenants WHERE lower(slug) = $1`,
+		strings.ToLower(strings.TrimSpace(slug)),
+	).Scan(&name)
+
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+
+	return name, err
 }
 
 // FindByID mengambil user berdasarkan id.

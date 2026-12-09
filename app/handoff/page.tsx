@@ -7,6 +7,7 @@ import { landingPathForRole, saveSession } from "@/lib/auth";
 import type { AuthSession } from "@/lib/auth";
 import { saveTenantBrand } from "@/lib/tenant-brand";
 import { useTenant } from "@/lib/use-tenant";
+import { readTenantCookie, resolveTenant } from "@/lib/tenant";
 import type { TenantBrand } from "@/lib/tenant";
 
 interface VerifyResponse {
@@ -41,11 +42,19 @@ export default function HandoffPage() {
         return;
       }
 
+      const requestedTenant =
+        new URLSearchParams(window.location.search).get("tenant") ??
+        readTenantCookie(document.cookie);
+      const targetTenant = resolveTenant(
+        window.location.hostname,
+        requestedTenant,
+      );
+
       try {
         const response = await fetch("/api/handoff/verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token, tenant: tenant.id }),
+          body: JSON.stringify({ token, tenant: targetTenant.id }),
         });
 
         const data: VerifyResponse = await response.json();
@@ -58,7 +67,7 @@ export default function HandoffPage() {
 
         window.history.replaceState(null, "", window.location.pathname);
 
-        if (data.brand) saveTenantBrand(tenant.id, data.brand);
+        if (data.brand) saveTenantBrand(targetTenant.id, data.brand);
 
         saveSession(data.session);
         router.replace(landingPathForRole(data.session.role));
@@ -68,7 +77,7 @@ export default function HandoffPage() {
     };
 
     void exchange();
-  }, [router, tenant.id]);
+  }, [router]);
 
   return (
     <main className="flex min-h-screen w-full items-center justify-center bg-background px-5 py-12">

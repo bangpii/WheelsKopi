@@ -72,6 +72,9 @@ func (h *Handler) Mount(r chi.Router) {
 		r.Post("/{id}/password/reveal", h.handleRevealPassword)
 	})
 
+	// Role milik user yang sedang login (nama + izin). Semua role boleh membaca
+	// miliknya sendiri agar menu & tombol mengikuti izin dari Utility.
+	protected.Get("/roles/mine", h.handleMyRole)
 	adminOnly.Get("/roles", h.handleListRoles)
 	adminOnly.Post("/roles", h.handleCreateRole)
 	adminOnly.Put("/roles/{id}", h.handleUpdateRole)

@@ -171,6 +171,7 @@ func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) respondError(w http.ResponseWriter, err error) {
 	var fieldErr *FieldError
+	var branchErr *BranchAccessError
 
 	switch {
 	case errors.As(err, &fieldErr):
@@ -179,8 +180,24 @@ func (s *Service) respondError(w http.ResponseWriter, err error) {
 			"code":  "validation_error",
 			"field": fieldErr.Field,
 		})
+	case errors.As(err, &branchErr):
+		message := "Anda bukan Karyawan cabang ini."
+
+		if branch := strings.TrimSpace(branchErr.Branch); branch != "" {
+			message = "Anda bukan Karyawan " + branch + "."
+		}
+
+		writeError(w, http.StatusForbidden, "not_employee", message)
 	case errors.Is(err, ErrAdminExists):
 		writeError(w, http.StatusConflict, "admin_exists", "Administrator sudah terdaftar. Silakan login.")
+	case errors.Is(err, ErrEmailNotFound):
+		writeError(w, http.StatusUnauthorized, "email_not_found", "Email Anda salah.")
+	case errors.Is(err, ErrWrongPassword):
+		writeError(w, http.StatusUnauthorized, "invalid_password", "Password anda salah.")
+	case errors.Is(err, ErrNotAdministrator):
+		writeError(w, http.StatusForbidden, "not_administrator", "Anda bukan Administrator.")
+	case errors.Is(err, ErrTenantMismatch):
+		writeError(w, http.StatusForbidden, "not_employee", "Anda bukan Karyawan cabang ini.")
 	case errors.Is(err, ErrInvalidCredentials):
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "Email atau password salah.")
 	case errors.Is(err, ErrInactiveUser):

@@ -76,7 +76,7 @@ export function LoginModal({ users }: LoginModalProps) {
 
     const inputEmail = email.trim().toLowerCase();
     if (!inputEmail || !password) {
-      setError("Email dan password wajib diisi.");
+      setError("Email/username dan password wajib diisi.");
       return;
     }
 
@@ -85,7 +85,7 @@ export function LoginModal({ users }: LoginModalProps) {
     try {
       const result = await postLogin(inputEmail, password, tenant.id);
       if (!roleCanUseTenant(result.user.role, tenant)) {
-        setError("Email atau password salah.");
+        setError("Anda bukan Administrator.");
         return;
       }
       if (result.user.status !== "Aktif") {
@@ -148,7 +148,7 @@ export function LoginModal({ users }: LoginModalProps) {
           <form onSubmit={handleSubmit} noValidate className="mt-7 space-y-4">
             <div>
               <label htmlFor={emailId} className={labelClass}>
-                Email
+                Email atau Username
               </label>
               <div className="relative">
                 <Mail className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
@@ -214,7 +214,7 @@ export function LoginModal({ users }: LoginModalProps) {
               <div
                 id={errorId}
                 role="alert"
-                className="flex items-start gap-2 rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-2.5 text-sm text-danger"
+                className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary-soft px-3.5 py-2.5 text-sm text-primary"
               >
                 <TriangleAlert className="mt-0.5 size-4 shrink-0" />
                 <span>{error}</span>

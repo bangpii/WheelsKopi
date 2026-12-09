@@ -13,10 +13,23 @@ const (
 var (
 	ErrAdminExists        = errors.New("administrator sudah terdaftar")
 	ErrInvalidCredentials = errors.New("email atau password salah")
+	ErrEmailNotFound      = errors.New("email tidak ditemukan")
+	ErrWrongPassword      = errors.New("password salah")
+	ErrNotAdministrator   = errors.New("bukan administrator")
+	ErrTenantMismatch     = errors.New("bukan karyawan cabang")
 	ErrInactiveUser       = errors.New("akun tidak aktif")
 	ErrInvalidRefresh     = errors.New("refresh token tidak valid")
 	ErrDatabaseUnready    = errors.New("database belum siap")
 )
+
+// BranchAccessError membawa nama cabang yang dicoba agar pesan login jelas.
+type BranchAccessError struct {
+	Branch string
+}
+
+func (e *BranchAccessError) Error() string {
+	return ErrTenantMismatch.Error()
+}
 
 // FieldError menandai kesalahan validasi input dari pengguna.
 type FieldError struct {

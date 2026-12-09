@@ -207,6 +207,33 @@ async function fetchJson<T>(
 
 export { fetchJson, API_BASE };
 
+interface MediaUploadResponse {
+  result?: {
+    secure_url?: string;
+    url?: string;
+  };
+}
+
+/** Unggah file ke Cloudinary lewat backend; mengembalikan URL permanen. */
+export async function uploadMedia(file: File): Promise<string> {
+  const body = new FormData();
+
+  body.append("file", file);
+  body.append("resource_type", "image");
+
+  const data = await fetchJson<MediaUploadResponse>("/api/v1/media/upload", {
+    method: "POST",
+    body,
+  });
+  const url = data.result?.secure_url ?? data.result?.url;
+
+  if (!url) {
+    throw new ApiError("Upload berhasil tetapi URL file tidak diterima.", "upload_failed", 502);
+  }
+
+  return url;
+}
+
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;

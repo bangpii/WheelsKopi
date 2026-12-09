@@ -428,6 +428,48 @@ func (h *Handler) handleListRoles(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(raw)})
 }
 
+// handleMyRole mengembalikan HANYA role milik user yang sedang login beserta
+// izinnya, dengan bentuk yang sama seperti handleListRoles (array "data").
+// Dipakai role non-Administrator (mis. "Admin") yang tidak boleh membaca /roles.
+func (h *Handler) handleMyRole(w http.ResponseWriter, r *http.Request) {
+	pool := h.db()
+	if pool == nil {
+		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
+		return
+	}
+	claim, ok := claims(r)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sesi tidak valid.")
+		return
+	}
+	var raw []byte
+	sql := `
+		SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json)
+		FROM (
+			SELECT
+				r.id,
+				r.name,
+				r.is_system,
+				r.created_at,
+				r.updated_at,
+				COALESCE(
+					json_agg(p.key ORDER BY p.key) FILTER (WHERE p.key IS NOT NULL),
+					'[]'::json
+				) AS permissions
+			FROM users u
+			JOIN roles r ON r.id = u.role_id
+			LEFT JOIN role_permissions rp ON rp.role_id = r.id
+			LEFT JOIN permissions p ON p.id = rp.permission_id
+			WHERE u.id = $1::uuid
+			GROUP BY r.id
+		) t`
+	if err := pool.QueryRow(r.Context(), sql, claim.UserID).Scan(&raw); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(raw)})
+}
+
 func (h *Handler) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 	pool := h.db()
 	if pool == nil {

@@ -18,6 +18,7 @@ import { useData } from "@/lib/context/data-context";
 import { useCan, useIsAdministrator } from "@/lib/permissions";
 import { ADMIN_ROLE, OWNER_ROLE, hasFullAccessRole } from "@/lib/auth";
 import { isBackdropClick } from "@/lib/modal";
+import { isApiMode, uploadMedia } from "@/lib/api";
 import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
 import type { UserRecord as User } from "@/lib/master-data";
@@ -35,6 +36,70 @@ interface UserFormData {
   gajiPokok: string;
   periodeGaji: "Mingguan" | "Bulanan";
   hariGajian: string;
+}
+
+function isStoredKtpUrl(value: string) {
+  return (
+    value.startsWith("https://") ||
+    value.startsWith("http://") ||
+    value.startsWith("data:image/")
+  );
+}
+
+function fileToDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+async function compressImageToDataUrl(file: File) {
+  try {
+    const bitmap = await createImageBitmap(file);
+    let maxSide = 1200;
+    let quality = 0.75;
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+      const canvas = document.createElement("canvas");
+
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+
+      const context = canvas.getContext("2d");
+
+      if (!context) break;
+
+      context.fillStyle = "#ffffff";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+
+      const dataUrl = canvas.toDataURL("image/jpeg", quality);
+
+      if (dataUrl.length <= 900_000) {
+        bitmap.close();
+        return dataUrl;
+      }
+
+      maxSide = Math.round(maxSide * 0.8);
+      quality = Math.max(0.4, quality - 0.1);
+    }
+
+    bitmap.close();
+  } catch {
+    // Biarkan jatuh ke FileReader di bawah.
+  }
+
+  const raw = await fileToDataUrl(file);
+
+  if (raw.length > 1_000_000) {
+    throw new Error("Ukuran foto KTP terlalu besar. Gunakan foto di bawah 1 MB.");
+  }
+
+  return raw;
 }
 
 export default function UsersPage() {
@@ -63,6 +128,8 @@ export default function UsersPage() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
+  const [ktpFile, setKtpFile] = useState<File | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
 
   const [formData, setFormData] = useState<UserFormData>({
     name: "",
@@ -102,6 +169,7 @@ export default function UsersPage() {
       : assignableStoreNames;
 
   const resetUserForm = () => {
+    setKtpFile(null);
     setFormData({
       name: "",
       email: "",
@@ -137,6 +205,7 @@ export default function UsersPage() {
   const handleEditClick = (user: User) => {
     keepDraft.current = false;
     setEditingUser(user);
+    setKtpFile(null);
     setFormData({
       name: user.name,
       email: user.email,
@@ -186,8 +255,43 @@ export default function UsersPage() {
     );
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+
+    let fotoKtp = formData.fotoKtp;
+
+    if (ktpFile) {
+      setIsSaving(true);
+
+      try {
+        if (isApiMode()) {
+          try {
+            fotoKtp = await uploadMedia(ktpFile);
+          } catch (err) {
+            console.warn(
+              "Upload Cloudinary gagal, memakai data URL sementara.",
+              err,
+            );
+            fotoKtp = await compressImageToDataUrl(ktpFile);
+          }
+        } else {
+          fotoKtp = await compressImageToDataUrl(ktpFile);
+        }
+      } catch (err) {
+        alert(
+          err instanceof Error
+            ? `Gagal upload foto KTP: ${err.message}`
+            : "Gagal upload foto KTP.",
+        );
+        setIsSaving(false);
+
+        return;
+      } finally {
+        setIsSaving(false);
+      }
+    } else if (!isStoredKtpUrl(fotoKtp)) {
+      fotoKtp = "";
+    }
 
     const salary = {
       gajiPokok: Number(formData.gajiPokok) || 0,
@@ -206,6 +310,7 @@ export default function UsersPage() {
       const updatedUser: User = {
         ...editingUser,
         ...formData,
+        fotoKtp,
         role,
         store: hasFullAccessRole(role) ? pusatStoreName : formData.store,
         ...salary,
@@ -217,6 +322,7 @@ export default function UsersPage() {
       const newUser: User = {
         id: `USR-${Date.now()}`,
         ...formData,
+        fotoKtp,
         role,
         store: hasFullAccessRole(role) ? pusatStoreName : formData.store,
         ...salary,
@@ -226,6 +332,7 @@ export default function UsersPage() {
     }
 
     keepDraft.current = false;
+    setKtpFile(null);
     setIsModalOpen(false);
   };
 
@@ -416,7 +523,7 @@ export default function UsersPage() {
                       </div>
                     </td>
                     <td className="px-5 py-4 text-center">
-                      {user.fotoKtp ? (
+                      {user.fotoKtp && isStoredKtpUrl(user.fotoKtp) ? (
                         <div className="h-10 w-16 rounded bg-muted overflow-hidden border border-border mx-auto">
                           <img
                             src={user.fotoKtp}
@@ -425,7 +532,9 @@ export default function UsersPage() {
                           />
                         </div>
                       ) : (
-                        <span className="text-xs text-muted-foreground">-</span>
+                        <span className="text-xs text-muted-foreground">
+                          {user.fotoKtp ? "KTP perlu upload ulang" : "-"}
+                        </span>
                       )}
                     </td>
                     <td className="px-5 py-4 text-center">
@@ -722,15 +831,17 @@ export default function UsersPage() {
                         onChange={(e) => {
                           const file = e.target.files?.[0];
 
-                          if (file)
+                          if (file) {
+                            setKtpFile(file);
                             setFormData({
                               ...formData,
                               fotoKtp: URL.createObjectURL(file),
                             });
+                          }
                         }}
                       />
                     </label>
-                    {formData.fotoKtp && (
+                    {(ktpFile || isStoredKtpUrl(formData.fotoKtp)) && (
                       <div className="h-10 w-16 rounded border border-border overflow-hidden">
                         <img
                           src={formData.fotoKtp}
@@ -786,9 +897,10 @@ export default function UsersPage() {
                 </button>
                 <button
                   type="submit"
-                  className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm"
+                  disabled={isSaving}
+                  className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-60"
                 >
-                  Simpan Data
+                  {isSaving ? "Mengunggah..." : "Simpan Data"}
                 </button>
               </div>
             </form>

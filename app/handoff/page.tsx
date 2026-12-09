@@ -45,7 +45,7 @@ export default function HandoffPage() {
         const response = await fetch("/api/handoff/verify", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token }),
+          body: JSON.stringify({ token, tenant: tenant.id }),
         });
 
         const data: VerifyResponse = await response.json();

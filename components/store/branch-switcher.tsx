@@ -72,6 +72,7 @@ export function useTenantHandoff() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           target: tenant.id,
+          source: currentTenant.id,
           email: user.email,
           name: user.name,
           role: user.role,

@@ -4,6 +4,7 @@ import { readTenantCookie, resolveTenant } from "@/lib/tenant";
 
 interface VerifyBody {
   token: string;
+  tenant?: string;
 }
 
 function reject(message: string, status: number) {
@@ -31,7 +32,8 @@ export async function POST(request: Request) {
 
   const payload = await verifyHandoff(String(body.token ?? ""), secret);
   const requested =
-    new URL(request.url).searchParams.get("tenant") ??
+    String(body.tenant ?? "").trim() ||
+    new URL(request.url).searchParams.get("tenant") ||
     readTenantCookie(request.headers.get("cookie"));
   const current = resolveTenant(requestHostname(request.headers), requested);
 

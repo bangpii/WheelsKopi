@@ -17,6 +17,7 @@ import { normalizeThemeColor } from "@/lib/tenant-theme";
 
 interface IssueBody {
   target: string;
+  source?: string;
   email: string;
   name: string;
   role: string;
@@ -76,7 +77,8 @@ export async function POST(request: Request) {
   }
 
   const requested =
-    new URL(request.url).searchParams.get("tenant") ??
+    String(body.source ?? "").trim() ||
+    new URL(request.url).searchParams.get("tenant") ||
     readTenantCookie(request.headers.get("cookie"));
   const source = resolveTenant(requestHostname(request.headers), requested);
   const rawTarget = String(body.target ?? "").trim();

@@ -1337,6 +1337,70 @@ export async function syncSliceDiff<T extends IdRecord>(
   }
 }
 
+export interface BranchOption {
+  storeId: string;
+  storeName: string;
+  storeCode: string;
+  databaseName: string;
+  mode: string;
+  status: string;
+  lastError: string;
+}
+
+/** Daftar database cabang untuk pemilih konteks cabang di UI pusat. */
+export async function fetchBranchOptions(): Promise<BranchOption[]> {
+  try {
+    const res = await fetchJson<{ branches?: RawRecord[] }>("/api/v1/branches", {
+      method: "GET",
+    });
+
+    return arr(res?.branches).map((row) => ({
+      storeId: str(row.store_id),
+      storeName: str(row.store_name),
+      storeCode: str(row.store_code),
+      databaseName: str(row.database_name),
+      mode: str(row.mode),
+      status: str(row.status),
+      lastError: str(row.last_error),
+    }));
+  } catch {
+    return [];
+  }
+}
+
+export interface CreateStoreApiResult {
+  store: StoreRecord;
+  branchStatus: string;
+  branchDatabase: string;
+  branchMode: string;
+  branchError: string;
+}
+
+/**
+ * Membuat toko baru lewat API lalu menunggu sampai provisioning database
+ * cabang selesai. Berbeda dengan syncSliceDiff yang fire-and-forget, fungsi
+ * ini menunggu respons server agar UI bisa menampilkan status "build database".
+ */
+export async function createStoreViaApi(
+  store: StoreRecord,
+): Promise<CreateStoreApiResult> {
+  const res = await fetchJson<RawRecord>("/api/v1/stores", {
+    method: "POST",
+    body: JSON.stringify(buildPayload("stores", store, [])),
+  });
+
+  const body = (res ?? {}) as RawRecord;
+  const raw = (body.store ?? body.data ?? body) as RawRecord;
+
+  return {
+    store: mapStoreFromApi(raw),
+    branchStatus: str(raw.branch_status),
+    branchDatabase: str(raw.branch_database),
+    branchMode: str(raw.branch_mode),
+    branchError: str(raw.branch_error),
+  };
+}
+
 export async function syncRolesDiff(prev: string[], next: string[]): Promise<void> {
   const prevSet = new Set(prev);
   const nextSet = new Set(next);

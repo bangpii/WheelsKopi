@@ -104,6 +104,7 @@ function DistribusiContent() {
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const categoryDropdownRef = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
+  const [branch, setBranch] = useState("All");
   const [status, setStatus] = useState("Semua Status Stok");
   const [subCategory, setSubCategory] = useState("Semua");
   
@@ -216,6 +217,7 @@ function DistribusiContent() {
   }, [categoryDropdownOpen]);
 
   const supplierOptions = suppliers.map((s) => ({ name: s.name }));
+  const branchOptions = Array.from(new Set(storeNames.filter((name) => name.trim() !== "")));
   const categoryItems = products.filter((item) => item.kategoriUtama === category);
 
   const filteredItems = categoryItems.filter((item) => {
@@ -227,8 +229,11 @@ function DistribusiContent() {
     
     // Filter Sub-Kategori (berlaku untuk Others & Sorted)
     const matchSubCategory = (category !== "Others" && category !== "Sorted") || subCategory === "Semua" || item.subKategori === subCategory;
+
+    // Filter Cabang berdasarkan toko pemilik stok.
+    const matchBranch = branch === "All" || item.stockOwner === branch;
     
-    return matchSearch && matchStatus && matchSubCategory;
+    return matchSearch && matchStatus && matchSubCategory && matchBranch;
   });
 
   const receiptSummaryRows = useMemo<ReceiptSummaryRow[]>(() => {
@@ -680,6 +685,10 @@ function DistribusiContent() {
               <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari..." className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30" />
             </div>
+            <select value={branch} onChange={(e) => setBranch(e.target.value)} className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30 lg:col-span-2">
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
             {showReceiptSummary ? (
               <div ref={categoryDropdownRef} className="relative lg:col-span-2">
                 <button
@@ -726,7 +735,7 @@ function DistribusiContent() {
                 {statusOptions.map((option) => <option key={option} value={option}>{option}</option>)}
               </select>
             )}
-            <div className="flex flex-wrap gap-2 lg:col-span-6 lg:justify-end">
+            <div className="flex flex-wrap gap-2 lg:col-span-4 lg:justify-end">
               <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleImportFile} />
               {can("distribusi", "input") && <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Upload className="size-4" /> Import CSV</button>}
               <button type="button" onClick={handleExportExcel} className="inline-flex items-center gap-2 rounded-xl bg-success px-3.5 py-2.5 text-xs font-semibold text-white transition-transform hover:-translate-y-0.5 active:translate-y-0"><FileSpreadsheet className="size-4" /> Excel</button>

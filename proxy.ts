@@ -39,10 +39,16 @@ export function proxy(request: NextRequest) {
   response.headers.set("x-tenant-id", resolved.id);
 
   if (requested && resolveRequestedTenant(requested)) {
-    response.cookies.set("wk_tenant", resolved.id, {
-      path: "/",
-      sameSite: "lax",
-    });
+    if (resolved.kind === "pusat") {
+      // Kembali ke pusat: hapus pilihan cabang supaya URL tanpa ?tenant
+      // tidak lagi mewarisi tema/judul cabang sebelumnya.
+      response.cookies.set("wk_tenant", "", { path: "/", maxAge: 0, sameSite: "lax" });
+    } else {
+      response.cookies.set("wk_tenant", resolved.id, {
+        path: "/",
+        sameSite: "lax",
+      });
+    }
   }
 
   return response;

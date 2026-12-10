@@ -1,0 +1,23 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>seed</title></head>
+<body>
+<script>
+  const token = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOiI1NTI3YTZmOC02NDczLTQxYWEtYWFiYy05ODc4MmQwYWMzNzQiLCJlbWFpbCI6ImJhaWhhcWllYXJyYWZpNkBnbWFpbC5jb20iLCJuYW1lIjoiQmFpaGFxaWUgQXIgUmFmaSIsInJvbGUiOiJBZG1pbmlzdHJhdG9yIiwidHlwIjoiYWNjZXNzIiwianRpIjoiYzkyMGFkOTdjMmRmNWM5NTE5YWI0YmI3NzdiZTliZjMiLCJpc3MiOiJ3aGVlbHNrb3BpIiwic3ViIjoiNTUyN2E2ZjgtNjQ3My00MWFhLWFhYmMtOTg3ODJkMGFjMzc0IiwiaWF0IjoxNzk2ODY5MDEwLCJuYmYiOjE3OTY4NjkwMTAsImV4cCI6MTc5Njg3NjIxMH0.dZSnSUFiCImukI6mW8XsNwFjo5KdODe-e3olSrQGbYo";
+  localStorage.setItem("wheelskopi_access_token", token);
+  localStorage.setItem("wheelskopi_logged_in_user", JSON.stringify({
+    name: "Baihaqie Ar Rafi",
+    email: "baihaqiearrafi6@gmail.com",
+    role: "Administrator",
+    photo: ""
+  }));
+  const params = new URLSearchParams(location.search);
+  const tenant = params.get("tenant");
+  if (tenant) document.cookie = "wk_tenant=" + tenant + "; path=/; SameSite=Lax";
+  document.body.textContent = "seeded tenant=" + tenant + " cookie=" + document.cookie;
+  if (params.get("go")) {
+    setTimeout(() => { location.href = params.get("go"); }, 50);
+  }
+</script>
+</body>
+</html>

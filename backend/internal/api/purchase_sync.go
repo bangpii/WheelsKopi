@@ -314,7 +314,7 @@ func (h *Handler) handleUpdatePurchaseOrder(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) handleDeletePurchaseOrder(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -424,7 +424,7 @@ func (h *Handler) handleUpdateReceipt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeleteReceipt(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -459,7 +459,7 @@ func (h *Handler) handleListReceipts(w http.ResponseWriter, r *http.Request) {
 // listWithJoins menjalankan daftar dengan filter tenant dan urutan terbaru dulu.
 // selectSQL adalah SELECT dasar tanpa WHERE/ORDER; alias adalah alias tabel utama.
 func (h *Handler) listWithJoins(w http.ResponseWriter, r *http.Request, selectSQL, alias string) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return

@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 
-.PHONY: help migrate-create migrate-up migrate-down migrate-version migrate-force migrate-goto
+.PHONY: help migrate-create migrate-up migrate-down migrate-version migrate-force migrate-goto provision-branches provision-branches-dry
 
 help:
 	@echo "Migration targets:"
@@ -10,6 +10,16 @@ help:
 	@echo "  make migrate-version"
 	@echo "  make migrate-force version=<n>"
 	@echo "  make migrate-goto version=<n>"
+	@echo ""
+	@echo "Cabang (butuh BRANCH_DB_MODE=database + PROVISION_DATABASE_URL):"
+	@echo "  make provision-branches-dry [store=WK-MDN-01]"
+	@echo "  make provision-branches [store=WK-MDN-01]"
+
+provision-branches:
+	go run ./cmd/branchprovision $(if $(store),-store $(store),)
+
+provision-branches-dry:
+	go run ./cmd/branchprovision -dry $(if $(store),-store $(store),)
 
 migrate-create:
 	@if [ -z "$(name)" ]; then echo "Pakai: make migrate-create name=<nama>"; exit 1; fi

@@ -40,7 +40,17 @@ func req(jsonName, dbName, typ string) Field {
 	return Field{JSON: jsonName, DB: dbName, Type: typ, Required: true}
 }
 
-func (h *Handler) db() *pgxpool.Pool {
+type poolContextKey struct{}
+
+// db mengembalikan pool database untuk request ini. Middleware branchPool
+// menyisipkan pool cabang ke context; bila tidak ada (mis. role pusat, mode
+// schema, atau cabang belum siap), dipakai pool database pusat.
+func (h *Handler) db(ctx context.Context) *pgxpool.Pool {
+	if ctx != nil {
+		if pool, ok := ctx.Value(poolContextKey{}).(*pgxpool.Pool); ok && pool != nil {
+			return pool
+		}
+	}
 	if h.deps.DB == nil {
 		return nil
 	}
@@ -114,7 +124,7 @@ func (h *Handler) mountResource(r chi.Router, name string, resource Resource) {
 
 func (h *Handler) handleResourceList(resource Resource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pool := h.db()
+		pool := h.db(r.Context())
 		if pool == nil {
 			writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 			return
@@ -206,7 +216,7 @@ func (h *Handler) handleResourceList(resource Resource) http.HandlerFunc {
 
 func (h *Handler) handleResourceGet(resource Resource) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		pool := h.db()
+		pool := h.db(r.Context())
 		if pool == nil {
 			writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 			return
@@ -232,7 +242,7 @@ func (h *Handler) handleResourceCreate(resource Resource) http.HandlerFunc {
 			writeError(w, http.StatusMethodNotAllowed, "read_only", "Resource ini hanya bisa dibaca.")
 			return
 		}
-		pool := h.db()
+		pool := h.db(r.Context())
 		if pool == nil {
 			writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 			return
@@ -306,7 +316,7 @@ func (h *Handler) handleResourceUpdate(resource Resource) http.HandlerFunc {
 			writeError(w, http.StatusMethodNotAllowed, "read_only", "Resource ini hanya bisa dibaca.")
 			return
 		}
-		pool := h.db()
+		pool := h.db(r.Context())
 		if pool == nil {
 			writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 			return
@@ -366,7 +376,7 @@ func (h *Handler) handleResourceDelete(resource Resource) http.HandlerFunc {
 			writeError(w, http.StatusMethodNotAllowed, "read_only", "Resource ini hanya bisa dibaca.")
 			return
 		}
-		pool := h.db()
+		pool := h.db(r.Context())
 		if pool == nil {
 			writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 			return

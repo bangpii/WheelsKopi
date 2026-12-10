@@ -193,6 +193,26 @@ export function readTenantCookie(cookieHeader?: string | null): string | null {
   return match ? decodeURIComponent(match[1]) : null;
 }
 
+/**
+ * Simpan tenant aktif di cookie. Dipakai saat berpindah website pada host
+ * generik (mis. *.vercel.app) agar konteks tenant ikut saat navigasi internal.
+ */
+export function writeTenantCookie(id: string) {
+  if (typeof document === "undefined") return;
+
+  document.cookie = `wk_tenant=${encodeURIComponent(id)}; path=/; SameSite=Lax`;
+}
+
+/**
+ * Hapus pilihan tenant agar host generik kembali ke pusat (default).
+ * Mencegah tema/judul cabang "nyangkut" setelah kembali ke pusat.
+ */
+export function clearTenantCookie() {
+  if (typeof document === "undefined") return;
+
+  document.cookie = "wk_tenant=; path=/; Max-Age=0; SameSite=Lax";
+}
+
 export function resolveTenant(
   host: string,
   requestedTenant?: string | null,

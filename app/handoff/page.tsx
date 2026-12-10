@@ -7,7 +7,12 @@ import { landingPathForRole, saveSession } from "@/lib/auth";
 import type { AuthSession } from "@/lib/auth";
 import { saveTenantBrand } from "@/lib/tenant-brand";
 import { useTenant } from "@/lib/use-tenant";
-import { readTenantCookie, resolveTenant } from "@/lib/tenant";
+import {
+  clearTenantCookie,
+  readTenantCookie,
+  resolveTenant,
+  writeTenantCookie,
+} from "@/lib/tenant";
 import type { TenantBrand } from "@/lib/tenant";
 
 interface VerifyResponse {
@@ -66,6 +71,14 @@ export default function HandoffPage() {
         }
 
         window.history.replaceState(null, "", window.location.pathname);
+
+        // Sinkronkan konteks tenant sebelum redirect client-side: cabang disimpan,
+        // pusat menghapus cookie agar tidak mewarisi tema cabang sebelumnya.
+        if (targetTenant.kind === "pusat") {
+          clearTenantCookie();
+        } else {
+          writeTenantCookie(targetTenant.id);
+        }
 
         if (data.brand) saveTenantBrand(targetTenant.id, data.brand);
 

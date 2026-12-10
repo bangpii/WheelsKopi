@@ -40,7 +40,7 @@ func (h *Handler) mountTransactions(r chi.Router) {
 }
 
 func (h *Handler) handleListTransactions(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -208,7 +208,7 @@ func (h *Handler) handleCreatePurchaseOrder(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *Handler) handleGetPurchaseOrder(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -328,7 +328,7 @@ func (h *Handler) handleCreateReceipt(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleGetReceipt(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -494,7 +494,7 @@ func (h *Handler) handleListSellouts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleGetSellout(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -641,7 +641,7 @@ func (h *Handler) handleListTrades(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) listTransactionTable(w http.ResponseWriter, r *http.Request, table, dateColumn string) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -679,7 +679,7 @@ func (h *Handler) listTransactionTable(w http.ResponseWriter, r *http.Request, t
 }
 
 func (h *Handler) transactionInput(w http.ResponseWriter, r *http.Request, limit int64) (*pgxpool.Pool, *auth.Claims, map[string]any, bool) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return nil, nil, nil, false

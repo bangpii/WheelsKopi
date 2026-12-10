@@ -19,6 +19,7 @@ export function isApiMode(): boolean {
 export const ACCESS_TOKEN_KEY = "wheelskopi_access_token";
 export const REFRESH_TOKEN_KEY = "wheelskopi_refresh_token";
 export const DAILY_OPS_UNLOCK_KEY = "wheelskopi_daily_ops_unlock_token";
+export const BRANCH_STORE_KEY = "wheelskopi_branch_store";
 
 export function getAccessToken(): string {
   if (typeof window === "undefined") return "";
@@ -54,6 +55,30 @@ export function clearAuthTokens(): void {
     window.localStorage.removeItem(ACCESS_TOKEN_KEY);
     window.localStorage.removeItem(REFRESH_TOKEN_KEY);
     window.localStorage.removeItem(DAILY_OPS_UNLOCK_KEY);
+    window.localStorage.removeItem(BRANCH_STORE_KEY);
+  } catch {
+    // Penyimpanan browser diblokir.
+  }
+}
+
+/** Cabang yang sedang dibuka admin pusat (kosong berarti kembali ke pusat). */
+export function getActiveBranchStoreId(): string {
+  if (typeof window === "undefined") return "";
+  try {
+    return window.localStorage.getItem(BRANCH_STORE_KEY) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+export function setActiveBranchStoreId(storeId: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (storeId) {
+      window.localStorage.setItem(BRANCH_STORE_KEY, storeId);
+    } else {
+      window.localStorage.removeItem(BRANCH_STORE_KEY);
+    }
   } catch {
     // Penyimpanan browser diblokir.
   }
@@ -146,6 +171,12 @@ async function fetchJson<T>(
   // Lewati halaman warning ngrok (free plan) saat backend diekspos via ngrok.
   if (API_BASE.includes("ngrok")) {
     headersList.set("ngrok-skip-browser-warning", "1");
+  }
+
+  // Admin pusat yang sedang membuka cabang mengirim konteks cabang ke backend.
+  const branchStore = getActiveBranchStoreId();
+  if (branchStore) {
+    headersList.set("X-Branch-Store", branchStore);
   }
 
   if (activeToken) {

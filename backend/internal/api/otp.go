@@ -20,7 +20,7 @@ import (
 )
 
 func (h *Handler) handleDailyOpsRequestOTP(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -106,7 +106,7 @@ func (h *Handler) handleDailyOpsRequestOTP(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *Handler) handleDailyOpsVerifyOTP(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -219,7 +219,7 @@ func (h *Handler) handleDailyOpsVerifyOTP(w http.ResponseWriter, r *http.Request
 }
 
 func (h *Handler) handleListDailyOps(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -257,7 +257,7 @@ func (h *Handler) handleListDailyOps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleCreateDailyOps(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -318,7 +318,7 @@ func (h *Handler) handleCreateDailyOps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdateDailyOps(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -368,7 +368,7 @@ func (h *Handler) handleUpdateDailyOps(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeleteDailyOps(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return

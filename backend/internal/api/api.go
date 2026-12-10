@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"wheelskopi-backend/internal/auth"
 	"wheelskopi-backend/internal/branch"
@@ -57,10 +58,14 @@ func New(deps Deps) *Handler {
 
 // Mount mendaftarkan seluruh route domain pada router /api/v1.
 func (h *Handler) Mount(r chi.Router) {
-	protected := r.With(h.deps.Auth.RequireAuth)
-	adminOnly := r.With(h.deps.Auth.RequireAuth, h.deps.Auth.RequireRole(auth.RoleAdministrator, auth.RoleOwner))
+	protected := r.With(h.deps.Auth.RequireAuth, h.branchPool)
+	adminOnly := r.With(h.deps.Auth.RequireAuth, h.branchPool, h.deps.Auth.RequireRole(auth.RoleAdministrator, auth.RoleOwner))
+	// Endpoint khusus pusat: tidak boleh ikut dialihkan ke database cabang.
+	centralAdmin := r.With(h.deps.Auth.RequireAuth, h.deps.Auth.RequireRole(auth.RoleAdministrator, auth.RoleOwner))
 
 	protected.Post("/media/upload", h.handleUpload)
+
+	centralAdmin.Get("/branches", h.handleListBranches)
 
 	adminOnly.Route("/users", func(r chi.Router) {
 		r.Get("/", h.handleListUsers)
@@ -85,7 +90,7 @@ func (h *Handler) Mount(r chi.Router) {
 	protected.Post("/daily-ops/unlock/request", h.handleDailyOpsRequestOTP)
 	protected.Post("/daily-ops/unlock/verify", h.handleDailyOpsVerifyOTP)
 
-	unlocked := r.With(h.deps.Auth.RequireDailyOpsUnlock)
+	unlocked := r.With(h.deps.Auth.RequireDailyOpsUnlock, h.branchPool)
 	unlocked.Get("/daily-ops/activities", h.handleListDailyOps)
 	unlocked.Post("/daily-ops/activities", h.handleCreateDailyOps)
 	unlocked.Put("/daily-ops/activities/{id}", h.handleUpdateDailyOps)
@@ -140,6 +145,105 @@ func decodeMap(w http.ResponseWriter, r *http.Request) (map[string]any, error) {
 }
 
 func claims(r *http.Request) (*auth.Claims, bool) { return auth.ClaimsFrom(r.Context()) }
+
+// branchPool mengarahkan request ke database cabang yang tepat.
+//
+//   - User cabang diarahkan ke database cabangnya sendiri.
+//   - Admin pusat tetap di database pusat, KECUALI mengirim header
+//     X-Branch-Store berisi store_id cabang; maka request diarahkan ke
+//     database cabang tersebut (mode "switch ke cabang").
+//
+// Bila mode masih schema, cabang belum siap, atau pool gagal dibuat, request
+// user cabang tetap memakai database pusat sehingga perilaku lama tidak berubah.
+func (h *Handler) branchPool(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		claim, ok := claims(r)
+
+		if !ok || h.deps.Branch == nil || h.deps.Branch.Mode() != "database" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		if isCentralRole(claim.Role) {
+			raw := strings.TrimSpace(r.Header.Get("X-Branch-Store"))
+
+			if raw == "" || centrallyManagedPath(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+
+			storeID, err := uuid.Parse(raw)
+			if err != nil {
+				writeError(w, http.StatusBadRequest, "invalid_branch", "ID cabang tidak valid.")
+				return
+			}
+
+			pool, routed, err := h.deps.Branch.Pool(r.Context(), storeID)
+			if err != nil || !routed || pool == nil {
+				writeError(w, http.StatusBadRequest, "branch_unavailable", "Database cabang belum siap.")
+				return
+			}
+
+			ctx := context.WithValue(r.Context(), poolContextKey{}, pool)
+			next.ServeHTTP(w, r.WithContext(ctx))
+			return
+		}
+
+		if strings.TrimSpace(claim.StoreID) == "" {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		storeID, err := uuid.Parse(claim.StoreID)
+		if err != nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		pool, routed, err := h.deps.Branch.Pool(r.Context(), storeID)
+		if err != nil || !routed || pool == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		ctx := context.WithValue(r.Context(), poolContextKey{}, pool)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// centrallyManagedPath menandai endpoint master/administrasi yang selalu
+// dilayani database pusat meskipun admin sedang memilih konteks cabang.
+func centrallyManagedPath(path string) bool {
+	for _, prefix := range []string{
+		"/api/v1/users",
+		"/api/v1/roles",
+		"/api/v1/permissions",
+		"/api/v1/branches",
+	} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// handleListBranches mengembalikan daftar database cabang untuk pemilih cabang.
+// GET /api/v1/branches
+func (h *Handler) handleListBranches(w http.ResponseWriter, r *http.Request) {
+	if h.deps.Branch == nil || h.deps.Branch.Mode() != "database" {
+		writeJSON(w, http.StatusOK, map[string]any{"branches": []any{}})
+		return
+	}
+
+	branches, err := h.deps.Branch.List(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "branch_list_failed", "Gagal memuat daftar cabang.")
+		return
+	}
+
+	writeJSON(w, http.StatusOK, map[string]any{"branches": branches})
+}
 
 func isCentralRole(role string) bool {
 	return strings.EqualFold(role, auth.RoleAdministrator) || strings.EqualFold(role, auth.RoleOwner)

@@ -42,7 +42,7 @@ const userListSelect = `
 	COALESCE(r.name, '') AS role, COALESCE(s.store_name, '') AS store, u.created_at AS created_at, u.updated_at AS updated_at`
 
 func (h *Handler) handleListUsers(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -96,7 +96,7 @@ func (h *Handler) handleListUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleGetUser(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -116,7 +116,7 @@ func (h *Handler) handleGetUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -185,7 +185,7 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -301,7 +301,7 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -324,7 +324,7 @@ func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUserStatus(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -351,7 +351,7 @@ func (h *Handler) handleUserStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleRevealPassword(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil || h.deps.AES == nil {
 		writeError(w, http.StatusServiceUnavailable, "crypto_unready", "Database/AES belum siap.")
 		return
@@ -397,7 +397,7 @@ func (h *Handler) handleRevealPassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleListRoles(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -432,7 +432,7 @@ func (h *Handler) handleListRoles(w http.ResponseWriter, r *http.Request) {
 // izinnya, dengan bentuk yang sama seperti handleListRoles (array "data").
 // Dipakai role non-Administrator (mis. "Admin") yang tidak boleh membaca /roles.
 func (h *Handler) handleMyRole(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -471,7 +471,7 @@ func (h *Handler) handleMyRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleCreateRole(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -493,7 +493,7 @@ func (h *Handler) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdateRole(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -516,7 +516,7 @@ func (h *Handler) handleUpdateRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeleteRole(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -546,7 +546,7 @@ func (h *Handler) handleListPermissions(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) handleUpdateRolePermissions(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -607,7 +607,7 @@ func (h *Handler) handleUpdateRolePermissions(w http.ResponseWriter, r *http.Req
 }
 
 func (h *Handler) listSimple(w http.ResponseWriter, r *http.Request, table, columns, order string) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return

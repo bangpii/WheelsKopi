@@ -12,6 +12,7 @@ import {
   useIsAdministrator,
 } from "@/lib/permissions";
 import { AosInit } from "./aos-init";
+import { BranchContextSwitch } from "./branch-context-switch";
 import { GlobalSearch, NotificationBell, ProfileMenu } from "./header-tools";
 import { Sidebar } from "./sidebar";
 import { ThemeToggle } from "./theme-toggle";
@@ -158,6 +159,8 @@ export function AppShell({ children }: AppShellProps) {
             </nav>
 
             <div className="ml-auto flex items-center gap-2">
+              <BranchContextSwitch />
+
               <GlobalSearch />
 
               <ThemeToggle />

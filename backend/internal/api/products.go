@@ -36,7 +36,7 @@ const productSelect = `
 	) t`
 
 func (h *Handler) handleListProducts(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -94,7 +94,7 @@ func (h *Handler) handleListProducts(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleGetProduct(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -119,7 +119,7 @@ func (h *Handler) handleGetProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleCreateProduct(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -229,7 +229,7 @@ func (h *Handler) handleCreateProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdateProduct(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -366,7 +366,7 @@ func (h *Handler) handleUpdateProduct(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeleteProduct(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -396,7 +396,7 @@ func (h *Handler) mountLibraryCars(r chi.Router) {
 }
 
 func (h *Handler) handleListLibraryCars(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -416,7 +416,7 @@ func (h *Handler) handleListLibraryCars(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) handleGetLibraryCar(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -438,7 +438,7 @@ func (h *Handler) handleGetLibraryCar(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleCreateLibraryCar(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -484,7 +484,7 @@ func (h *Handler) handleCreateLibraryCar(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) handleUpdateLibraryCar(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -526,7 +526,7 @@ func (h *Handler) handleUpdateLibraryCar(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) handleDeleteLibraryCar(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return

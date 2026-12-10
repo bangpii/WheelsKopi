@@ -11,8 +11,11 @@ import {
   TenantUnavailableOverlay,
   useTenantHandoff,
 } from "@/components/store/branch-switcher";
+import { createStoreViaApi } from "@/lib/api-sync";
+import { isApiMode } from "@/lib/api";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
+import { useAppStore } from "@/lib/store/app-store";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { saveTenantBrand } from "@/lib/tenant-brand";
@@ -149,6 +152,7 @@ export default function StoresPage() {
   const { form: formData, setForm: setFormData, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
 
   const [viewStore, setViewStore] = useState<Store | null>(null);
+  const [buildingDatabase, setBuildingDatabase] = useState(false);
 
   const isEditingPusat = editingStore
     ? tenantFromStore(editingStore).kind === "pusat"
@@ -192,7 +196,7 @@ export default function StoresPage() {
     }
   };
 
-  const handleSave = (e: React.FormEvent) => {
+  const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const missingRegion = [
@@ -317,7 +321,40 @@ export default function StoresPage() {
         ]
       };
 
-      setStores([...stores, newStore]);
+      if (isApiMode()) {
+        setBuildingDatabase(true);
+
+        try {
+          const result = await createStoreViaApi(newStore);
+
+          useAppStore.setState((state) => ({
+            stores: [
+              ...state.stores.filter((item) => item.id !== result.store.id),
+              result.store,
+            ],
+          }));
+
+          if (result.branchError || result.branchStatus === "failed") {
+            alert(
+              "Store berhasil dibuat, tetapi database cabang gagal disiapkan:\n" +
+                (result.branchError || "penyebab tidak diketahui"),
+            );
+          }
+        } catch (error) {
+          setBuildingDatabase(false);
+          alert(
+            error instanceof Error
+              ? error.message
+              : "Gagal membuat store. Silakan coba lagi.",
+          );
+
+          return;
+        } finally {
+          setBuildingDatabase(false);
+        }
+      } else {
+        setStores([...stores, newStore]);
+      }
     }
 
     setIsModalOpen(false);
@@ -753,6 +790,23 @@ export default function StoresPage() {
                 );
               })}
             </ul>
+          </div>
+        </div>
+      )}
+
+      {buildingDatabase && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-6 text-center shadow-xl animate-[rise-in_0.25s_ease-out]">
+            <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-primary-soft text-primary">
+              <Loader2 className="size-7 animate-spin" />
+            </div>
+            <h3 className="text-base font-semibold text-foreground">
+              Sedang build database…
+            </h3>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">
+              Sedang menyiapkan database khusus untuk cabang baru. Mohon tunggu,
+              proses ini bisa memakan waktu beberapa saat.
+            </p>
           </div>
         </div>
       )}

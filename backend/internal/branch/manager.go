@@ -32,6 +32,17 @@ type Info struct {
 	Error        string    `json:"error,omitempty"`
 }
 
+// BranchInfo merangkum satu database cabang untuk ditampilkan di UI pusat.
+type BranchInfo struct {
+	StoreID      string `json:"store_id"`
+	StoreName    string `json:"store_name"`
+	StoreCode    string `json:"store_code"`
+	DatabaseName string `json:"database_name"`
+	Mode         string `json:"mode"`
+	Status       string `json:"status"`
+	LastError    string `json:"last_error,omitempty"`
+}
+
 type Manager struct {
 	central        *pgxpool.Pool
 	centralURL     string
@@ -368,6 +379,41 @@ func copyTable(ctx context.Context, source, target *pgxpool.Pool, table string) 
 		}
 	}
 	return nil
+}
+
+// List mengembalikan daftar database cabang beserta nama tokonya.
+func (m *Manager) List(ctx context.Context) ([]BranchInfo, error) {
+	if !m.Ready() {
+		return nil, ErrNotProvisioned
+	}
+
+	rows, err := m.central.Query(ctx, `
+		SELECT b.store_id::text,
+		       COALESCE(s.store_name, ''),
+		       COALESCE(s.code, ''),
+		       b.database_name,
+		       b.database_mode,
+		       b.status,
+		       COALESCE(b.last_error, '')
+		FROM branch_databases b
+		LEFT JOIN stores s ON s.id = b.store_id
+		ORDER BY s.store_name NULLS LAST, b.database_name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]BranchInfo, 0)
+	for rows.Next() {
+		var info BranchInfo
+		if err := rows.Scan(&info.StoreID, &info.StoreName, &info.StoreCode,
+			&info.DatabaseName, &info.Mode, &info.Status, &info.LastError); err != nil {
+			return nil, err
+		}
+		out = append(out, info)
+	}
+
+	return out, rows.Err()
 }
 
 func (m *Manager) Pool(ctx context.Context, storeID uuid.UUID) (*pgxpool.Pool, bool, error) {

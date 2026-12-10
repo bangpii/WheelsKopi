@@ -42,7 +42,7 @@ func (h *Handler) mountDailyOpsLive(protected, unlocked chi.Router) {
 // sedang dikerjakan, dan yang selesai sejak awal hari (parameter ?since=
 // berformat RFC3339, dikirim browser agar zona waktu mengikuti pengguna).
 func (h *Handler) handleDailyOpsLive(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -112,7 +112,7 @@ func (h *Handler) handleDailyOpsLive(w http.ResponseWriter, r *http.Request) {
 // ditekan. Waktu mulai/selesai dicatat server agar seragam di semua perangkat,
 // lalu event WebSocket disiarkan ke papan Daily Ops.
 func (h *Handler) handleUpdateMechanicJob(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return

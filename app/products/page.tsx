@@ -37,12 +37,17 @@ function basePriceLabel(category: CategoryFilter) {
 }
 
 export default function ProductsPage() {
-  const { products, setProducts } = useData();
+  const { products, setProducts, storeNames } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("Semua");
+  const [branch, setBranch] = useState("All");
   const [viewProduct, setViewProduct] = useState<Product | null>(null);
   const [mounted, setMounted] = useState(false);
+
+  const branchOptions = Array.from(
+    new Set(storeNames.filter((name) => name.trim() !== "")),
+  );
   
   const canDelete = can("product", "delete");
   const canEdit = can("product", "edit");
@@ -67,6 +72,7 @@ export default function ProductsPage() {
 
   const filteredProducts = products.filter((product) => {
     if (category !== "Semua" && product.kategoriUtama !== category) return false;
+    if (branch !== "All" && (product.stockOwner || "") !== branch) return false;
 
     const searchTarget = [
       product.namaBarang,
@@ -136,6 +142,18 @@ export default function ProductsPage() {
             </span>
           </div>
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
+            <select
+              value={branch}
+              onChange={(event) => setBranch(event.target.value)}
+              className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-ring/30 sm:w-44"
+            >
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
             <select
               value={category}
               onChange={(event) => setCategory(event.target.value as CategoryFilter)}

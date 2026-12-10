@@ -34,7 +34,7 @@ func (h *Handler) mountFinance(r chi.Router) {
 }
 
 func (h *Handler) handleListDailySpends(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -129,7 +129,7 @@ func (h *Handler) handleCreateDailySpend(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) handleUpdateDailySpend(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -183,7 +183,7 @@ func (h *Handler) handleUpdateDailySpend(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) handleDeleteDailySpend(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -203,7 +203,7 @@ func (h *Handler) handleDeleteDailySpend(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) handleListFinanceDays(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -235,7 +235,7 @@ func (h *Handler) handleListFinanceDays(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) handleGetFinanceDay(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -327,7 +327,7 @@ func (h *Handler) handleCreateFinanceDay(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) handleUpdateFinanceDay(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -366,7 +366,7 @@ func (h *Handler) handleUpdateFinanceDay(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *Handler) handleCloseFinanceDay(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -395,7 +395,7 @@ func (h *Handler) handleCloseFinanceDay(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *Handler) handleListInvoices(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -424,7 +424,7 @@ func (h *Handler) handleListInvoices(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleGetInvoice(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
@@ -523,7 +523,7 @@ func (h *Handler) handleCreateInvoice(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleUpdateInvoice(w http.ResponseWriter, r *http.Request) {
-	pool := h.db()
+	pool := h.db(r.Context())
 	if pool == nil {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return

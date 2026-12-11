@@ -773,7 +773,7 @@ export default function PurchaseOrdersPage() {
                         <option value="">-- Pilih Barang --</option>
                         {availableProducts.map((p) => (
                           <option key={p.id} value={p.id}>
-                            {p.namaBarang} ({p.id})
+                            {p.namaBarang} {p.kodeBarang ? `(${p.kodeBarang})` : ""}
                           </option>
                         ))}
                       </select>

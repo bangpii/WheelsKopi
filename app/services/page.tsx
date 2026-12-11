@@ -20,9 +20,10 @@ const emptyForm = { name: "", serviceValue: "" };
 
 export default function ServicesPage() {
   // PERBAIKAN: Gunakan array kosong jika initialServices tidak ada
-  const { services, setServices } = useData();
+  const { services, setServices, storeNames } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [branch, setBranch] = useState("All");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingService, setEditingService] = useState<Service | null>(null);
@@ -81,8 +82,14 @@ export default function ServicesPage() {
     discardDraft();
   };
 
+  const branchOptions = Array.from(new Set(storeNames.filter((name) => name.trim() !== "")));
+
   const filteredServices = services.filter(
-    (s) => s.name.toLowerCase().includes(search.toLowerCase())
+    (s) => {
+      const matchSearch = s.name.toLowerCase().includes(search.toLowerCase());
+      const matchBranch = branch === "All";
+      return matchSearch && matchBranch;
+    },
   );
 
   return (
@@ -107,6 +114,16 @@ export default function ServicesPage() {
             <span className="text-muted-foreground">Search:</span>
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Cari service..." />
           </div>
+          <select
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+            className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all sm:w-64"
+          >
+            <option value="All">Semua Cabang</option>
+            {branchOptions.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
         </div>
 
         {/* TABEL SERVICE */}

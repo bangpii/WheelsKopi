@@ -26,9 +26,10 @@ interface CommunityFormData {
 const emptyForm: CommunityFormData = { name: "", leader: "", status: "Aktif" };
 
 export default function CommunitiesPage() {
-  const { communities, setCommunities } = useData();
+  const { communities, setCommunities, storeNames } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [branch, setBranch] = useState("All");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCommunity, setEditingCommunity] = useState<Community | null>(null);
@@ -88,8 +89,14 @@ export default function CommunitiesPage() {
     discardDraft();
   };
 
+  const branchOptions = Array.from(new Set(storeNames.filter((name) => name.trim() !== "")));
+
   const filteredCommunities = communities.filter(
-    (c) => c.name.toLowerCase().includes(search.toLowerCase()) || c.leader.toLowerCase().includes(search.toLowerCase())
+    (c) => {
+      const matchSearch = c.name.toLowerCase().includes(search.toLowerCase()) || c.leader.toLowerCase().includes(search.toLowerCase());
+      const matchBranch = branch === "All";
+      return matchSearch && matchBranch;
+    },
   );
 
   return (
@@ -114,6 +121,16 @@ export default function CommunitiesPage() {
             <span className="text-muted-foreground">Cari:</span>
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Cari komunitas..." />
           </div>
+          <select
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+            className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all sm:w-64"
+          >
+            <option value="All">Semua Cabang</option>
+            {branchOptions.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
         </div>
 
         {/* TABEL COMMUNITY */}

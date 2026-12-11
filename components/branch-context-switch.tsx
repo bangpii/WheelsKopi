@@ -52,7 +52,7 @@ export function BranchContextSwitch({ isPusat }: BranchContextSwitchProps) {
   };
 
   return (
-    <label
+    <div
       title={
         active
           ? "Sedang membuka database cabang"
@@ -82,6 +82,6 @@ export function BranchContextSwitch({ isPusat }: BranchContextSwitchProps) {
         ))}
       </select>
       <ChevronDown className="pointer-events-none absolute right-2 size-3.5 text-muted-foreground" />
-    </label>
+    </div>
   );
 }

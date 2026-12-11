@@ -13,16 +13,21 @@ import { StockTable } from "@/components/dashboard/stock-table";
 import { ADMIN_ROLE } from "@/lib/auth";
 import { useCan } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
+import { useData } from "@/lib/context/data-context";
 import { useTenant } from "@/lib/use-tenant";
 
 export default function DashboardPage() {
   const can = useCan();
   const currentUser = useCurrentUser();
   const tenant = useTenant();
+  const { storeNames } = useData();
   const canResetData =
     currentUser.role === ADMIN_ROLE && tenant.kind === "pusat";
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
+  const [branch, setBranch] = useState("All");
+
+  const branchOptions = Array.from(new Set(storeNames.filter((name: string) => name.trim() !== "")));
 
   // Filter realtime: tanggal yang dipilih langsung dipakai semua konten.
   const handleResetFilter = () => {
@@ -117,6 +122,17 @@ export default function DashboardPage() {
                 Reset Data
               </button>
             )}
+
+            <select
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              className="ml-2 rounded-xl border border-border bg-background px-3 py-2 text-xs outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all sm:w-64"
+            >
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
           </div>
         </section>
 
@@ -129,7 +145,7 @@ export default function DashboardPage() {
         </section>
 
         <section id="stok" className="grid gap-4 lg:grid-cols-12">
-          <StockTable startDate={startDate} endDate={endDate} />
+          <StockTable startDate={startDate} endDate={endDate} branch={branch} />
           <RecentTransactions startDate={startDate} endDate={endDate} />
         </section>
 

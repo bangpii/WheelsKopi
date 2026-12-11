@@ -11,17 +11,22 @@ import { filterTransactions } from "@/lib/dashboard-filter";
 interface StockTableProps {
   startDate?: string;
   endDate?: string;
+  branch?: string;
 }
 
 const filters = ["Semua", "Ban", "Velg", "Aksesori"];
 
-export function StockTable({ startDate, endDate }: StockTableProps) {
+export function StockTable({ startDate, endDate, branch }: StockTableProps) {
   const { products, transactions } = useData();
   const hydrated = useClientReady();
   const [activeFilter, setActiveFilter] = useState("Semua");
 
   const sourceProducts = hydrated ? products : [];
   const sourceTransactions = hydrated ? transactions : [];
+
+  const filteredProducts = sourceProducts.filter((p) =>
+    branch === "All" || p.stockOwner === branch,
+  );
 
   const filteredTransactions = filterTransactions(
     sourceTransactions,
@@ -39,7 +44,7 @@ export function StockTable({ startDate, endDate }: StockTableProps) {
     }
   }
 
-  const rows = sourceProducts
+  const rows = filteredProducts
     .map((product) => {
       const isBan = product.kategoriUtama === "Ban";
       const category = isBan

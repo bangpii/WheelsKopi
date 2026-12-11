@@ -580,14 +580,14 @@ export default function StoresPage() {
       {/* MODAL CREATE / EDIT */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop" onMouseDown={closeOnBackdrop(() => { preserveDraft(); setIsModalOpen(false); })}>
-          <div className="w-full max-w-2xl rounded-2xl p-6 animate-[rise-in_0.3s_ease-out] max-h-[90vh] overflow-y-auto liquid-glass">
+          <div className="w-full max-w-4xl rounded-2xl p-8 animate-[rise-in_0.3s_ease-out] max-h-[90vh] overflow-y-auto liquid-glass">
             <div className="mb-6 flex items-center justify-between">
               <h2 className="text-xl font-bold text-foreground">{editingStore ? "Edit Store" : "Tambah Store Baru"}</h2>
               <button onClick={() => { discardDraft(); setIsModalOpen(false); }} className="text-muted-foreground hover:text-red-500 transition-colors"><X className="size-6" /></button>
             </div>
 
             <form onSubmit={handleSave} className="space-y-5">
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-6">
                 <div>
                   <label className="mb-2 block text-sm font-medium text-foreground">Alamat Lengkap</label>
                   <input required type="text" value={formData.alamatLengkap} onChange={(e) => setFormData({...formData, alamatLengkap: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="Cth: Jl. Contoh No. 12, Medan" />
@@ -603,7 +603,7 @@ export default function StoresPage() {
                 onChange={(patch) => setFormData((prev) => ({ ...prev, ...patch }))}
               />
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-6 sm:grid-cols-3">
                 <div>
                   <label className="mb-2 block text-sm font-medium text-foreground">Status</label>
                   <select value={formData.status} onChange={(e) => setFormData({...formData, status: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">

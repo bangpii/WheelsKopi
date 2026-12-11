@@ -27,9 +27,10 @@ const emptyForm = {
 
 export default function LibraryCarsPage() {
   // PERBAIKAN: Gunakan array kosong jika initialCars tidak ada
-  const { libraryCars: cars, setLibraryCars: setCars } = useData();
+  const { libraryCars: cars, setLibraryCars: setCars, storeNames } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [branch, setBranch] = useState("All");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCar, setEditingCar] = useState<CarData | null>(null);
@@ -99,8 +100,14 @@ export default function LibraryCarsPage() {
     discardDraft();
   };
 
+  const branchOptions = Array.from(new Set(storeNames.filter((name) => name.trim() !== "")));
+
   const filteredCars = cars.filter(
-    (c) => c.merk.toLowerCase().includes(search.toLowerCase()) || c.type.toLowerCase().includes(search.toLowerCase())
+    (c) => {
+      const matchSearch = c.merk.toLowerCase().includes(search.toLowerCase()) || c.type.toLowerCase().includes(search.toLowerCase());
+      const matchBranch = branch === "All";
+      return matchSearch && matchBranch;
+    },
   );
 
   // Fungsi untuk merender teks multi-baris menjadi list
@@ -143,6 +150,16 @@ export default function LibraryCarsPage() {
             <span className="text-muted-foreground">Cari:</span>
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Merk atau tipe mobil..." />
           </div>
+          <select
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+            className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all sm:w-64"
+          >
+            <option value="All">Semua Cabang</option>
+            {branchOptions.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
         </div>
 
         {/* TABEL CAR */}

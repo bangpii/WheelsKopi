@@ -27,22 +27,28 @@ const emptyForm = {
 };
 
 export default function CustomersPage() {
-  const { customers, setCustomers } = useData();
+  const { customers, setCustomers, storeNames } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [branch, setBranch] = useState("All");
   const { form, setForm, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
   const [editing, setEditing] = useState<CustomerRecord | null>(null);
   const [viewing, setViewing] = useState<CustomerRecord | null>(null);
   const [isOpen, setIsOpen] = useState(false);
 
+  const branchOptions = Array.from(new Set(storeNames.filter((name) => name.trim() !== "")));
+
   const keyword = search.trim().toLowerCase();
 
   const filtered = customers.filter(
-    (customer) =>
-      keyword.length === 0 ||
-      customer.name.toLowerCase().includes(keyword) ||
-      customer.phone.toLowerCase().includes(keyword) ||
-      customer.city.toLowerCase().includes(keyword),
+    (customer) => {
+      const matchSearch = keyword.length === 0 ||
+        customer.name.toLowerCase().includes(keyword) ||
+        customer.phone.toLowerCase().includes(keyword) ||
+        customer.city.toLowerCase().includes(keyword);
+      const matchBranch = branch === "All";
+      return matchSearch && matchBranch;
+    },
   );
 
   const openCreate = () => {
@@ -132,6 +138,16 @@ export default function CustomersPage() {
               className={`${fieldClass} pl-9`}
             />
           </div>
+          <select
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+            className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30 sm:w-64"
+          >
+            <option value="All">Semua Cabang</option>
+            {branchOptions.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
         </div>
 
         <div className="surface overflow-hidden">

@@ -391,10 +391,20 @@ export function removeReceiptFromDistribusi(
     return {
       ...product,
       stok,
+      // Reset harga jual (selling price) ke harga asli (base price), bukan sebaliknya.
+      hargaModalToko: linked ? product.hargaModalAsli : product.hargaModalToko,
+      // Bersihkan field yang berasal dari receipt agar tidak menempel sisa data.
       sentFromReceipt: linked ? false : product.sentFromReceipt,
       receiptNumber: linked ? undefined : product.receiptNumber,
       poNumber: linked ? undefined : product.poNumber,
       receiptQty: linked ? undefined : product.receiptQty,
+      shippingFee: linked ? 0 : product.shippingFee,
+      shippingPerSet: linked ? 0 : product.shippingPerSet,
+      subTotalModalTP: linked ? 0 : product.subTotalModalTP,
+      modal1Set: linked ? 0 : product.modal1Set,
+      up: linked ? 0 : product.up,
+      modalToko: linked ? 0 : product.modalToko,
+      hargaTagihanToko: linked ? undefined : product.hargaTagihanToko,
       history: [historyLine, ...product.history],
     };
   });

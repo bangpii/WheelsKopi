@@ -70,6 +70,7 @@ export default function DiscountsPage() {
   const { discounts, setDiscounts, storeNames } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [branch, setBranch] = useState("All");
   const { form, setForm, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
   const [editing, setEditing] = useState<DiscountRecord | null>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -80,12 +81,16 @@ export default function DiscountsPage() {
   }, []);
 
   const keyword = search.trim().toLowerCase();
+  const branchOptions = Array.from(new Set(storeNames.filter((name) => name.trim() !== "")));
 
   const filtered = discounts.filter(
-    (discount) =>
-      keyword.length === 0 ||
-      discount.code.toLowerCase().includes(keyword) ||
-      discount.store.toLowerCase().includes(keyword),
+    (discount) => {
+      const matchSearch = keyword.length === 0 ||
+        discount.code.toLowerCase().includes(keyword) ||
+        discount.store.toLowerCase().includes(keyword);
+      const matchBranch = branch === "All" || discount.store === branch;
+      return matchSearch && matchBranch;
+    },
   );
 
   const openCreate = () => {
@@ -197,6 +202,16 @@ export default function DiscountsPage() {
               className={`${fieldClass} pl-9`}
             />
           </div>
+          <select
+            value={branch}
+            onChange={(e) => setBranch(e.target.value)}
+            className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30 sm:w-64"
+          >
+            <option value="All">Semua Cabang</option>
+            {branchOptions.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
         </div>
 
         <div className="surface overflow-hidden">

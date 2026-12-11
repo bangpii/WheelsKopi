@@ -272,6 +272,7 @@ export function formToItem(
 
   return {
     id,
+    kodeBarang: v.kodeBarang || undefined,
     kategori: v.kategori,
     namaBarang,
     subKategori: isBan ? v.merekBan || "Ban" : v.subKategori || "Others",

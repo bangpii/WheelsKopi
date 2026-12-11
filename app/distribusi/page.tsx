@@ -42,7 +42,7 @@ interface DetailColumn { label: string; value: (item: Product) => string; align?
 
 function getDetailColumns(priceLabel: string): DetailColumn[] {
   return [
-    { label: "Kode", value: (item) => item.kodeBarang || item.id },
+    { label: "Kode", value: (item) => item.kodeBarang || "-" },
     { label: "Nama Barang", value: (item) => item.namaBarang },
     { label: "Supplier", value: (item) => item.supplier || "-" },
     { label: "Spesifikasi", value: specOf },

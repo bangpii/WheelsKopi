@@ -19,6 +19,7 @@ import (
 	"wheelskopi-backend/internal/api"
 	"wheelskopi-backend/internal/auth"
 	"wheelskopi-backend/internal/branch"
+	"wheelskopi-backend/internal/branchsync"
 	"wheelskopi-backend/internal/cache"
 	"wheelskopi-backend/internal/config"
 	"wheelskopi-backend/internal/database"
@@ -167,7 +168,14 @@ func main() {
 		defer branchManager.Close()
 	}
 
-	storeService := store.NewService(store.NewRepository(db.Pool()), branchManager, logger)
+	syncCtx, stopSync := context.WithCancel(context.Background())
+	defer stopSync()
+
+	if db != nil && branchManager != nil {
+		go branchsync.New(db.Pool(), branchManager, cfg.BranchSync.Interval, logger).Run(syncCtx)
+	}
+
+	storeService := store.NewService(store.NewRepository(db.Pool()), branchManager, aesCipher, mediaService, logger)
 	storeHandler := store.NewHandler(storeService)
 
 	apiHandler := api.New(api.Deps{
@@ -238,6 +246,8 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
+
+	stopSync()
 
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()

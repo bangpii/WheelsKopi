@@ -11,7 +11,7 @@ import {
   TenantUnavailableOverlay,
   useTenantHandoff,
 } from "@/components/store/branch-switcher";
-import { createStoreViaApi } from "@/lib/api-sync";
+import { createStoreViaApi, deleteStoreViaApi } from "@/lib/api-sync";
 import { isApiMode } from "@/lib/api";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
@@ -60,6 +60,12 @@ function statusBadgeClass(status: string): string {
   if (status === "INACTIVE") return "bg-danger-soft text-danger";
 
   return "bg-warning-soft text-warning";
+}
+
+function isCentralStore(store: Store): boolean {
+  const tenant = (store.tenantId ?? "").trim().toLowerCase();
+
+  return tenant === "pusat" || (store.code ?? "").trim().toUpperCase() === "WK-PST-02";
 }
 
 interface HistoryEntry {
@@ -190,10 +196,28 @@ export default function StoresPage() {
     setIsModalOpen(true);
   };
 
-  const handleDelete = (id: string) => {
-    if (confirm("Apakah Anda yakin ingin menghapus toko ini?")) {
-      setStores(stores.filter((s) => s.id !== id));
+  const handleDelete = async (store: Store) => {
+    if (isCentralStore(store)) {
+      alert("Toko pusat tidak dapat dihapus.");
+      return;
     }
+
+    const confirmed = confirm(
+      `Hapus toko "${store.storeName}"?\n\nDatabase cabang dan akses web-nya akan dihapus permanen. Tindakan ini tidak dapat dibatalkan.`,
+    );
+
+    if (!confirmed) return;
+
+    if (isApiMode()) {
+      try {
+        await deleteStoreViaApi(store.id);
+      } catch (err) {
+        alert(err instanceof Error ? err.message : "Gagal menghapus toko.");
+        return;
+      }
+    }
+
+    setStores((prev) => prev.filter((s) => s.id !== store.id));
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -334,11 +358,39 @@ export default function StoresPage() {
             ],
           }));
 
+          const notices: string[] = [];
+
           if (result.branchError || result.branchStatus === "failed") {
-            alert(
-              "Store berhasil dibuat, tetapi database cabang gagal disiapkan:\n" +
+            notices.push(
+              "Database cabang gagal disiapkan: " +
                 (result.branchError || "penyebab tidak diketahui"),
             );
+          }
+
+          if (result.ownerError) {
+            notices.push("Akun owner cabang gagal dibuat: " + result.ownerError);
+          }
+
+          if (result.owner?.created) {
+            const tenantSlug = result.store.tenantId ?? "";
+            const loginUrl = tenantSlug
+              ? isGenericTenantHost(window.location.hostname)
+                ? `${window.location.origin}/?tenant=${tenantSlug}`
+                : `https://${tenantSlug}.wheelskopi.com`
+              : "";
+
+            notices.push(
+              `Akun owner cabang (${result.owner.roleName}):\n` +
+                `Username: ${result.owner.username}\n` +
+                `Email: ${result.owner.email}\n` +
+                `Password: ${result.owner.password}\n` +
+                (loginUrl ? `Login di: ${loginUrl}\n` : "") +
+                "\nSimpan kredensial ini; password hanya ditampilkan sekali.",
+            );
+          }
+
+          if (notices.length > 0) {
+            alert("Store berhasil dibuat.\n\n" + notices.join("\n\n"));
           }
         } catch (error) {
           setBuildingDatabase(false);
@@ -501,7 +553,11 @@ export default function StoresPage() {
                         )}
                         <button onClick={() => setViewStore(s)} className="rounded-lg bg-warning p-2 text-[#1f1402] hover:bg-warning/90 transition-colors" title="Lihat Detail"><Eye className="size-4" /></button>
                         {can("store", "delete") && (
-                          <button onClick={() => handleDelete(s.id)} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700 transition-colors" title="Hapus"><Trash2 className="size-4" /></button>
+                          isCentralStore(s) ? (
+                            <span className="cursor-not-allowed rounded-lg bg-muted p-2 text-muted-foreground opacity-50" title="Toko pusat tidak dapat dihapus"><Trash2 className="size-4" /></span>
+                          ) : (
+                            <button onClick={() => void handleDelete(s)} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700 transition-colors" title="Hapus"><Trash2 className="size-4" /></button>
+                          )
                         )}
                       </div>
                     </td>

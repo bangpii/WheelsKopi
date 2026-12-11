@@ -9,13 +9,17 @@ import {
 import { fetchBranchOptions, type BranchOption } from "@/lib/api-sync";
 import { useIsAdministrator } from "@/lib/permissions";
 
+interface BranchContextSwitchProps {
+  isPusat: boolean;
+}
+
 function subscribeBranchStore(onChange: () => void) {
   window.addEventListener("storage", onChange);
 
   return () => window.removeEventListener("storage", onChange);
 }
 
-export function BranchContextSwitch() {
+export function BranchContextSwitch({ isPusat }: BranchContextSwitchProps) {
   const isAdministrator = useIsAdministrator();
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const active = useSyncExternalStore(
@@ -25,7 +29,7 @@ export function BranchContextSwitch() {
   );
 
   useEffect(() => {
-    if (!isAdministrator) return;
+    if (!isAdministrator || !isPusat) return;
 
     let cancelled = false;
 
@@ -36,9 +40,9 @@ export function BranchContextSwitch() {
     return () => {
       cancelled = true;
     };
-  }, [isAdministrator]);
+  }, [isAdministrator, isPusat]);
 
-  if (!isAdministrator) return null;
+  if (!isAdministrator || !isPusat) return null;
 
   const handleChange = (value: string) => {
     if (value === active) return;

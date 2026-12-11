@@ -25,6 +25,7 @@ type Config struct {
 	SMTP           SMTPConfig
 	Cloudinary     CloudinaryConfig
 	Branch         BranchConfig
+	BranchSync     BranchSyncConfig
 }
 
 // JWTConfig mengatur penerbitan dan validasi token.
@@ -58,6 +59,11 @@ type BranchConfig struct {
 	Mode         string
 	ProvisionURL string
 	Prefix       string
+}
+
+// BranchSyncConfig mengatur sinkronisasi data cabang ke database pusat.
+type BranchSyncConfig struct {
+	Interval time.Duration
 }
 
 // CloudinaryConfig menyimpan kredensial Cloudinary.
@@ -116,6 +122,9 @@ func Load() Config {
 			Mode:         getenv("BRANCH_DB_MODE", "schema"),
 			ProvisionURL: getenv("PROVISION_DATABASE_URL", ""),
 			Prefix:       getenv("BRANCH_DB_PREFIX", "wheelskopi_branch_"),
+		},
+		BranchSync: BranchSyncConfig{
+			Interval: getduration("BRANCH_SYNC_INTERVAL", 30*time.Second),
 		},
 	}
 }

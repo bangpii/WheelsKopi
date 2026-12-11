@@ -1,5 +1,7 @@
 "use client";
 
+import { readTenantCookie, resolveTenant } from "@/lib/tenant";
+
 const API_BASE =
   typeof process !== "undefined" && process.env.NEXT_PUBLIC_API_URL
     ? process.env.NEXT_PUBLIC_API_URL
@@ -82,6 +84,19 @@ export function setActiveBranchStoreId(storeId: string): void {
   } catch {
     // Penyimpanan browser diblokir.
   }
+}
+
+/**
+ * Hanya website pusat yang boleh mengirim konteks cabang. Website cabang
+ * selalu memakai database cabangnya sendiri, apa pun isi localStorage.
+ */
+function isPusatTenant(): boolean {
+  if (typeof window === "undefined") return false;
+
+  const fromQuery = new URLSearchParams(window.location.search).get("tenant");
+  const requested = fromQuery || readTenantCookie(document.cookie);
+
+  return resolveTenant(window.location.hostname, requested).kind === "pusat";
 }
 
 export function getDailyOpsUnlockToken(): string {
@@ -174,7 +189,8 @@ async function fetchJson<T>(
   }
 
   // Admin pusat yang sedang membuka cabang mengirim konteks cabang ke backend.
-  const branchStore = getActiveBranchStoreId();
+  // Website cabang tidak pernah mengirim header ini.
+  const branchStore = isPusatTenant() ? getActiveBranchStoreId() : "";
   if (branchStore) {
     headersList.set("X-Branch-Store", branchStore);
   }

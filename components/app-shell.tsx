@@ -159,7 +159,7 @@ export function AppShell({ children }: AppShellProps) {
             </nav>
 
             <div className="ml-auto flex items-center gap-2">
-              <BranchContextSwitch />
+              <BranchContextSwitch isPusat={tenant.kind === "pusat"} />
 
               <GlobalSearch />
 

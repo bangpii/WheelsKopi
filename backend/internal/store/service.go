@@ -3,28 +3,36 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 
 	"github.com/google/uuid"
 
 	"wheelskopi-backend/internal/branch"
+	"wheelskopi-backend/internal/media"
+	"wheelskopi-backend/internal/secure"
 )
+
+// ErrCentralStoreProtected dikembalikan saat ada upaya menghapus toko pusat.
+var ErrCentralStoreProtected = errors.New("toko pusat tidak dapat dihapus")
 
 // Service menjalankan logika bisnis toko di atas Repository.
 type Service struct {
 	repo        *Repository
 	provisioner *branch.Manager
+	cipher      *secure.Cipher
+	media       *media.Service
 	logger      *slog.Logger
 }
 
 // NewService membuat service toko.
-func NewService(repo *Repository, provisioner *branch.Manager, logger *slog.Logger) *Service {
+func NewService(repo *Repository, provisioner *branch.Manager, cipher *secure.Cipher, mediaService *media.Service, logger *slog.Logger) *Service {
 	if logger == nil {
 		logger = slog.Default()
 	}
 
-	return &Service{repo: repo, provisioner: provisioner, logger: logger}
+	return &Service{repo: repo, provisioner: provisioner, cipher: cipher, media: mediaService, logger: logger}
 }
 
 // Ready memeriksa apakah service siap.
@@ -52,6 +60,12 @@ type CreateInput struct {
 	ThemeColor     string `json:"theme_color"`
 	WebsiteStatus  string `json:"website_status"`
 	Status         string `json:"status"`
+
+	OwnerName     string `json:"owner_name"`
+	OwnerEmail    string `json:"owner_email"`
+	OwnerUsername string `json:"owner_username"`
+	OwnerPassword string `json:"owner_password"`
+	OwnerPhone    string `json:"owner_phone"`
 }
 
 // UpdateInput untuk memperbarui toko (dari API).
@@ -75,31 +89,33 @@ type UpdateInput struct {
 
 // StoreDTO adalah data toko untuk respons API.
 type StoreDTO struct {
-	ID             *string `json:"id"`
-	BranchStatus   string  `json:"branch_status,omitempty"`
-	BranchDatabase string  `json:"branch_database,omitempty"`
-	BranchMode     string  `json:"branch_mode,omitempty"`
-	BranchError    string  `json:"branch_error,omitempty"`
-	TenantID       *string `json:"tenant_id"`
-	TenantSlug     string  `json:"tenant_slug"`
-	Code           string  `json:"code"`
-	StoreName      string  `json:"store_name"`
-	Warehouse      *string `json:"warehouse"`
-	Province       *string `json:"province"`
-	City           *string `json:"city"`
-	Kecamatan      *string `json:"kecamatan"`
-	Kelurahan      *string `json:"kelurahan"`
-	Address        *string `json:"address"`
-	LocationType   *string `json:"location_type"`
-	PrimaryPhone   *string `json:"primary_phone"`
-	SecondaryPhone *string `json:"secondary_phone"`
-	LetterFile     *string `json:"letter_file"`
-	LogoFile       *string `json:"logo_file"`
-	ThemeColor     *string `json:"theme_color"`
-	WebsiteStatus  string  `json:"website_status"`
-	Status         string  `json:"status"`
-	CreatedAt      string  `json:"created_at"`
-	UpdatedAt      string  `json:"updated_at"`
+	ID             *string   `json:"id"`
+	BranchStatus   string    `json:"branch_status,omitempty"`
+	BranchDatabase string    `json:"branch_database,omitempty"`
+	BranchMode     string    `json:"branch_mode,omitempty"`
+	BranchError    string    `json:"branch_error,omitempty"`
+	Owner          *OwnerDTO `json:"owner,omitempty"`
+	OwnerError     string    `json:"owner_error,omitempty"`
+	TenantID       *string   `json:"tenant_id"`
+	TenantSlug     string    `json:"tenant_slug"`
+	Code           string    `json:"code"`
+	StoreName      string    `json:"store_name"`
+	Warehouse      *string   `json:"warehouse"`
+	Province       *string   `json:"province"`
+	City           *string   `json:"city"`
+	Kecamatan      *string   `json:"kecamatan"`
+	Kelurahan      *string   `json:"kelurahan"`
+	Address        *string   `json:"address"`
+	LocationType   *string   `json:"location_type"`
+	PrimaryPhone   *string   `json:"primary_phone"`
+	SecondaryPhone *string   `json:"secondary_phone"`
+	LetterFile     *string   `json:"letter_file"`
+	LogoFile       *string   `json:"logo_file"`
+	ThemeColor     *string   `json:"theme_color"`
+	WebsiteStatus  string    `json:"website_status"`
+	Status         string    `json:"status"`
+	CreatedAt      string    `json:"created_at"`
+	UpdatedAt      string    `json:"updated_at"`
 }
 
 // Create membuat toko baru dengan validasi.
@@ -180,6 +196,22 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (*StoreDTO, err
 
 	dto := toDTO(st)
 
+	// Owner dibuat lebih dulu agar ikut tersalin ke database cabang saat provisioning.
+	owner, ownerErr := s.ensureOwner(ctx, st, OwnerInput{
+		Name:     input.OwnerName,
+		Email:    input.OwnerEmail,
+		Username: input.OwnerUsername,
+		Password: input.OwnerPassword,
+		Phone:    input.OwnerPhone,
+	})
+
+	if ownerErr != nil {
+		s.logger.Error("pembuatan owner cabang gagal", "store_id", st.ID, "err", ownerErr)
+		dto.OwnerError = ownerErr.Error()
+	} else {
+		dto.Owner = owner
+	}
+
 	if s.provisioner != nil {
 		info, provErr := s.provisioner.Provision(ctx, st.TenantID, st.ID, st.Code, st.StoreName)
 
@@ -214,6 +246,15 @@ func (s *Service) Provision(ctx context.Context, id string) (*StoreDTO, error) {
 	if s.provisioner == nil {
 		return nil, errors.New("provisioner cabang belum dikonfigurasi")
 	}
+
+	owner, ownerErr := s.ensureOwner(ctx, st, OwnerInput{})
+	if ownerErr != nil {
+		s.logger.Error("pembuatan owner cabang gagal", "store_id", st.ID, "err", ownerErr)
+		dto.OwnerError = ownerErr.Error()
+	} else {
+		dto.Owner = owner
+	}
+
 	info, provErr := s.provisioner.Provision(ctx, st.TenantID, st.ID, st.Code, st.StoreName)
 	if provErr != nil {
 		dto.BranchStatus = "failed"
@@ -314,7 +355,8 @@ func (s *Service) Update(ctx context.Context, id string, input UpdateInput) (*St
 	return toDTO(st), nil
 }
 
-// Delete menghapus toko.
+// Delete menghapus toko cabang beserta database cabang dan akses web-nya.
+// Toko pusat tidak dapat dihapus.
 func (s *Service) Delete(ctx context.Context, id string) error {
 	if !s.Ready() {
 		return ErrDatabaseUnready
@@ -326,7 +368,80 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 		return &FieldError{Field: "id", Message: "ID toko tidak valid."}
 	}
 
-	return s.repo.Delete(ctx, uid)
+	st, err := s.repo.GetByID(ctx, uid)
+
+	if err != nil {
+		return err
+	}
+
+	if isCentralStore(st) {
+		return ErrCentralStoreProtected
+	}
+
+	mediaURLs, err := s.repo.ListMediaURLs(ctx, uid)
+
+	if err != nil {
+		return err
+	}
+
+	if st.LogoFile != nil {
+		mediaURLs = append(mediaURLs, *st.LogoFile)
+	}
+	if st.LetterFile != nil {
+		mediaURLs = append(mediaURLs, *st.LetterFile)
+	}
+
+	if s.provisioner != nil {
+		if err := s.provisioner.Drop(ctx, uid); err != nil {
+			return fmt.Errorf("gagal menghapus database cabang: %w", err)
+		}
+	}
+
+	if err := s.repo.Delete(ctx, uid, st.TenantID, st.StoreName); err != nil {
+		return err
+	}
+
+	s.deleteMedia(ctx, mediaURLs)
+
+	return nil
+}
+
+// deleteMedia menghapus asset Cloudinary milik toko secara best-effort agar
+// kegagalan media tidak membatalkan penghapusan toko.
+func (s *Service) deleteMedia(ctx context.Context, urls []string) {
+	if s.media == nil {
+		return
+	}
+
+	seen := make(map[string]struct{}, len(urls))
+
+	for _, rawURL := range urls {
+		rawURL = strings.TrimSpace(rawURL)
+		if rawURL == "" {
+			continue
+		}
+		if _, ok := seen[rawURL]; ok {
+			continue
+		}
+
+		seen[rawURL] = struct{}{}
+
+		if err := s.media.DeleteByURL(ctx, rawURL); err != nil {
+			s.logger.Warn("gagal menghapus media Cloudinary", "url", rawURL, "err", err)
+		}
+	}
+}
+
+func isCentralStore(st *Store) bool {
+	if st == nil {
+		return false
+	}
+
+	if strings.EqualFold(strings.TrimSpace(st.TenantSlug), "pusat") {
+		return true
+	}
+
+	return strings.EqualFold(strings.TrimSpace(st.Code), "WK-PST-02")
 }
 
 // toDTO mengonversi model repository menjadi DTO pointer.

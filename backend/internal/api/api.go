@@ -219,6 +219,7 @@ func centrallyManagedPath(path string) bool {
 		"/api/v1/roles",
 		"/api/v1/permissions",
 		"/api/v1/branches",
+		"/api/v1/stores",
 	} {
 		if strings.HasPrefix(path, prefix) {
 			return true

@@ -45,6 +45,8 @@ func (h *Handler) respondError(w http.ResponseWriter, err error) {
 		h.respondJSON(w, http.StatusNotFound, map[string]string{"error": "toko tidak ditemukan", "code": "not_found"})
 	case errors.Is(err, ErrDatabaseUnready):
 		h.respondJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database belum siap", "code": "database_unready"})
+	case errors.Is(err, ErrCentralStoreProtected):
+		h.respondJSON(w, http.StatusConflict, map[string]string{"error": "toko pusat tidak dapat dihapus", "code": "central_store_protected"})
 	default:
 		var fieldErr *FieldError
 		if errors.As(err, &fieldErr) {
@@ -58,6 +60,7 @@ func (h *Handler) respondError(w http.ResponseWriter, err error) {
 		h.respondJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error(), "code": "internal_error"})
 	}
 }
+
 // List mengambil daftar toko.
 // GET /api/v1/stores?limit=10&offset=0
 func (h *Handler) List(w http.ResponseWriter, r *http.Request) {

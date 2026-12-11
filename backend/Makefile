@@ -1,6 +1,6 @@
 SHELL := /usr/bin/env bash
 
-.PHONY: help migrate-create migrate-up migrate-down migrate-version migrate-force migrate-goto provision-branches provision-branches-dry
+.PHONY: help migrate-create migrate-up migrate-down migrate-version migrate-force migrate-goto provision-branches provision-branches-dry branch-owners
 
 help:
 	@echo "Migration targets:"
@@ -14,12 +14,16 @@ help:
 	@echo "Cabang (butuh BRANCH_DB_MODE=database + PROVISION_DATABASE_URL):"
 	@echo "  make provision-branches-dry [store=WK-MDN-01]"
 	@echo "  make provision-branches [store=WK-MDN-01]"
+	@echo "  make branch-owners  # buat role+user owner untuk cabang aktif"
 
 provision-branches:
 	go run ./cmd/branchprovision $(if $(store),-store $(store),)
 
 provision-branches-dry:
 	go run ./cmd/branchprovision -dry $(if $(store),-store $(store),)
+
+branch-owners:
+	go run ./cmd/branchowner
 
 migrate-create:
 	@if [ -z "$(name)" ]; then echo "Pakai: make migrate-create name=<nama>"; exit 1; fi

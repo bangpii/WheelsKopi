@@ -290,19 +290,72 @@ func (r *Repository) Update(ctx context.Context, id uuid.UUID, input RepoUpdateI
 	return &s, nil
 }
 
-// Delete menghapus toko berdasarkan id (hard delete).
-func (r *Repository) Delete(ctx context.Context, id uuid.UUID) error {
-	result, err := r.Pool.Exec(ctx, `DELETE FROM stores WHERE id = $1`, id)
+// ListMediaURLs mengembalikan URL media milik user yang terikat pada toko.
+func (r *Repository) ListMediaURLs(ctx context.Context, storeID uuid.UUID) ([]string, error) {
+	rows, err := r.Pool.Query(ctx, `
+		SELECT ktp_file
+		FROM users
+		WHERE store_id = $1 AND NULLIF(BTRIM(ktp_file), '') IS NOT NULL`, storeID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 
+	var urls []string
+
+	for rows.Next() {
+		var value string
+		if err := rows.Scan(&value); err != nil {
+			return nil, err
+		}
+		urls = append(urls, value)
+	}
+
+	return urls, rows.Err()
+}
+
+// Delete menghapus toko cabang beserta user, role owner, catatan database
+// cabang, dan tenant yang tidak dipakai toko lain (hard delete).
+func (r *Repository) Delete(ctx context.Context, id uuid.UUID, tenantID uuid.UUID, storeName string) error {
+	tx, err := r.Pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
+	defer func() { _ = tx.Rollback(ctx) }()
 
+	if _, err := tx.Exec(ctx, `DELETE FROM users WHERE store_id = $1`, id); err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM roles
+		WHERE name = $1
+		  AND is_system = false
+		  AND NOT EXISTS (SELECT 1 FROM users u WHERE u.role_id = roles.id)`,
+		ownerRoleName(storeName)); err != nil {
+		return err
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM branch_databases WHERE store_id = $1`, id); err != nil {
+		return err
+	}
+
+	result, err := tx.Exec(ctx, `DELETE FROM stores WHERE id = $1`, id)
+	if err != nil {
+		return err
+	}
 	if result.RowsAffected() == 0 {
 		return ErrNotFound
 	}
 
-	return nil
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM tenants
+		WHERE id = $1
+		  AND NOT EXISTS (SELECT 1 FROM stores WHERE tenant_id = $1)`, tenantID); err != nil {
+		return err
+	}
+
+	return tx.Commit(ctx)
 }
 
 // Count menghitung total toko.

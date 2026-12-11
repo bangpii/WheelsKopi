@@ -141,6 +141,118 @@ func (m *Manager) Provision(ctx context.Context, tenantID, storeID uuid.UUID, co
 	return info, nil
 }
 
+// Drop menghapus database/schema cabang beserta koneksinya. Idempoten: bila
+// cabang belum pernah diprovision, tidak terjadi apa-apa.
+func (m *Manager) Drop(ctx context.Context, storeID uuid.UUID) error {
+	if !m.Ready() {
+		return errors.New("database pusat tidak siap")
+	}
+
+	var name, mode string
+	err := m.central.QueryRow(ctx, `
+		SELECT database_name, database_mode
+		FROM branch_databases WHERE store_id = $1`, storeID).Scan(&name, &mode)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("baca database cabang: %w", err)
+	}
+
+	// Tutup pool yang sedang dipakai agar koneksi ke database cabang lepas.
+	m.mu.Lock()
+	if pool, ok := m.pools[name]; ok {
+		pool.Close()
+		delete(m.pools, name)
+	}
+	m.mu.Unlock()
+
+	ident := pgx.Identifier{name}.Sanitize()
+
+	switch mode {
+	case "database":
+		if strings.TrimSpace(m.cfg.ProvisionURL) == "" {
+			return errors.New("PROVISION_DATABASE_URL belum diisi untuk mode database")
+		}
+		admin, err := pgx.Connect(ctx, m.cfg.ProvisionURL)
+		if err != nil {
+			return fmt.Errorf("koneksi admin provisioning: %w", err)
+		}
+		defer admin.Close(ctx)
+
+		if _, err := admin.Exec(ctx, `
+			SELECT pg_terminate_backend(pid)
+			FROM pg_stat_activity
+			WHERE datname = $1 AND pid <> pg_backend_pid()`, name); err != nil {
+			return fmt.Errorf("putus koneksi database %s: %w", name, err)
+		}
+		if _, err := admin.Exec(ctx, `DROP DATABASE IF EXISTS `+ident); err != nil {
+			return fmt.Errorf("hapus database %s: %w", name, err)
+		}
+	default:
+		if _, err := m.central.Exec(ctx, `DROP SCHEMA IF EXISTS `+ident+` CASCADE`); err != nil {
+			return fmt.Errorf("hapus schema %s: %w", name, err)
+		}
+	}
+
+	if _, err := m.central.Exec(ctx, `DELETE FROM branch_databases WHERE store_id = $1`, storeID); err != nil {
+		return fmt.Errorf("hapus catatan database cabang: %w", err)
+	}
+
+	m.logger.Info("database cabang dihapus", "store_id", storeID, "database", name, "mode", mode)
+	return nil
+}
+
+// SyncMasterTables menyalin tabel master terpilih dari pusat ke database cabang
+// tanpa menjalankan migrasi ulang. Aman dipanggil untuk cabang yang sudah aktif.
+func (m *Manager) SyncMasterTables(ctx context.Context, storeID uuid.UUID, tables ...string) error {
+	if !m.Ready() {
+		return errors.New("database pusat tidak siap")
+	}
+	if strings.TrimSpace(m.cfg.ProvisionURL) == "" {
+		return errors.New("PROVISION_DATABASE_URL belum diisi")
+	}
+	if len(tables) == 0 {
+		return nil
+	}
+
+	var dbName, status string
+	if err := m.central.QueryRow(ctx, `
+		SELECT database_name, status FROM branch_databases WHERE store_id = $1`, storeID).Scan(&dbName, &status); err != nil {
+		return fmt.Errorf("baca database cabang: %w", err)
+	}
+	if status != "active" {
+		return fmt.Errorf("database cabang %s belum aktif", storeID)
+	}
+
+	dsn, err := withDatabase(m.cfg.ProvisionURL, dbName)
+	if err != nil {
+		return err
+	}
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		return err
+	}
+	cfg.MaxConns = 4
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	if err := EnsureSyncMeta(ctx, m.central); err != nil {
+		return err
+	}
+
+	for _, table := range tables {
+		if err := copyTable(ctx, m.central, pool, table); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (m *Manager) provisionSchema(ctx context.Context, schema string) error {
 	ident := pgx.Identifier{schema}.Sanitize()
 	if _, err := m.central.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS `+ident); err != nil {
@@ -252,7 +364,17 @@ var masterTables = []string{
 	"document_sequences",
 }
 
+// MasterTables mengembalikan daftar tabel master yang disalin dari pusat ke
+// database cabang saat provisioning.
+func MasterTables() []string {
+	return append([]string(nil), masterTables...)
+}
+
 func (m *Manager) copyMasterSchema(ctx context.Context, schema string) error {
+	if err := EnsureSyncMeta(ctx, m.central); err != nil {
+		return err
+	}
+
 	for _, table := range masterTables {
 		source := pgx.Identifier{"public", table}.Sanitize()
 		target := pgx.Identifier{schema, table}.Sanitize()
@@ -269,7 +391,20 @@ func (m *Manager) copyMasterSchema(ctx context.Context, schema string) error {
 			return fmt.Errorf("tidak ada kolom yang sama untuk %s", table)
 		}
 		list := quoteColumns(cols)
-		sql := fmt.Sprintf(`INSERT INTO %s (%s) SELECT %s FROM %s ON CONFLICT DO NOTHING`, target, list, list, source)
+		sql := fmt.Sprintf(`INSERT INTO %s (%s) SELECT %s FROM %s`, target, list, list, source)
+		if key := syncKeyColumn(table); key != "" && hasColumn(cols, key) {
+			sql += fmt.Sprintf(
+				` WHERE NOT EXISTS (
+					SELECT 1 FROM branch_sync.rows r
+					WHERE r.table_name = '%s'
+					  AND r.source = 'branch'
+					  AND r.row_key = %s::text
+				)`,
+				strings.ReplaceAll(table, "'", "''"),
+				pgx.Identifier{key}.Sanitize(),
+			)
+		}
+		sql += ` ON CONFLICT DO NOTHING`
 		if _, err := m.central.Exec(ctx, sql); err != nil {
 			return fmt.Errorf("salin master %s: %w", table, err)
 		}
@@ -315,6 +450,10 @@ func quoteColumns(cols []string) string {
 }
 
 func (m *Manager) copyMasterDatabase(ctx context.Context, target *pgxpool.Pool) error {
+	if err := EnsureSyncMeta(ctx, m.central); err != nil {
+		return err
+	}
+
 	for _, table := range masterTables {
 		if err := copyTable(ctx, m.central, target, table); err != nil {
 			return err
@@ -340,7 +479,21 @@ func copyTable(ctx context.Context, source, target *pgxpool.Pool, table string) 
 	}
 	list := quoteColumns(cols)
 
-	rows, err := source.Query(ctx, `SELECT `+list+` FROM `+sourceName)
+	selectSQL := `SELECT ` + list + ` FROM ` + sourceName
+	if key := syncKeyColumn(table); key != "" && hasColumn(cols, key) && trackedRowsExist(ctx, source) {
+		selectSQL += fmt.Sprintf(
+			` WHERE NOT EXISTS (
+				SELECT 1 FROM branch_sync.rows r
+				WHERE r.table_name = '%s'
+				  AND r.source = 'branch'
+				  AND r.row_key = %s::text
+			)`,
+			strings.ReplaceAll(table, "'", "''"),
+			pgx.Identifier{key}.Sanitize(),
+		)
+	}
+
+	rows, err := source.Query(ctx, selectSQL)
 	if err != nil {
 		return fmt.Errorf("baca %s: %w", table, err)
 	}
@@ -379,6 +532,55 @@ func copyTable(ctx context.Context, source, target *pgxpool.Pool, table string) 
 		}
 	}
 	return nil
+}
+
+func trackedRowsExist(ctx context.Context, pool *pgxpool.Pool) bool {
+	var exists bool
+	err := pool.QueryRow(ctx, `SELECT to_regclass('branch_sync.rows') IS NOT NULL`).Scan(&exists)
+	return err == nil && exists
+}
+
+// EnsureSyncMeta membuat schema/tabel metadata yang dipakai sinkronisasi
+// cabang->pusat. Idempoten dan aman dipanggil dari beberapa proses.
+func EnsureSyncMeta(ctx context.Context, pool *pgxpool.Pool) error {
+	if _, err := pool.Exec(ctx, `CREATE SCHEMA IF NOT EXISTS branch_sync`); err != nil {
+		return err
+	}
+	if _, err := pool.Exec(ctx, `
+		CREATE TABLE IF NOT EXISTS branch_sync.rows (
+			store_id uuid NOT NULL,
+			table_name text NOT NULL,
+			row_key text NOT NULL,
+			source text NOT NULL DEFAULT 'branch',
+			synced_at timestamptz NOT NULL DEFAULT now(),
+			PRIMARY KEY (store_id, table_name, row_key)
+		)`); err != nil {
+		return err
+	}
+	_, err := pool.Exec(ctx, `
+		CREATE INDEX IF NOT EXISTS branch_sync_rows_lookup
+		ON branch_sync.rows (store_id, table_name, source)`)
+	return err
+}
+
+func hasColumn(cols []string, name string) bool {
+	for _, col := range cols {
+		if col == name {
+			return true
+		}
+	}
+	return false
+}
+
+func syncKeyColumn(table string) string {
+	switch table {
+	case "product_tire_details", "product_wheel_details":
+		return "product_id"
+	case "schema_migrations":
+		return "version"
+	default:
+		return "id"
+	}
 }
 
 // List mengembalikan daftar database cabang beserta nama tokonya.

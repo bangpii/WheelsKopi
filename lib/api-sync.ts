@@ -1374,6 +1374,18 @@ export interface CreateStoreApiResult {
   branchDatabase: string;
   branchMode: string;
   branchError: string;
+  owner: OwnerCredentials | null;
+  ownerError: string;
+}
+
+export interface OwnerCredentials {
+  userId: string;
+  name: string;
+  email: string;
+  username: string;
+  password: string;
+  roleName: string;
+  created: boolean;
 }
 
 /**
@@ -1391,6 +1403,7 @@ export async function createStoreViaApi(
 
   const body = (res ?? {}) as RawRecord;
   const raw = (body.store ?? body.data ?? body) as RawRecord;
+  const rawOwner = raw.owner as RawRecord | undefined;
 
   return {
     store: mapStoreFromApi(raw),
@@ -1398,7 +1411,28 @@ export async function createStoreViaApi(
     branchDatabase: str(raw.branch_database),
     branchMode: str(raw.branch_mode),
     branchError: str(raw.branch_error),
+    owner: rawOwner
+      ? {
+          userId: str(rawOwner.user_id),
+          name: str(rawOwner.name),
+          email: str(rawOwner.email),
+          username: str(rawOwner.username),
+          password: str(rawOwner.password),
+          roleName: str(rawOwner.role_name),
+          created: rawOwner.created === true,
+        }
+      : null,
+    ownerError: str(raw.owner_error),
   };
+}
+
+/**
+ * Menghapus toko cabang lewat API. Berbeda dengan syncSliceDiff yang
+ * fire-and-forget, fungsi ini menunggu respons agar kegagalan (mis. toko
+ * pusat dilindungi atau database gagal dihapus) bisa ditampilkan ke user.
+ */
+export async function deleteStoreViaApi(id: string): Promise<void> {
+  await fetchJson<unknown>(`/api/v1/stores/${id}`, { method: "DELETE" });
 }
 
 export async function syncRolesDiff(prev: string[], next: string[]): Promise<void> {

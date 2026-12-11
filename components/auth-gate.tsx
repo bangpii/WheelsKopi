@@ -21,7 +21,10 @@ interface AuthGateProps {
 }
 
 /** Halaman yang boleh dibuka tanpa login (menerima sesi Administrator dari website lain). */
-const PUBLIC_PATHS = ["/handoff"];
+// const PUBLIC_PATHS = ["/handoff"];
+const PUBLIC_PATHS = ["/handoff", "/pelanggan"];
+
+
 
 type AuthStatus = "loading" | "guest" | "authed";
 
@@ -63,7 +66,10 @@ export function AuthGate({ children }: AuthGateProps) {
       isValidSession(rawSession) && !roleBlocked ? "authed" : "guest";
   }
 
-  const isPublicPath = PUBLIC_PATHS.includes(pathname);
+  const isPublicPath = PUBLIC_PATHS.some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  );
+
   const isGuest = status === "guest" && !isPublicPath;
 
   // Belum login: semua halaman diarahkan ke dashboard ("/") yang menampilkan form login.

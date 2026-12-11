@@ -66,7 +66,7 @@ export function ProductDetailModal({ item, onClose }: ProductDetailModalProps) {
                 {item.namaBarang}
               </h2>
               <p className="mt-1 text-xs text-muted-foreground">
-                {item.id} • {item.kategoriUtama}
+                {item.kodeBarang || "-"} • {item.kategoriUtama}
                 {item.subKategori ? ` • ${item.subKategori}` : ""}
               </p>
             </div>

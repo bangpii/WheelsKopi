@@ -24,6 +24,7 @@ import {
 import { closeOnBackdrop } from "@/lib/modal";
 import { commitBonSequence, formatBonNumber, nextBonSequence } from "@/lib/po-number";
 import { useModalDraft } from "@/lib/use-modal-draft";
+import { useBranchOptions } from "@/lib/use-branch-options";
 
 export interface POColumn {
   key: string;
@@ -82,10 +83,12 @@ export const poColumns: POColumn[] = [
   { key: "item", label: "Item", value: (row) => row.item },
   { key: "qty", label: "Qty", align: "right", value: (row) => String(row.qty) },
   { key: "standarPrice", label: "Standar Price (Rp) *", align: "right", value: (row) => money(row.standarPrice) },
+  { key: "priceHikeMarker", label: "Kenaikan Harga", align: "center", value: (row) => row.priceHikeMarker || "-" },
   { key: "discount", label: "Discount (%)", align: "right", value: (row) => `${row.discount}%` },
   { key: "additionalDiscount", label: "Additional Discount (Rp)", align: "right", value: (row) => money(row.additionalDiscount) },
   { key: "discTypeCash", label: "Disc Type/Cash (%)", align: "center", value: (row) => `${row.discTypeCash}%` },
-  { key: "dPrice", label: "D'Price", align: "right", value: (row) => money(row.totalPrice) },
+  { key: "dPrice", label: "D'Price", align: "right", value: (row) => money(row.dealerPrice ?? row.totalPrice) },
+  { key: "totalDPrice", label: "Total DPrice", hideForBan: true, align: "right", value: (row) => money(row.totalDPrice ?? row.totalPrice) },
   { key: "rawPrice", label: "Raw Price", align: "right", value: (row) => money(row.rawPrice) },
   {
     key: "rawCase",
@@ -142,6 +145,7 @@ interface DetailForm {
   paymentTipe: string; 
   stockOwner: string;
   modalToko: string;
+  priceHikeMarker: string;
   arrivalDate: string;
   paymentDate: string;
   nomorBon: string;
@@ -176,6 +180,7 @@ const emptyForm: DetailForm = {
   paymentTipe: "",
   stockOwner: "",
   modalToko: "0",
+  priceHikeMarker: "-",
   arrivalDate: "",
   paymentDate: "",
   nomorBon: "",
@@ -281,8 +286,10 @@ export default function PurchaseOrdersPage() {
   );
 
   const can = useCan();
+  const branchOptions = useBranchOptions();
   const [activeTab, setActiveTab] = useState<Category>("Ban");
   const [query, setQuery] = useState("");
+  const [branchFilter, setBranchFilter] = useState("All");
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<PurchaseDetail | null>(null);
@@ -300,13 +307,14 @@ export default function PurchaseOrdersPage() {
     const normalized = query.trim().toLowerCase();
     return details.filter((row) => {
       if (row.category !== activeTab) return false;
+      if (branchFilter !== "All" && row.deliverTo !== branchFilter) return false;
       if (!normalized) return true;
       return [
         row.kodeBarang, row.supplier, row.merek, row.type,
         row.invoiceNumber, row.nomorBon, row.deliverTo, row.item,
       ].some((value) => value.toLowerCase().includes(normalized));
     });
-  }, [activeTab, details, query]);
+  }, [activeTab, branchFilter, details, query]);
 
   const counts = useMemo(
     () => ({
@@ -347,11 +355,13 @@ export default function PurchaseOrdersPage() {
   const discTypePercent = Number(form.discTypeCash) || 0;
   const discountAmount = standarPrice * (discountPercent / 100);
   const additionalDiscount = standarPrice - discountAmount;
-  const dealerPrice = Math.max(standarPrice - discountAmount, 0);
+  // Others: D'Price = Standar Price - Discount (%) per unit, dibulatkan ke rupiah penuh.
+  const dealerPrice = Math.max(Math.round(standarPrice - discountAmount), 0);
   const totalDPrice = dealerPrice * qty;
-  const rawPrice = totalDPrice;
-  const rawCase = totalDPrice - totalDPrice * (discTypePercent / 100);
-  const rawPriceAfterDisc = rawCase;
+  // Raw Price = Total DPrice - Disc Type/Cash (%), dibulatkan ke rupiah penuh.
+  const rawPrice = Math.round(totalDPrice - totalDPrice * (discTypePercent / 100));
+  const rawCase = rawPrice;
+  const rawPriceAfterDisc = rawPrice;
   const shippingFeePercentAmount = parseFormattedNumber(form.shippingFeePercent);
   // Ban/Sorted: Shipping Fee tidak diisi di form PO (diisi lewat Receipt PO), jadi
   // saat edit PO nilai ongkir yang sudah ada dipertahankan agar tidak tertimpa 0.
@@ -372,9 +382,11 @@ export default function PurchaseOrdersPage() {
   const modalPerSet = modalPercent;
 
   // Untuk Ban/Sorted: standarPrice disimpan sebagai HARGA PER SATUAN (bukan total).
-  // Total harga = standarPrice × qty. Others pakai model total/persen.
-  const totalHargaBan = standarPrice * qty;
-  const hargaSatuan = form.category === "Others" ? (qty > 0 ? totalHargaBan / qty : 0) : standarPrice;
+  // Total harga = harga satuan setelah discount x qty. Others pakai model total/persen.
+  const hargaSatuan = form.category === "Others"
+    ? (qty > 0 ? (standarPrice * qty) / qty : 0)
+    : Math.max(Math.round(standarPrice * (1 - discountPercent / 100)), 0);
+  const totalHargaBan = Math.round(hargaSatuan * qty);
 
   const openCreate = () => {
     setEditingId(null);
@@ -411,7 +423,7 @@ export default function PurchaseOrdersPage() {
       et: row.et,
       item: row.item,
       qty: String(row.qty),
-      standarPrice: fmt(row.category === "Others" ? row.standarPrice : row.rawPrice || row.standarPrice),
+      standarPrice: fmt(row.standarPrice || row.rawPrice || 0),
       discount: String(row.discount),
       discTypeCash: row.discTypeCash,
       sswDisc: String(row.sswDisc),
@@ -424,6 +436,7 @@ export default function PurchaseOrdersPage() {
           ? row.paymentTipe
           : "",
       modalToko: fmt(row.modalToko || 0),
+      priceHikeMarker: row.priceHikeMarker || "-",
       arrivalDate: toInputDate(row.arrivalDate),
       paymentDate: toInputDate(row.paymentDate),
       nomorBon: row.nomorBon,
@@ -482,12 +495,14 @@ export default function PurchaseOrdersPage() {
       et: form.et,
       item: form.item || form.category,
       qty, 
-      standarPrice: form.category === "Others" ? standarPrice : hargaSatuan,
-      discount: form.category === "Others" ? discountPercent : 0,
+      standarPrice,
+      discount: discountPercent,
       additionalDiscount: form.category === "Others" ? additionalDiscount : 0,
       cashbackPercent: 0,
       dealerPrice: form.category === "Others" ? dealerPrice : hargaSatuan,
       totalPrice: form.category === "Others" ? totalPrice : hargaSatuan,
+      totalDPrice: form.category === "Others" ? totalDPrice : totalHargaBan,
+      priceHikeMarker: (form.priceHikeMarker ?? "").trim() || "-",
       discTypeCash: form.category === "Others" ? `${discTypePercent}` : "0",
       rawCase: form.category === "Others" ? rawCase : hargaSatuan,
       sswDisc,
@@ -618,6 +633,17 @@ export default function PurchaseOrdersPage() {
                 className="h-10 w-56 rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none focus:border-accent"
               />
             </div>
+            <select
+              value={branchFilter}
+              onChange={(event) => setBranchFilter(event.target.value)}
+              className="h-10 rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-accent"
+              aria-label="Filter cabang"
+            >
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
             {can("purchase-order", "input") && (
               <button type="button" onClick={openCreate} className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground shadow-sm transition hover:opacity-90">
                 <Plus className="size-4" /> Create Purchase Order
@@ -661,6 +687,8 @@ export default function PurchaseOrdersPage() {
                               <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${value === "Selesai" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>{value}</span>
                             ) : column.key === "paymentStatus" ? (
                               <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${value === "Lunas" ? "bg-success-soft text-success" : value === "Telat Bayar" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{value}</span>
+                            ) : column.key === "priceHikeMarker" ? (
+                              <span className={value !== "-" ? "font-semibold text-red-600" : "text-muted-foreground"}>{value}</span>
                             ) : (value)}
                           </td>
                         );
@@ -826,6 +854,10 @@ export default function PurchaseOrdersPage() {
                   <Field label="Discount (%)">
                     <input type="number" min={0} max={100} value={form.discount} onChange={(event) => update("discount", event.target.value)} className={inputClass} placeholder="0" />
                   </Field>
+
+                  <Field label="Penanda Kenaikan Harga" hint="Contoh: -1, -2, -3. Isi - bila harga normal.">
+                    <input value={form.priceHikeMarker} onChange={(event) => update("priceHikeMarker", event.target.value)} className={inputClass} placeholder="-" />
+                  </Field>
                   
                   <Field label="Additional Discount (Rp)">
                     <input readOnly value={fmt(additionalDiscount)} className={readOnlyClass} placeholder="Ketik di sini..." />
@@ -836,6 +868,10 @@ export default function PurchaseOrdersPage() {
                   </Field>
                   
                   <Field label="D'Price">
+                    <input readOnly value={fmt(dealerPrice)} className={readOnlyClass} placeholder="Ketik di sini..." />
+                  </Field>
+
+                  <Field label="Total DPrice">
                     <input readOnly value={fmt(totalDPrice)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
                   
@@ -942,6 +978,14 @@ export default function PurchaseOrdersPage() {
                   
                   <Field label="Harga Satuan (Rp)">
                     <input value={form.standarPrice} onChange={(event) => update("standarPrice", formatNumberInput(event.target.value))} className={inputClass} placeholder="1.000.000" />
+                  </Field>
+
+                  <Field label="Discount (%)" hint="Opsional. Total otomatis dipotong.">
+                    <input type="number" min={0} max={100} value={form.discount} onChange={(event) => update("discount", event.target.value)} className={inputClass} placeholder="0" />
+                  </Field>
+
+                  <Field label="Penanda Kenaikan Harga" hint="Contoh: -1, -2, -3. Isi - bila harga normal.">
+                    <input value={form.priceHikeMarker} onChange={(event) => update("priceHikeMarker", event.target.value)} className={inputClass} placeholder="-" />
                   </Field>
                   
                   <Field label="Harga Total (Otomatis)">

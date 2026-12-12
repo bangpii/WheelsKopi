@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
+import { useBranchOptions } from "@/lib/use-branch-options";
 
 const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
@@ -15,14 +16,21 @@ const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
 export default function WorkPage() {
   const { sellouts: records, setSellouts: setRecords } = useData();
   const can = useCan();
+  const branchOptions = useBranchOptions();
   const [tab, setTab] = useState<"Menunggu Approval" | "Siap Invoice">(
     "Menunggu Approval",
   );
+  const [branchFilter, setBranchFilter] = useState("All");
 
 
   const filtered = useMemo(
-    () => records.filter((row) => row.status === tab),
-    [records, tab],
+    () =>
+      records.filter(
+        (row) =>
+          row.status === tab &&
+          (branchFilter === "All" || row.store === branchFilter),
+      ),
+    [records, tab, branchFilter],
   );
 
   const approve = (id: string) => {
@@ -48,22 +56,35 @@ export default function WorkPage() {
           </p>
         </header>
 
-        <div className="flex items-center gap-2 rounded-xl border border-border bg-card p-1">
-          {(["Menunggu Approval", "Siap Invoice"] as const).map((item) => (
-            <button
-              key={item}
-              type="button"
-              onClick={() => setTab(item)}
-              className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
-                tab === item
-                  ? "bg-primary text-primary-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              {item} (
-              {records.filter((row) => row.status === item).length})
-            </button>
-          ))}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2 rounded-xl border border-border bg-card p-1">
+            {(["Menunggu Approval", "Siap Invoice"] as const).map((item) => (
+              <button
+                key={item}
+                type="button"
+                onClick={() => setTab(item)}
+                className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
+                  tab === item
+                    ? "bg-primary text-primary-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {item} (
+                {records.filter((row) => row.status === item).length})
+              </button>
+            ))}
+          </div>
+          <select
+            value={branchFilter}
+            onChange={(event) => setBranchFilter(event.target.value)}
+            className="rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary/50"
+            aria-label="Filter cabang"
+          >
+            <option value="All">Semua Cabang</option>
+            {branchOptions.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
         </div>
 
         <div className="surface overflow-hidden">

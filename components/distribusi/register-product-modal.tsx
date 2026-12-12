@@ -172,7 +172,6 @@ export function RegisterProductModal({
         const manual = (formData.kodeBarang ?? "").trim();
         if (manual) return manual;
         if (isVelg) {
-          const today = new Date().toISOString().slice(0, 10);
           return buildVelgItemCode({
             merekProduk: formData.merekProduk,
             typeVelg: formData.typeVelg,
@@ -181,7 +180,6 @@ export function RegisterProductModal({
             hole: formData.hole,
             et: formData.et,
             colour: formData.colour,
-            tanggal: today,
           }) || undefined;
         }
         return undefined;

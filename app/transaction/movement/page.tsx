@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { ArrowRightLeft, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
@@ -12,6 +12,7 @@ import {
   type MovementItem,
   type MovementRecord,
 } from "@/lib/transaction-data";
+import { useBranchOptions } from "@/lib/use-branch-options";
 
 const fieldClass =
   "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50";
@@ -36,6 +37,8 @@ export default function MovementPage() {
     storeNames,
   } = useData();
   const can = useCan();
+  const branchOptions = useBranchOptions();
+  const [branchFilter, setBranchFilter] = useState("All");
   const [isOpen, setIsOpen] = useState(false);
   const [form, setForm] = useState<MovementForm>({
     number: "",
@@ -48,6 +51,17 @@ export default function MovementPage() {
   const [qty, setQty] = useState("1");
   const [error, setError] = useState("");
   const keepDraft = useRef(false);
+
+  const filtered = useMemo(
+    () =>
+      records.filter(
+        (row) =>
+          branchFilter === "All" ||
+          row.sourceStore === branchFilter ||
+          row.destinationStore === branchFilter,
+      ),
+    [records, branchFilter],
+  );
 
   const resetForm = () => {
     setForm({
@@ -151,16 +165,29 @@ export default function MovementPage() {
               diambil dari inventory.
             </p>
           </div>
-          {can("movement", "input") && (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={branchFilter}
+              onChange={(event) => setBranchFilter(event.target.value)}
+              className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none focus:border-primary/50"
+              aria-label="Filter cabang"
             >
-              <Plus className="size-4" />
-              Buat Movement
-            </button>
-          )}
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+            {can("movement", "input") && (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
+              >
+                <Plus className="size-4" />
+                Buat Movement
+              </button>
+            )}
+          </div>
         </header>
 
         <div className="surface overflow-hidden">
@@ -177,7 +204,7 @@ export default function MovementPage() {
                 </tr>
               </thead>
               <tbody>
-                {records.length === 0 ? (
+                {filtered.length === 0 ? (
                   <tr>
                     <td
                       colSpan={6}
@@ -187,7 +214,7 @@ export default function MovementPage() {
                     </td>
                   </tr>
                 ) : (
-                  records.map((row) => (
+                  filtered.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-mono font-semibold`}>
                         {row.number}

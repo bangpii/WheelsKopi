@@ -99,17 +99,20 @@ export default function PaymentsPage() {
         </div>
 
         {/* ACTION BAR */}
-        <div className="glow-surface flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between bg-card p-4 rounded-xl border border-border shadow-sm">
-          {can("payment", "input") && (
-            <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
-              <Plus className="size-4" /> Tambah Payment
-            </button>
-          )}
-          
-          <div className="flex items-center gap-2 text-sm">
+        <div className="glow-surface flex flex-col gap-4 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center bg-card p-4 rounded-xl border border-border shadow-sm">
+          <div className="sm:justify-self-start">
+            {can("payment", "input") && (
+              <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
+                <Plus className="size-4" /> Tambah Payment
+              </button>
+            )}
+          </div>
+
+          <div className="flex items-center gap-2 text-sm sm:justify-self-center">
             <span className="text-muted-foreground">Cari:</span>
             <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Cari metode..." />
           </div>
+          <div aria-hidden className="hidden sm:block" />
         </div>
 
         {/* TABEL PAYMENT */}

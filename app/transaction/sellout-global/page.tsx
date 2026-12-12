@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Globe2, Pencil, Plus, Printer, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
@@ -13,6 +13,7 @@ import {
   todayInputDate,
   type SelloutRecord,
 } from "@/lib/transaction-data";
+import { useBranchOptions } from "@/lib/use-branch-options";
 
 const thClass =
   "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
@@ -38,9 +39,16 @@ export default function SelloutGlobalPage() {
     storeNames,
   } = useData();
   const can = useCan();
+  const branchOptions = useBranchOptions();
+  const [branchFilter, setBranchFilter] = useState("All");
   const { form, setForm, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
   const [editing, setEditing] = useState<SelloutRecord | null>(null);
   const [isOpen, setIsOpen] = useState(false);
+
+  const filteredRows = useMemo(
+    () => rows.filter((row) => branchFilter === "All" || row.store === branchFilter),
+    [rows, branchFilter],
+  );
 
   const openCreate = () => {
     setEditing(null);
@@ -129,12 +137,25 @@ export default function SelloutGlobalPage() {
               Revisi transaksi sellout yang gagal atau berubah metode pembayaran pada hari yang sama.
             </p>
           </div>
-          {can("sellout-global", "input") && (
-            <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">
-              <Plus className="size-4" />
-              Create Sellout
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={branchFilter}
+              onChange={(event) => setBranchFilter(event.target.value)}
+              className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none focus:border-primary/50"
+              aria-label="Filter cabang"
+            >
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+            {can("sellout-global", "input") && (
+              <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">
+                <Plus className="size-4" />
+                Create Sellout
+              </button>
+            )}
+          </div>
         </header>
 
         <div className="surface overflow-hidden">
@@ -153,7 +174,7 @@ export default function SelloutGlobalPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {rows.map((row) => (
+                {filteredRows.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-muted/40">
                     <td className={tdClass}>
                       <div className="flex items-center gap-3">

@@ -115,7 +115,7 @@ function productFromPurchaseOrder(po: PurchaseOrderDetail): Product {
     supplier: po.supplier,
     ukuran: [po.wide, po.hole].filter(Boolean).join("/"),
     ring: po.ring,
-    hargaModalAsli: isBan ? po.standarPrice || po.rawPrice || 0 : po.modalPerSet || po.rawPrice || 0,
+    hargaModalAsli: isBan ? po.rawPrice || po.dealerPrice || po.standarPrice || 0 : po.modalPerSet || po.rawPrice || 0,
     hargaModalToko: po.modalToko || po.modalPerSet || 0,
     standarPrice: po.standarPrice || 0,
     stok: po.qty,
@@ -324,7 +324,7 @@ export function applyReceiptToDistribusi(
       nomorBon: po.nomorBon || product.nomorBon,
       standarPrice: po.standarPrice || product.standarPrice || 0,
       hargaModalAsli:
-        (po.category === "Ban" ? po.standarPrice || po.rawPrice || 0 : po.modalPerSet || po.rawPrice || 0) ||
+        (po.category === "Ban" ? po.rawPrice || po.dealerPrice || po.standarPrice || 0 : po.modalPerSet || po.rawPrice || 0) ||
         product.hargaModalAsli,
       shippingFee: pricing.shippingTotal,
       shippingPerSet: pricing.shipFeePerSet,

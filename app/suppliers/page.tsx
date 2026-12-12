@@ -349,27 +349,32 @@ export default function SuppliersPage() {
           <p className="text-sm text-muted-foreground mt-1">Kelola data kontak, legalitas, dan informasi supplier Anda.</p>
         </div>
 
-        <div className="glow-surface flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between bg-card p-4 rounded-xl border border-border shadow-sm">
-          {can("supplier", "input") && (
-            <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
-              <Plus className="size-4" /> Create Supplier
-            </button>
-          )}
-          
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-muted-foreground">Cari:</span>
-            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Cari nama atau kontak..." />
+        <div className="glow-surface flex flex-col gap-4 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center bg-card p-4 rounded-xl border border-border shadow-sm">
+          <div className="sm:justify-self-start">
+            {can("supplier", "input") && (
+              <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
+                <Plus className="size-4" /> Create Supplier
+              </button>
+            )}
           </div>
-          <select
-            value={branch}
-            onChange={(e) => setBranch(e.target.value)}
-            className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all sm:w-64"
-          >
-            <option value="All">Semua Cabang</option>
-            {branchOptions.map((name) => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
+
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-self-center">
+            <div className="flex items-center gap-2 text-sm">
+              <span className="text-muted-foreground">Cari:</span>
+              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Cari nama atau kontak..." />
+            </div>
+            <select
+              value={branch}
+              onChange={(e) => setBranch(e.target.value)}
+              className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all sm:w-64"
+            >
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          </div>
+          <div aria-hidden className="hidden sm:block" />
         </div>
 
         <div className="surface overflow-hidden">

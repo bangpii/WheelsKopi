@@ -22,7 +22,7 @@ interface AuthGateProps {
 
 /** Halaman yang boleh dibuka tanpa login (menerima sesi Administrator dari website lain). */
 // const PUBLIC_PATHS = ["/handoff"];
-const PUBLIC_PATHS = ["/handoff", "/pelanggan"];
+const PUBLIC_PATHS = ["/handoff", "/pelanggan", "/server-error"];
 
 
 

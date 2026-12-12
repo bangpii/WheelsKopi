@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { Geist_Mono, Inter, Poppins } from "next/font/google";
 import { AuthGate } from "../components/auth-gate";
 import { TenantTheme } from "../components/tenant-theme";
+import { ServerHealthWatcher } from "../components/server-health-watcher";
 import { DataProvider } from "@/lib/context/data-context";
 import "./globals.css";
 
@@ -54,6 +55,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       </head>
       <body className="min-h-full bg-background font-sans text-foreground">
         <DataProvider>
+          <ServerHealthWatcher />
           <TenantTheme />
           <Suspense fallback={<div className="min-h-screen bg-background" />}>
             <AuthGate>{children}</AuthGate>

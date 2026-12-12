@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Plus, Wallet, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
@@ -9,6 +9,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { dailySpendFinanceEntry, upsertFinanceLedger } from "@/lib/integration";
+import { useBranchOptions } from "@/lib/use-branch-options";
 import {
   displayDate,
   todayInputDate,
@@ -85,10 +86,20 @@ export default function DailySpendPage() {
   } = useData();
 
   const can = useCan();
+  const branchOptions = useBranchOptions();
+  const [branchFilter, setBranchFilter] = useState("All");
   const [isOpen, setIsOpen] = useState(false);
   const { form, setForm, startCreate, preserveDraft, discardDraft } =
     useModalDraft<SpendForm>(emptyForm);
   const [error, setError] = useState("");
+
+  const filtered = useMemo(
+    () =>
+      records.filter(
+        (row) => branchFilter === "All" || row.store === branchFilter,
+      ),
+    [records, branchFilter],
+  );
 
   const employees = users.filter(
     (user) => user.status === "Aktif" && user.store === form.store,
@@ -226,16 +237,29 @@ export default function DailySpendPage() {
               ada.
             </p>
           </div>
-          {can("daily-spend", "input") && (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={branchFilter}
+              onChange={(event) => setBranchFilter(event.target.value)}
+              className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none focus:border-primary/50"
+              aria-label="Filter cabang"
             >
-              <Plus className="size-4" />
-              Tambah Daily Spend
-            </button>
-          )}
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+            {can("daily-spend", "input") && (
+              <button
+                type="button"
+                onClick={openCreate}
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground"
+              >
+                <Plus className="size-4" />
+                Tambah Daily Spend
+              </button>
+            )}
+          </div>
         </header>
 
         <div className="surface overflow-hidden">
@@ -255,7 +279,7 @@ export default function DailySpendPage() {
                 </tr>
               </thead>
               <tbody>
-                {records.length === 0 ? (
+                {filtered.length === 0 ? (
                   <tr>
                     <td
                       colSpan={9}
@@ -265,7 +289,7 @@ export default function DailySpendPage() {
                     </td>
                   </tr>
                 ) : (
-                  records.map((row) => (
+                  filtered.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={tdClass}>{row.date}</td>
                       <td className={tdClass}>{row.store}</td>

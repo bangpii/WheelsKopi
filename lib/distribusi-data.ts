@@ -180,6 +180,7 @@ export function buildOthersName(values: {
   ring?: string;
   namaBarang?: string;
 }): string {
+  if (values.namaBarang?.trim()) return values.namaBarang.trim();
   if (values.subKategori === "Velg" && values.item) return values.item;
 
   const fallback = [
@@ -217,13 +218,6 @@ export function buildVelgItemCode(values: {
   let seq = "";
   if (values.seq) {
     seq = `#${values.seq}`;
-  } else if (values.tanggal) {
-    const d = new Date(values.tanggal);
-    if (!Number.isNaN(d.getTime())) {
-      const month = d.toLocaleDateString("en-US", { month: "short" });
-      const day = String(d.getDate()).padStart(2, "0");
-      seq = `#${month}${day}01`;
-    }
   }
 
   return [merek, type, ring, wide, hole, et, colour, seq]
@@ -238,18 +232,16 @@ export function formToItem(
   v: DistribusiFormValues,
 ): DistribusiItem {
   const isBan = v.kategori === "Ban";
-  const today = new Date().toISOString().slice(0, 10);
   const isVelg = !isBan && v.subKategori === "Velg";
-  const itemCode = isVelg
-    ? buildVelgItemCode({ ...v, tanggal: v.tanggal || today })
-    : undefined;
+  const itemCode = isVelg ? buildVelgItemCode({ ...v }) : undefined;
 
   // Generate Nama Barang
   let namaBarang = "";
   if (isBan) {
     namaBarang = buildBanName(v);
   } else if (isVelg && itemCode) {
-    namaBarang = itemCode;
+    // Nama yang diketik user tetap dipakai; kode otomatis hanya fallback.
+    namaBarang = v.namaBarang?.trim() || itemCode;
   } else {
     // Untuk Others (Non-Velg) & Sorted
     namaBarang = v.namaBarang?.trim() ||

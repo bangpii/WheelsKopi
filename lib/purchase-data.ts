@@ -15,6 +15,10 @@ export interface PurchaseOrderDetail extends OthersRecord {
   category: PurchaseOrderCategory;
   deliverTo: string;
   invoiceNumber: string;
+  /** Total D'Price (D'Price per unit x Qty). */
+  totalDPrice?: number;
+  /** Penanda kenaikan harga relatif terhadap harga normal (-, -1, -2, ...). */
+  priceHikeMarker?: string;
   rawPriceAfterDisc: number;
   rawsPriceAfterDiskon?: number;
   shippingFeePercent: number;

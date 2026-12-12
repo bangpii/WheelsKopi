@@ -1,6 +1,7 @@
 "use client";
 
 import { readTenantCookie, resolveTenant } from "@/lib/tenant";
+import { redirectToServerError } from "@/lib/server-error";
 
 const API_BASE =
   typeof process !== "undefined" && process.env.NEXT_PUBLIC_API_URL
@@ -121,6 +122,37 @@ export function getWebSocketUrl(): string {
   return API_BASE.replace(/^http/i, "ws").replace(/\/+$/, "") + "/ws";
 }
 
+/**
+ * Cek cepat apakah backend hidup. Endpoint /api/v1/ping bersifat publik dan
+ * tidak menyentuh database, jadi cocok untuk heartbeat.
+ */
+export async function pingApi(timeoutMs = 8000): Promise<boolean> {
+  if (typeof window === "undefined") return true;
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const headers: Record<string, string> = {};
+    if (API_BASE.includes("ngrok")) {
+      headers["ngrok-skip-browser-warning"] = "1";
+    }
+
+    const res = await fetch(`${API_BASE}/api/v1/ping`, {
+      method: "GET",
+      cache: "no-store",
+      signal: controller.signal,
+      headers,
+    });
+
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 type ErrorBody = {
   error?: string;
   code?: string;
@@ -199,10 +231,23 @@ async function fetchJson<T>(
     headersList.set("Authorization", `Bearer ${activeToken}`);
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    headers: headersList,
-  });
+  let res: Response;
+
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      headers: headersList,
+    });
+  } catch (error) {
+    // Backend/laptop mati atau tunnel putus: tampilkan halaman Server Error 500.
+    redirectToServerError();
+    throw error;
+  }
+
+  // Ngrok mengembalikan 502/503/504 saat backend di baliknya tidak hidup.
+  if (res.status === 502 || res.status === 503 || res.status === 504) {
+    redirectToServerError();
+  }
 
   if (
     res.status === 401 &&

@@ -14,6 +14,7 @@ import {
   upsertFinanceLedger,
 } from "@/lib/integration";
 import { type SelloutRecord } from "@/lib/transaction-data";
+import { useBranchOptions } from "@/lib/use-branch-options";
 
 const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
@@ -33,6 +34,8 @@ export default function InvoicePage() {
 
   const can = useCan();
   const tenant = useTenant();
+  const branchOptions = useBranchOptions();
+  const [branchFilter, setBranchFilter] = useState("All");
 
   const [selected, setSelected] = useState<SelloutRecord | null>(null);
   const [service, setService] = useState("0");
@@ -51,9 +54,10 @@ export default function InvoicePage() {
     () =>
       records.filter(
         (row) =>
-          row.status === "Siap Invoice" || row.status === "Sudah Invoice",
+          (row.status === "Siap Invoice" || row.status === "Sudah Invoice") &&
+          (branchFilter === "All" || row.store === branchFilter),
       ),
-    [records],
+    [records, branchFilter],
   );
 
   const openPreview = (row: SelloutRecord) => {
@@ -121,6 +125,20 @@ export default function InvoicePage() {
             Invoice yang sudah di-print tetap bisa diedit oleh backoffice.
           </p>
         </header>
+
+        <div className="flex items-center justify-end">
+          <select
+            value={branchFilter}
+            onChange={(event) => setBranchFilter(event.target.value)}
+            className="rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary/50"
+            aria-label="Filter cabang"
+          >
+            <option value="All">Semua Cabang</option>
+            {branchOptions.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+        </div>
 
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">

@@ -413,8 +413,8 @@ export default function UsersPage() {
           </p>
         </div>
 
-        <GlowCard className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="flex gap-2">
+        <GlowCard className="flex flex-col gap-4 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center bg-card p-4 rounded-xl border border-border shadow-sm">
+          <div className="flex gap-2 sm:justify-self-start">
             {can("user", "input") && (
               <button
                 onClick={handleAddClick}
@@ -433,7 +433,15 @@ export default function UsersPage() {
             )}
           </div>
 
-          <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-self-center">
+            <span className="text-muted-foreground">Cari:</span>
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+              placeholder="Cari nama atau email..."
+            />
             <select
               value={storeFilter}
               onChange={(e) => setStoreFilter(e.target.value)}
@@ -447,15 +455,8 @@ export default function UsersPage() {
                 </option>
               ))}
             </select>
-            <span className="text-muted-foreground">Cari:</span>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
-              placeholder="Cari nama atau email..."
-            />
           </div>
+          <div aria-hidden className="hidden sm:block" />
         </GlowCard>
 
         <GlowCard className="surface overflow-hidden">

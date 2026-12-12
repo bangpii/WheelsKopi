@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Pencil, Trash2, Wallet, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
@@ -12,6 +12,7 @@ import {
   displayDate,
   type DailySpendItemRecord,
 } from "@/lib/transaction-data";
+import { useBranchOptions } from "@/lib/use-branch-options";
 
 const thClass =
   "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
@@ -26,10 +27,17 @@ const emptyForm = { number: "", date: "", store: "", total: 0 };
 export default function DailySpendGlobalPage() {
   const { dailySpends: rows, setDailySpends: setRows, storeNames } = useData();
   const can = useCan();
+  const branchOptions = useBranchOptions();
+  const [branchFilter, setBranchFilter] = useState("All");
   const [editing, setEditing] = useState<DailySpendItemRecord | null>(null);
   const { form, setForm, startEdit, preserveDraft, discardDraft } =
     useModalDraft(emptyForm);
   const draftRowId = useRef<string | null>(null);
+
+  const filteredRows = useMemo(
+    () => rows.filter((row) => branchFilter === "All" || row.store === branchFilter),
+    [rows, branchFilter],
+  );
 
   const openEdit = (row: DailySpendItemRecord) => {
     setEditing(row);
@@ -103,6 +111,20 @@ export default function DailySpendGlobalPage() {
           </p>
         </header>
 
+        <div className="flex items-center justify-end">
+          <select
+            value={branchFilter}
+            onChange={(event) => setBranchFilter(event.target.value)}
+            className="rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary/50"
+            aria-label="Filter cabang"
+          >
+            <option value="All">Semua Cabang</option>
+            {branchOptions.map((name) => (
+              <option key={name} value={name}>{name}</option>
+            ))}
+          </select>
+        </div>
+
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[860px] text-left">
@@ -117,7 +139,7 @@ export default function DailySpendGlobalPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {rows.map((row) => (
+                {filteredRows.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-muted/40">
                     <td className={tdClass}>
                       <div className="flex items-center gap-3">

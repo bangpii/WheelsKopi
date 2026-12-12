@@ -452,16 +452,18 @@ export default function StoresPage() {
         {tenantError && <TenantHandoffError message={tenantError} />}
 
         {/* ACTION BAR */}
-        <div className="glow-surface flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
-          {can("store", "input") ? (
-            <button onClick={handleAddClick} className="flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
-              <Plus className="size-4" /> Create
-            </button>
-          ) : (
-            <span />
-          )}
+        <div className="glow-surface flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center">
+          <div className="sm:justify-self-start">
+            {can("store", "input") ? (
+              <button onClick={handleAddClick} className="flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
+                <Plus className="size-4" /> Create
+              </button>
+            ) : (
+              <span />
+            )}
+          </div>
 
-          <div className="relative w-full sm:w-72">
+          <div className="relative w-full sm:w-72 sm:justify-self-center">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
@@ -471,6 +473,7 @@ export default function StoresPage() {
               className="w-full rounded-lg border border-border bg-background py-2 pr-3 pl-9 text-sm outline-none transition-all focus:border-primary focus:ring-1 focus:ring-primary"
             />
           </div>
+          <div aria-hidden className="hidden sm:block" />
         </div>
 
         {/* TABEL */}

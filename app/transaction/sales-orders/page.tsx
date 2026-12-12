@@ -5,9 +5,7 @@ import { Search } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
-
-const fieldClass =
-  "rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50";
+import { useBranchOptions } from "@/lib/use-branch-options";
 
 const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
@@ -15,7 +13,8 @@ const thClass =
 const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
 
 export default function SalesOrdersPage() {
-  const { sellouts: records, storeNames } = useData();
+  const { sellouts: records } = useData();
+  const branchOptions = useBranchOptions();
   const [search, setSearch] = useState("");
   const [store, setStore] = useState("Semua Store");
 
@@ -61,17 +60,17 @@ export default function SalesOrdersPage() {
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
                 placeholder="Cari customer, nomor, mobil..."
-                className={`${fieldClass} w-full pl-9`}
+                className="field-input w-full pl-9"
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={store}
                 onChange={(event) => setStore(event.target.value)}
-                className={fieldClass}
+                className="field-select"
               >
-                <option>Semua Store</option>
-                {storeNames.map((name) => (
+                <option value="Semua Store">Semua Cabang</option>
+                {branchOptions.map((name) => (
                   <option key={name}>{name}</option>
                 ))}
               </select>

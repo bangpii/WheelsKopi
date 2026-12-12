@@ -19,10 +19,12 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
+import { useBranchOptions } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 
 export default function ProfitPage() {
-  const { products, sellouts, storeNames } = useData();
+  const { products, sellouts } = useData();
+  const branchOptions = useBranchOptions();
   const [activeTab, setActiveTab] = useState<"Ban" | "Others" | "Sorted">("Ban");
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
 
@@ -200,8 +202,8 @@ export default function ProfitPage() {
                     className="h-full w-full min-w-[190px] bg-transparent text-sm outline-none cursor-pointer"
                     title="Pilih toko cabang"
                   >
-                    <option value="Semua Toko">Semua Toko</option>
-                    {storeNames.map((name) => (
+                    <option value="Semua Toko">Semua Cabang</option>
+                    {branchOptions.map((name) => (
                       <option key={name} value={name}>{name}</option>
                     ))}
                   </select>

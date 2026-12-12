@@ -15,6 +15,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
+import { useBranchOptions } from "@/lib/use-branch-options";
 import { useCan } from "@/lib/permissions";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
@@ -98,6 +99,7 @@ export default function FinanceStorePage() {
   } = useData();
   const can = useCan();
   const [store, setStore] = useState("Semua Store");
+  const branchOptions = useBranchOptions();
   const [date, setDate] = useState("");
   const [isOpen, setIsOpen] = useState(false);
   const [editing, setEditing] = useState<FinanceStoreDayRecord | null>(null);
@@ -319,10 +321,10 @@ export default function FinanceStorePage() {
             <select
               value={store}
               onChange={(event) => setStore(event.target.value)}
-              className={fieldClass}
+              className="field-select"
             >
-              <option>Semua Store</option>
-              {storeNames.map((name) => (
+              <option value="Semua Store">Semua Cabang</option>
+              {branchOptions.map((name) => (
                 <option key={name}>{name}</option>
               ))}
             </select>

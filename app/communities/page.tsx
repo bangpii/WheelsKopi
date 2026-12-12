@@ -5,6 +5,7 @@ import { Plus, Edit, Trash2, X, History, Users } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
+import { useBranchOptions } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 
@@ -26,7 +27,7 @@ interface CommunityFormData {
 const emptyForm: CommunityFormData = { name: "", leader: "", status: "Aktif" };
 
 export default function CommunitiesPage() {
-  const { communities, setCommunities, storeNames } = useData();
+  const { communities, setCommunities } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("All");
@@ -89,7 +90,7 @@ export default function CommunitiesPage() {
     discardDraft();
   };
 
-  const branchOptions = Array.from(new Set(storeNames.filter((name) => name.trim() !== "")));
+  const branchOptions = useBranchOptions();
 
   const filteredCommunities = communities.filter(
     (c) => {
@@ -110,8 +111,8 @@ export default function CommunitiesPage() {
         </div>
 
         {/* ACTION BAR */}
-        <div className="glow-surface flex flex-col gap-4 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="sm:justify-self-start">
+        <div className="glow-surface flex flex-col gap-3 bg-card p-4 rounded-xl border border-border shadow-sm sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="sm:shrink-0">
             {can("community", "input") && (
               <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm">
                 <Plus className="size-4" /> Create
@@ -119,15 +120,15 @@ export default function CommunitiesPage() {
             )}
           </div>
 
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-self-center">
-            <div className="flex items-center gap-2 text-sm">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
+            <div className="flex w-full items-center gap-2 text-sm sm:w-auto">
               <span className="text-muted-foreground">Cari:</span>
-              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Cari komunitas..." />
+              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="field-input w-full sm:w-64" placeholder="Cari komunitas..." />
             </div>
             <select
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all sm:w-64"
+              className="field-select w-full sm:ml-auto sm:w-64"
             >
               <option value="All">Semua Cabang</option>
               {branchOptions.map((name) => (
@@ -135,23 +136,22 @@ export default function CommunitiesPage() {
               ))}
             </select>
           </div>
-          <div aria-hidden className="hidden sm:block" />
-        </div>
+          </div>
 
         {/* TABEL COMMUNITY */}
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/50 text-xs uppercase text-muted-foreground border-b border-border">
+            <table className="w-full min-w-[760px] text-left text-sm">
+              <thead className="border-b border-border bg-muted/40">
                 <tr>
-                  <th className="px-5 py-4 font-semibold">Nama Komunitas</th>
-                  <th className="px-5 py-4 font-semibold">Leader / PIC</th>
-                  <th className="px-5 py-4 font-semibold">Status</th>
-                  <th className="px-5 py-4 font-semibold">Created At</th>
-                  <th className="px-5 py-4 font-semibold text-center">Action</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Nama Komunitas</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Leader / PIC</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Status</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Created At</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border/70">
                 {filteredCommunities.map((c) => (
                   <tr key={c.id} className="hover:bg-muted/30 transition-colors">
                     <td className="px-5 py-4 font-medium text-foreground flex items-center gap-2">

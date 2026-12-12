@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import type { ReactNode } from "react";
+import { PelangganCartProvider } from "@/pelanggan/cart-context";
+import { PelangganCart } from "@/pelanggan/pelanggan-cart";
 import { PelangganHeader } from "@/pelanggan/pelanggan-header";
 
 export const metadata: Metadata = {
@@ -10,9 +12,10 @@ export const metadata: Metadata = {
 
 export default function PelangganLayout({ children }: { children: ReactNode }) {
   return (
-    <>
+    <PelangganCartProvider>
       <PelangganHeader />
       {children}
-    </>
+      <PelangganCart />
+    </PelangganCartProvider>
   );
 }

@@ -99,8 +99,8 @@ export default function PaymentsPage() {
         </div>
 
         {/* ACTION BAR */}
-        <div className="glow-surface flex flex-col gap-4 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="sm:justify-self-start">
+        <div className="glow-surface flex flex-col gap-3 bg-card p-4 rounded-xl border border-border shadow-sm sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="sm:shrink-0">
             {can("payment", "input") && (
               <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
                 <Plus className="size-4" /> Tambah Payment
@@ -108,26 +108,25 @@ export default function PaymentsPage() {
             )}
           </div>
 
-          <div className="flex items-center gap-2 text-sm sm:justify-self-center">
+          <div className="flex w-full items-center gap-2 text-sm sm:w-auto">
             <span className="text-muted-foreground">Cari:</span>
-            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Cari metode..." />
+            <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="field-input w-full sm:w-64" placeholder="Cari metode..." />
           </div>
-          <div aria-hidden className="hidden sm:block" />
-        </div>
+          </div>
 
         {/* TABEL PAYMENT */}
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead className="border-b border-border bg-muted/40">
                 <tr>
-                  <th className="px-5 py-4 font-semibold">Nama Alat Pembayaran</th>
-                  <th className="px-5 py-4 font-semibold">Status</th>
-                  <th className="px-5 py-4 font-semibold">Dibuat Pada</th>
-                  <th className="px-5 py-4 font-semibold text-center">Action</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Nama Alat Pembayaran</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Status</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Dibuat Pada</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border/70">
                 {filteredPayments.map((p) => (
                   <tr key={p.id} className="hover:bg-muted/30 transition-colors">
                     <td className="px-5 py-4 font-medium text-foreground flex items-center gap-2">

@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
+import { useBranchOptions } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 import { buildReportData } from "@/lib/report-data";
 
@@ -18,7 +19,8 @@ const thClass =
 const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 
 export default function ReportSelloutPage() {
-  const { sellouts, products, dailySpends, storeNames } = useData();
+  const { sellouts, products, dailySpends } = useData();
+  const branchOptions = useBranchOptions();
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
 
   const filteredSellouts = useMemo(
@@ -88,10 +90,10 @@ export default function ReportSelloutPage() {
             <select
               value={selectedStore}
               onChange={(e) => setSelectedStore(e.target.value)}
-              className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none sm:w-56"
+              className="field-select w-full sm:w-56"
             >
-              <option value="Semua Toko">Semua Toko</option>
-              {storeNames.map((s) => (
+              <option value="Semua Toko">Semua Cabang</option>
+              {branchOptions.map((s) => (
                 <option key={s} value={s}>{s}</option>
               ))}
             </select>

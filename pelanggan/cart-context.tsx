@@ -1,0 +1,203 @@
+"use client";
+
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import type { ReactNode } from "react";
+import { storefrontProducts } from "./data";
+import type { StorefrontProduct } from "./data";
+
+interface CartLine {
+  productId: string;
+  qty: number;
+}
+
+export interface CartItem {
+  product: StorefrontProduct;
+  qty: number;
+  lineTotal: number;
+}
+
+interface PelangganCartContextValue {
+  items: CartItem[];
+  count: number;
+  subtotal: number;
+  isOpen: boolean;
+  orderId: string | null;
+  openCart: () => void;
+  closeCart: () => void;
+  checkout: () => void;
+  addItem: (productId: string, qty?: number) => void;
+  setQty: (productId: string, qty: number) => void;
+  removeItem: (productId: string) => void;
+  clearCart: () => void;
+  qtyOf: (productId: string) => number;
+}
+
+const PelangganCartContext = createContext<PelangganCartContextValue | null>(null);
+
+export function PelangganCartProvider({ children }: { children: ReactNode }) {
+  const [lines, setLines] = useState<CartLine[]>([]);
+  const [isOpen, setIsOpen] = useState(false);
+  const [orderId, setOrderId] = useState<string | null>(null);
+
+  const openCart = useCallback(() => setIsOpen(true), []);
+  const closeCart = useCallback(() => {
+    setIsOpen(false);
+    setOrderId(null);
+  }, []);
+
+  const checkout = useCallback(() => {
+    if (lines.length === 0) {
+      return;
+    }
+
+    setOrderId(`WK-${Date.now().toString().slice(-6)}`);
+    setLines([]);
+  }, [lines]);
+
+  const addItem = useCallback((productId: string, qty = 1) => {
+    const product = storefrontProducts.find((item) => item.id === productId);
+
+    if (!product || product.stock <= 0) {
+      return;
+    }
+
+    setLines((current) => {
+      const existing = current.find((line) => line.productId === productId);
+
+      if (!existing) {
+        return [...current, { productId, qty: Math.min(qty, product.stock) }];
+      }
+
+      return current.map((line) =>
+        line.productId === productId
+          ? { ...line, qty: Math.min(line.qty + qty, product.stock) }
+          : line,
+      );
+    });
+
+    setIsOpen(true);
+  }, []);
+
+  const setQty = useCallback((productId: string, qty: number) => {
+    const product = storefrontProducts.find((item) => item.id === productId);
+
+    if (!product) {
+      return;
+    }
+
+    setLines((current) => {
+      if (qty <= 0) {
+        return current.filter((line) => line.productId !== productId);
+      }
+
+      return current.map((line) =>
+        line.productId === productId
+          ? { ...line, qty: Math.min(qty, product.stock) }
+          : line,
+      );
+    });
+  }, []);
+
+  const removeItem = useCallback((productId: string) => {
+    setLines((current) => current.filter((line) => line.productId !== productId));
+  }, []);
+
+  const clearCart = useCallback(() => setLines([]), []);
+
+  const qtyOf = useCallback(
+    (productId: string) => lines.find((line) => line.productId === productId)?.qty ?? 0,
+    [lines],
+  );
+
+  const items = useMemo<CartItem[]>(
+    () =>
+      lines.flatMap((line) => {
+        const product = storefrontProducts.find((item) => item.id === line.productId);
+
+        if (!product) {
+          return [];
+        }
+
+        return [{ product, qty: line.qty, lineTotal: product.price * line.qty }];
+      }),
+    [lines],
+  );
+
+  const count = useMemo(() => items.reduce((total, item) => total + item.qty, 0), [items]);
+  const subtotal = useMemo(() => items.reduce((total, item) => total + item.lineTotal, 0), [items]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setIsOpen(false);
+        setOrderId(null);
+      }
+    };
+
+    const previousOverflow = document.body.style.overflow;
+
+    document.body.style.overflow = "hidden";
+    document.addEventListener("keydown", onKeyDown);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [isOpen]);
+
+  const value = useMemo<PelangganCartContextValue>(
+    () => ({
+      items,
+      count,
+      subtotal,
+      isOpen,
+      orderId,
+      openCart,
+      closeCart,
+      checkout,
+      addItem,
+      setQty,
+      removeItem,
+      clearCart,
+      qtyOf,
+    }),
+    [
+      items,
+      count,
+      subtotal,
+      isOpen,
+      orderId,
+      openCart,
+      closeCart,
+      checkout,
+      addItem,
+      setQty,
+      removeItem,
+      clearCart,
+      qtyOf,
+    ],
+  );
+
+  return <PelangganCartContext.Provider value={value}>{children}</PelangganCartContext.Provider>;
+}
+
+export function usePelangganCart(): PelangganCartContextValue {
+  const context = useContext(PelangganCartContext);
+
+  if (!context) {
+    throw new Error("usePelangganCart harus dipakai di dalam PelangganCartProvider.");
+  }
+
+  return context;
+}

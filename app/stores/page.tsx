@@ -452,8 +452,8 @@ export default function StoresPage() {
         {tenantError && <TenantHandoffError message={tenantError} />}
 
         {/* ACTION BAR */}
-        <div className="glow-surface flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center">
-          <div className="sm:justify-self-start">
+        <div className="glow-surface flex flex-col gap-3 rounded-xl border border-border bg-card p-4 shadow-sm sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="sm:shrink-0">
             {can("store", "input") ? (
               <button onClick={handleAddClick} className="flex items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
                 <Plus className="size-4" /> Create
@@ -463,34 +463,33 @@ export default function StoresPage() {
             )}
           </div>
 
-          <div className="relative w-full sm:w-72 sm:justify-self-center">
+          <div className="relative w-full sm:w-72">
             <Search className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Cari toko, alamat, atau wilayah..."
-              className="w-full rounded-lg border border-border bg-background py-2 pr-3 pl-9 text-sm outline-none transition-all focus:border-primary focus:ring-1 focus:ring-primary"
+              className="field-input w-full pl-9"
             />
           </div>
-          <div aria-hidden className="hidden sm:block" />
-        </div>
+          </div>
 
         {/* TABEL */}
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[920px] text-left text-sm">
-              <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+              <thead className="border-b border-border bg-muted/40">
                 <tr>
-                  <th className="px-5 py-4 font-semibold">Store</th>
-                  <th className="px-5 py-4 font-semibold">Lokasi</th>
-                  <th className="px-5 py-4 font-semibold">Status</th>
-                  <th className="px-5 py-4 font-semibold">Contact</th>
-                  <th className="px-5 py-4 font-semibold">Surat Toko</th>
-                  <th className="px-5 py-4 font-semibold text-center">Action</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Store</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Lokasi</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Status</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Contact</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Surat Toko</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border/70">
                 {filteredStores.map((s) => {
                   const tenant = tenantFromStore(s);
                   const isCurrent = tenant.id === currentTenant.id;

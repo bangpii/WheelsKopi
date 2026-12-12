@@ -5,6 +5,7 @@ import { Plus, Edit, Trash2, X, Search } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
+import { useBranchOptions } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 
@@ -27,7 +28,7 @@ const emptyForm = {
 
 export default function LibraryCarsPage() {
   // PERBAIKAN: Gunakan array kosong jika initialCars tidak ada
-  const { libraryCars: cars, setLibraryCars: setCars, storeNames } = useData();
+  const { libraryCars: cars, setLibraryCars: setCars } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("All");
@@ -100,7 +101,7 @@ export default function LibraryCarsPage() {
     discardDraft();
   };
 
-  const branchOptions = Array.from(new Set(storeNames.filter((name) => name.trim() !== "")));
+  const branchOptions = useBranchOptions();
 
   const filteredCars = cars.filter(
     (c) => {
@@ -134,8 +135,8 @@ export default function LibraryCarsPage() {
         </div>
 
         {/* ACTION BAR */}
-        <div className="glow-surface flex flex-col gap-4 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="flex gap-2 sm:justify-self-start">
+        <div className="glow-surface flex flex-col gap-3 bg-card p-4 rounded-xl border border-border shadow-sm sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex shrink-0 gap-2">
             {can("library", "input") && (
               <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm">
                 <Plus className="size-4" /> Create
@@ -146,15 +147,15 @@ export default function LibraryCarsPage() {
             </button>
           </div>
           
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-self-center">
-            <div className="flex items-center gap-2 text-sm">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
+            <div className="flex w-full items-center gap-2 text-sm sm:w-auto">
               <span className="text-muted-foreground">Cari:</span>
-              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all" placeholder="Merk atau tipe mobil..." />
+              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="field-input w-full sm:w-64" placeholder="Merk atau tipe mobil..." />
             </div>
             <select
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
-              className="rounded-lg border border-border bg-background px-3 py-2 text-sm outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all sm:w-64"
+              className="field-select w-full sm:ml-auto sm:w-64"
             >
               <option value="All">Semua Cabang</option>
               {branchOptions.map((name) => (
@@ -162,26 +163,25 @@ export default function LibraryCarsPage() {
               ))}
             </select>
           </div>
-          <div aria-hidden className="hidden sm:block" />
-        </div>
+          </div>
 
         {/* TABEL CAR */}
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/50 text-xs uppercase text-muted-foreground border-b border-border">
+            <table className="w-full min-w-[1080px] text-left text-sm">
+              <thead className="border-b border-border bg-muted/40">
                 <tr>
-                  <th className="px-4 py-4 font-semibold">Merk</th>
-                  <th className="px-4 py-4 font-semibold">Type</th>
-                  <th className="px-4 py-4 font-semibold">Pcd</th>
-                  <th className="px-4 py-4 font-semibold">Cb</th>
-                  <th className="px-4 py-4 font-semibold">Et</th>
-                  <th className="px-4 py-4 font-semibold w-48">Size Ban</th>
-                  <th className="px-4 py-4 font-semibold w-48">Size Velg</th>
-                  <th className="px-4 py-4 font-semibold text-center">Action</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Merk</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Type</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Pcd</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Cb</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Et</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground w-48">Size Ban</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground w-48">Size Velg</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border/70">
                 {filteredCars.map((c) => (
                   <tr key={c.id} className="hover:bg-muted/30 transition-colors">
                     <td className="px-4 py-4 font-medium text-foreground align-top">{c.merk}</td>

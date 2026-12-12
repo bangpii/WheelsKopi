@@ -16,6 +16,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useCan } from "@/lib/permissions";
+import { useBranchOptions } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData, type Product } from "@/lib/context/data-context";
 
@@ -37,7 +38,7 @@ function basePriceLabel(category: CategoryFilter) {
 }
 
 export default function ProductsPage() {
-  const { products, setProducts, storeNames } = useData();
+  const { products, setProducts } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("Semua");
@@ -45,9 +46,7 @@ export default function ProductsPage() {
   const [viewProduct, setViewProduct] = useState<Product | null>(null);
   const [mounted, setMounted] = useState(false);
 
-  const branchOptions = Array.from(
-    new Set(storeNames.filter((name) => name.trim() !== "")),
-  );
+  const branchOptions = useBranchOptions();
   
   const canDelete = can("product", "delete");
   const canEdit = can("product", "edit");
@@ -145,7 +144,7 @@ export default function ProductsPage() {
             <select
               value={branch}
               onChange={(event) => setBranch(event.target.value)}
-              className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-ring/30 sm:w-44"
+              className="field-select w-full sm:w-44"
             >
               <option value="All">Semua Cabang</option>
               {branchOptions.map((name) => (
@@ -157,7 +156,7 @@ export default function ProductsPage() {
             <select
               value={category}
               onChange={(event) => setCategory(event.target.value as CategoryFilter)}
-              className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-ring/30 sm:w-44"
+              className="field-select w-full sm:w-44"
             >
               {CATEGORY_OPTIONS.map((option) => (
                 <option key={option} value={option}>

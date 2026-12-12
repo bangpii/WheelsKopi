@@ -18,18 +18,13 @@ import {
 } from "lucide-react";
 import { AosInit } from "@/components/aos-init";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { usePelangganCart } from "./cart-context";
 import {
   PELANGGAN_BASE,
-  PELANGGAN_CART_HREF,
   PELANGGAN_NAV,
   PELANGGAN_SHOP_HREF,
   PELANGGAN_WHATSAPP_URL,
 } from "./nav";
-
-interface PelangganHeaderProps {
-  /** Jumlah item di keranjang (sementara 0 sampai fitur keranjang dibuat). */
-  cartCount?: number;
-}
 
 interface NavAnchorProps {
   href: string;
@@ -74,9 +69,10 @@ function isActivePath(pathname: string, href: string): boolean {
 
 const CLOSE_DELAY_MS = 140;
 
-export function PelangganHeader({ cartCount = 0 }: PelangganHeaderProps) {
+export function PelangganHeader() {
   const pathname = usePathname();
   const router = useRouter();
+  const { count: cartCount, openCart } = usePelangganCart();
 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [mobileExpanded, setMobileExpanded] = useState<string | null>(null);
@@ -210,7 +206,7 @@ export function PelangganHeader({ cartCount = 0 }: PelangganHeaderProps) {
     }
 
     closeAll();
-    router.push(`${PELANGGAN_SHOP_HREF}?q=${encodeURIComponent(keyword)}`);
+    router.push(`${PELANGGAN_BASE}?q=${encodeURIComponent(keyword)}#produk`);
   };
 
   const iconButton =
@@ -341,9 +337,12 @@ export function PelangganHeader({ cartCount = 0 }: PelangganHeaderProps) {
 
             <ThemeToggle />
 
-            <Link
-              href={PELANGGAN_CART_HREF}
-              onClick={closeAll}
+            <button
+              type="button"
+              onClick={() => {
+                closeAll();
+                openCart();
+              }}
               aria-label={cartCount > 0 ? `Keranjang, ${cartCount} item` : "Keranjang kosong"}
               className={iconButton}
             >
@@ -353,7 +352,7 @@ export function PelangganHeader({ cartCount = 0 }: PelangganHeaderProps) {
                   {cartCount > 99 ? "99+" : cartCount}
                 </span>
               )}
-            </Link>
+            </button>
 
             <Link
               href={PELANGGAN_SHOP_HREF}

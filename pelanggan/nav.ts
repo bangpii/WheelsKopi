@@ -40,7 +40,7 @@ export const PELANGGAN_WHATSAPP_URL = `https://wa.me/6280000000000?text=${encode
 )}`;
 
 /** Halaman tujuan tombol belanja utama. */
-export const PELANGGAN_SHOP_HREF = `${PELANGGAN_BASE}/produk`;
+export const PELANGGAN_SHOP_HREF = `${PELANGGAN_BASE}#produk`;
 
 /** Halaman keranjang. */
 export const PELANGGAN_CART_HREF = `${PELANGGAN_BASE}/keranjang`;

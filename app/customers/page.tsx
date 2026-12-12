@@ -6,16 +6,17 @@ import { AppShell } from "@/components/app-shell";
 import { customerTypes, type CustomerRecord } from "@/lib/warehouse-data";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
+import { useBranchOptions } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 
 const thClass =
-  "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
+  "whitespace-nowrap px-5 py-3.5 text-left text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase";
 
-const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
+const tdClass = "whitespace-nowrap px-5 py-4 text-sm";
 
 const fieldClass =
-  "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-ring/30";
+  "field-input w-full";
 
 const emptyForm = {
   name: "",
@@ -27,7 +28,7 @@ const emptyForm = {
 };
 
 export default function CustomersPage() {
-  const { customers, setCustomers, storeNames } = useData();
+  const { customers, setCustomers } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("All");
@@ -36,7 +37,7 @@ export default function CustomersPage() {
   const [viewing, setViewing] = useState<CustomerRecord | null>(null);
   const [isOpen, setIsOpen] = useState(false);
 
-  const branchOptions = Array.from(new Set(storeNames.filter((name) => name.trim() !== "")));
+  const branchOptions = useBranchOptions();
 
   const keyword = search.trim().toLowerCase();
 
@@ -118,8 +119,8 @@ export default function CustomersPage() {
           </p>
         </header>
 
-        <div className="surface flex flex-col gap-3 p-4 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center">
-          <div className="sm:justify-self-start">
+        <div className="surface flex flex-col gap-3 p-4 sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="sm:shrink-0">
             {can("customer", "input") && (
               <button
                 type="button"
@@ -131,7 +132,7 @@ export default function CustomersPage() {
               </button>
             )}
           </div>
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-self-center">
+          <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
             <div className="relative w-full sm:w-80">
               <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
@@ -144,7 +145,7 @@ export default function CustomersPage() {
             <select
               value={branch}
               onChange={(e) => setBranch(e.target.value)}
-              className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30 sm:w-64"
+              className="field-select w-full sm:ml-auto sm:w-64"
             >
               <option value="All">Semua Cabang</option>
               {branchOptions.map((name) => (
@@ -152,13 +153,12 @@ export default function CustomersPage() {
               ))}
             </select>
           </div>
-          <div aria-hidden className="hidden sm:block" />
-        </div>
+          </div>
 
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[980px] text-left">
-              <thead className="border-b border-border bg-muted/60">
+              <thead className="border-b border-border bg-muted/40">
                 <tr>
                   <th className={thClass}>Customer</th>
                   <th className={thClass}>Tipe</th>

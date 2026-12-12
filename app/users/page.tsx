@@ -21,6 +21,7 @@ import { isBackdropClick } from "@/lib/modal";
 import { isApiMode, uploadMedia } from "@/lib/api";
 import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
+import { useBranchOptions } from "@/lib/use-branch-options";
 import type { UserRecord as User } from "@/lib/master-data";
 
 interface UserFormData {
@@ -108,7 +109,8 @@ export default function UsersPage() {
   const isAdministrator = useIsAdministrator();
   const tenant = useTenant();
   const [search, setSearch] = useState("");
-  const [storeFilter, setStoreFilter] = useState("all");
+  const [storeFilter, setStoreFilter] = useState("All");
+  const branchOptions = useBranchOptions();
 
   const tenantStoreName = stores.find(
     (store) =>
@@ -124,6 +126,11 @@ export default function UsersPage() {
   const assignableStoreNames =
     tenant.kind === "pusat" || !tenantStoreName
       ? storeNames
+      : [tenantStoreName];
+
+  const branchFilterOptions =
+    tenant.kind === "pusat" || !tenantStoreName
+      ? branchOptions
       : [tenantStoreName];
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -373,7 +380,7 @@ export default function UsersPage() {
 
   const filteredUsers = visibleUsers.filter((u) => {
     const keyword = search.toLowerCase();
-    const matchStore = storeFilter === "all" || u.store === storeFilter;
+    const matchStore = storeFilter === "All" || u.store === storeFilter;
 
     const matchSearch =
       u.name.toLowerCase().includes(keyword) ||
@@ -413,8 +420,8 @@ export default function UsersPage() {
           </p>
         </div>
 
-        <GlowCard className="flex flex-col gap-4 sm:grid sm:grid-cols-[1fr_auto_1fr] sm:items-center bg-card p-4 rounded-xl border border-border shadow-sm">
-          <div className="flex gap-2 sm:justify-self-start">
+        <GlowCard className="flex flex-col gap-3 bg-card p-4 rounded-xl border border-border shadow-sm sm:flex-row sm:flex-wrap sm:items-center">
+          <div className="flex shrink-0 gap-2">
             {can("user", "input") && (
               <button
                 onClick={handleAddClick}
@@ -433,54 +440,53 @@ export default function UsersPage() {
             )}
           </div>
 
-          <div className="flex flex-col gap-2 text-sm sm:flex-row sm:items-center sm:justify-self-center">
+          <div className="flex w-full flex-col gap-2 text-sm sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
             <span className="text-muted-foreground">Cari:</span>
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+              className="field-input w-full sm:w-64"
               placeholder="Cari nama atau email..."
             />
             <select
               value={storeFilter}
               onChange={(e) => setStoreFilter(e.target.value)}
-              className="rounded-lg border border-border bg-background px-3 py-2 outline-none focus:border-primary focus:ring-1 focus:ring-primary transition-all"
+              className="field-select w-full sm:ml-auto sm:w-56"
               aria-label="Filter cabang"
             >
-              <option value="all">Semua Cabang</option>
-              {assignableStoreNames.map((store) => (
+              <option value="All">Semua Cabang</option>
+              {branchFilterOptions.map((store) => (
                 <option key={store} value={store}>
                   {store}
                 </option>
               ))}
             </select>
           </div>
-          <div aria-hidden className="hidden sm:block" />
-        </GlowCard>
+          </GlowCard>
 
         <GlowCard className="surface overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead className="bg-muted/50 text-xs uppercase text-muted-foreground">
+            <table className="w-full min-w-[1100px] text-left text-sm">
+              <thead className="border-b border-border bg-muted/40">
                 <tr>
-                  <th className="px-5 py-4 font-semibold">Nama / Username</th>
-                  <th className="px-5 py-4 font-semibold">Role Permission</th>
-                  <th className="px-5 py-4 font-semibold">Kontak</th>
-                  <th className="px-5 py-4 font-semibold">Store</th>
-                  <th className="px-5 py-4 font-semibold">Gaji</th>
-                  <th className="px-5 py-4 font-semibold text-center">
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Nama / Username</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Role Permission</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Kontak</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Store</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Gaji</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">
                     Foto KTP
                   </th>
-                  <th className="px-5 py-4 font-semibold text-center">
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">
                     Status
                   </th>
-                  <th className="px-5 py-4 font-semibold text-center">
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">
                     Action
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border">
+              <tbody className="divide-y divide-border/70">
                 {filteredUsers.map((user) => (
                   <tr
                     key={user.id}

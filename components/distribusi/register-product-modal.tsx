@@ -6,7 +6,7 @@ import {
   Box, Check, Disc3, ImagePlus, PackagePlus, X, Layers
 } from "lucide-react";
 import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-data";
-import { othersCategories, buildVelgItemCode } from "@/lib/distribusi-data";
+import { buildVelgItemCode } from "@/lib/distribusi-data";
 import type { Product } from "@/lib/context/data-context";
 
 interface RegisterProductModalProps {
@@ -86,7 +86,7 @@ function createInitialForm(initialData: Product | null | undefined, suppliers: {
 }
 
 export function RegisterProductModal({
-  suppliers, stores = [], defaultStore = "", categories = [...othersCategories], sortedCategories = [], initialSubKategori, initialData,
+  suppliers, stores = [], defaultStore = "", categories = [], sortedCategories = [], initialSubKategori, initialData,
   banData = {}, ringData = [], onClose, onSubmit,
 }: RegisterProductModalProps) {
   const [formData, setFormData] = useState<DistribusiFormValues>(() => createInitialForm(initialData, suppliers, initialSubKategori, defaultStore || (stores.length === 1 ? stores[0] : "")));
@@ -103,7 +103,7 @@ export function RegisterProductModal({
 
   const switchCategory = (kategori: DistribusiCategory) => {
     const patch: Partial<DistribusiFormValues> = { kategori };
-    if (kategori === "Others" && !formData.subKategori) patch.subKategori = categories[0] || "Velg";
+    if (kategori === "Others" && !formData.subKategori) patch.subKategori = categories[0] || "";
     if (kategori === "Sorted" && !formData.subKategori) patch.subKategori = sortedCategories[0] || "";
     update(patch);
   };

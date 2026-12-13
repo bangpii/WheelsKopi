@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, Suspense } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, Suspense } from "react";
 import type { ChangeEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -13,11 +13,29 @@ import { ProductDetailModal } from "@/components/distribusi/product-detail-modal
 import { rupiah } from "@/lib/dashboard-data";
 import { useData, toProduct, type Product } from "@/lib/context/data-context";
 import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-data";
-import { formToItem, othersCategories } from "@/lib/distribusi-data";
+import { formToItem } from "@/lib/distribusi-data";
 import { computeReceiptTagihan, findOrderForReceipt } from "@/lib/integration";
 import { useCan } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useBranchOptions } from "@/lib/use-branch-options";
+import { useTenant } from "@/lib/use-tenant";
+import { isApiMode } from "@/lib/api";
+import {
+  createBrand,
+  createBrandType,
+  createCategory,
+  createRing,
+  deleteBrand,
+  deleteBrandType,
+  deleteCategory,
+  deleteRing,
+  loadMasterData,
+  resolveMasterTenantId,
+  updateBrand,
+  updateBrandType,
+  updateCategory,
+  updateRing,
+} from "@/lib/master-data-api";
 
 const statusOptions = ["Semua Status Stok", "Tersedia", "Menipis", "Wajib Pesan"];
 
@@ -62,17 +80,6 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
-const DEFAULT_BAN_DATA: Record<string, string[]> = {
-  "Swallow": ["Tubeless", "Tube Type"],
-  "FDR": ["Sport", "Touring"],
-  "IRC": ["NR88", "Fasti"],
-  "Corsa": ["Platinum", "R26"],
-  "Dunlop": ["SP Sport", "LM705"]
-};
-
-const DEFAULT_RING_DATA = ["14", "15", "16", "17", "18", "19", "20", "21", "22"];
-const DEFAULT_SORTED_CATEGORIES = ["Parfum", "Centering Mur Roda"];
-
 const INVENTORY_CATEGORIES: DistribusiCategory[] = ["Ban", "Others", "Sorted"];
 
 interface ReceiptSummaryRow {
@@ -97,6 +104,7 @@ function DistribusiContent() {
   const { products, setProducts, suppliers, purchaseOrders, receipts, storeNames, users } = useData();
   const can = useCan();
   const currentUser = useCurrentUser();
+  const tenant = useTenant();
   const currentUserStore = users.find((user) => user.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase())?.store ?? "";
 
   const [category, setCategory] = useState<DistribusiCategory>(initialTab);
@@ -112,22 +120,9 @@ function DistribusiContent() {
   // State Kategori Dinamis (Others & Sorted)
   const [isAddingCategory, setIsAddingCategory] = useState(false);
   const [newCategory, setNewCategory] = useState("");
-  const [otherCategories, setOtherCategories] = useState<string[]>(() => {
-    if (typeof window === "undefined") return [...othersCategories];
-    try {
-      const stored = window.localStorage.getItem("wheelskopi-other-categories");
-      const parsed = stored ? (JSON.parse(stored) as string[]) : [];
-      return Array.from(new Set([...othersCategories, ...(Array.isArray(parsed) ? parsed.filter((item) => typeof item === "string") : [])]));
-    } catch { return [...othersCategories]; }
-  });
+  const [otherCategories, setOtherCategories] = useState<string[]>([]);
 
-  const [sortedCategories, setSortedCategories] = useState<string[]>(() => {
-    if (typeof window === "undefined") return DEFAULT_SORTED_CATEGORIES;
-    try {
-      const stored = window.localStorage.getItem("wheelskopi-sorted-categories");
-      return stored ? JSON.parse(stored) : DEFAULT_SORTED_CATEGORIES;
-    } catch { return DEFAULT_SORTED_CATEGORIES; }
-  });
+  const [sortedCategories, setSortedCategories] = useState<string[]>([]);
   
   const [registerOpen, setRegisterOpen] = useState(false);
   const [editItem, setEditItem] = useState<Product | null>(null);
@@ -137,24 +132,21 @@ function DistribusiContent() {
   const [mounted, setMounted] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  const [banData, setBanData] = useState<Record<string, string[]>>(() => {
-    if (typeof window === "undefined") return DEFAULT_BAN_DATA;
-    try {
-      const stored = window.localStorage.getItem("wheelskopi-ban-data");
-      return stored ? JSON.parse(stored) : DEFAULT_BAN_DATA;
-    } catch { return DEFAULT_BAN_DATA; }
-  });
+  const [banData, setBanData] = useState<Record<string, string[]>>({});
 
-  const [ringData, setRingData] = useState<string[]>(() => {
-    if (typeof window === "undefined") return DEFAULT_RING_DATA;
-    try {
-      const stored = window.localStorage.getItem("wheelskopi-ring-data");
-      return stored ? JSON.parse(stored) : DEFAULT_RING_DATA;
-    } catch { return DEFAULT_RING_DATA; }
-  });
+  const [ringData, setRingData] = useState<string[]>([]);
 
   // State Panel Master Data
   const [isMasterDataOpen, setIsMasterDataOpen] = useState(false);
+
+  // ID record backend untuk operasi ubah/hapus.
+  const [masterTenantId, setMasterTenantId] = useState("");
+  const [brandIds, setBrandIds] = useState<Record<string, string>>({});
+  const [typeIds, setTypeIds] = useState<Record<string, string>>({});
+  const [ringIds, setRingIds] = useState<Record<string, string>>({});
+  const [otherCategoryIds, setOtherCategoryIds] = useState<Record<string, string>>({});
+  const [sortedCategoryIds, setSortedCategoryIds] = useState<Record<string, string>>({});
+  const [masterDataLoading, setMasterDataLoading] = useState(false);
   
   // State Merek
   const [newBrand, setNewBrand] = useState("");
@@ -176,14 +168,46 @@ function DistribusiContent() {
 
   useEffect(() => { setMounted(true); }, []);
 
+  const loadMaster = useCallback(async () => {
+    if (!isApiMode()) return;
+    setMasterDataLoading(true);
+    try {
+      const tenantId = await resolveMasterTenantId(tenant.id, tenant.kind);
+      setMasterTenantId(tenantId);
+      if (!tenantId) return;
+      const bundle = await loadMasterData(tenantId);
+      setOtherCategories(bundle.otherCategories);
+      setSortedCategories(bundle.sortedCategories);
+      setBanData(bundle.banData);
+      setRingData(bundle.ringData);
+      setBrandIds(bundle.brandIds);
+      setTypeIds(bundle.typeIds);
+      setRingIds(bundle.ringIds);
+      setOtherCategoryIds(bundle.otherCategoryIds);
+      setSortedCategoryIds(bundle.sortedCategoryIds);
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "Gagal memuat master data.");
+    } finally {
+      setMasterDataLoading(false);
+    }
+  }, [tenant.id, tenant.kind]);
+
   useEffect(() => {
-    if (!mounted) return;
-    const custom = otherCategories.filter((item) => !(othersCategories as readonly string[]).includes(item));
-    window.localStorage.setItem("wheelskopi-other-categories", JSON.stringify(custom));
-    window.localStorage.setItem("wheelskopi-sorted-categories", JSON.stringify(sortedCategories));
-    window.localStorage.setItem("wheelskopi-ban-data", JSON.stringify(banData));
-    window.localStorage.setItem("wheelskopi-ring-data", JSON.stringify(ringData));
-  }, [mounted, otherCategories, sortedCategories, banData, ringData]);
+    void loadMaster();
+  }, [loadMaster]);
+
+  const runMaster = (task: (tenantId: string) => Promise<void>) => {
+    void (async () => {
+      try {
+        const tenantId = masterTenantId || (await resolveMasterTenantId(tenant.id, tenant.kind));
+        if (!tenantId) throw new Error("Tenant master data tidak ditemukan.");
+        await task(tenantId);
+        await loadMaster();
+      } catch (error) {
+        setNotice(error instanceof Error ? error.message : "Gagal menyimpan master data.");
+      }
+    })();
+  };
 
   useEffect(() => {
     const tab = searchParams.get("tab");
@@ -393,13 +417,29 @@ function DistribusiContent() {
     }
     
     // Auto add sub-kategori jika baru diketik manual di form
+    const ensureCategory = (kind: "Others" | "Sorted", name: string) => {
+      const existing = kind === "Others" ? otherCategories : sortedCategories;
+      const isNew = !existing.some((item) => item.toLowerCase() === name.toLowerCase());
+      const apply = (prev: string[]) =>
+        prev.some((item) => item.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name];
+
+      if (kind === "Others") setOtherCategories(apply);
+      else setSortedCategories(apply);
+
+      if (isApiMode() && isNew) {
+        runMaster(async (tenantId) => {
+          await createCategory(tenantId, kind, name);
+        });
+      }
+    };
+
     if (values.kategori === "Others" && values.subKategori) {
       setIsAddingCategory(false); setSubCategory(values.subKategori);
-      setOtherCategories((prev) => prev.some((item) => item.toLowerCase() === values.subKategori?.toLowerCase()) ? prev : [...prev, values.subKategori as string]);
+      ensureCategory("Others", values.subKategori);
     }
     if (values.kategori === "Sorted" && values.subKategori) {
       setIsAddingCategory(false); setSubCategory(values.subKategori);
-      setSortedCategories((prev) => prev.some((item) => item.toLowerCase() === values.subKategori?.toLowerCase()) ? prev : [...prev, values.subKategori as string]);
+      ensureCategory("Sorted", values.subKategori);
     }
 
     setCategory(values.kategori);
@@ -409,71 +449,192 @@ function DistribusiContent() {
   // --- FUNGSI MASTER MEREK & TIPE ---
   const handleAddBrand = () => {
     const brand = newBrand.trim(); const type = newBrandType.trim();
-    if (!brand || !type) return;
-    setBanData(prev => { if (prev[brand]) return prev; return { ...prev, [brand]: [type] }; });
+    if (!brand || !type || banData[brand]) return;
     setNewBrand(""); setNewBrandType("");
+
+    if (isApiMode()) {
+      runMaster(async (tenantId) => {
+        const brandId = await createBrand(tenantId, brand);
+        await createBrandType(brandId, type);
+      });
+      return;
+    }
+
+    setBanData(prev => { if (prev[brand]) return prev; return { ...prev, [brand]: [type] }; });
   };
 
   const handleAddTypeToBrand = (brand: string) => {
     const type = newTypeInput.trim(); if (!type) return;
-    setBanData(prev => { const current = prev[brand] || []; if (current.includes(type)) return prev; return { ...prev, [brand]: [...current, type] }; });
+    if ((banData[brand] ?? []).includes(type)) return;
     setNewTypeInput("");
+
+    if (isApiMode()) {
+      runMaster(async () => {
+        const brandId = brandIds[brand];
+        if (!brandId) throw new Error(`Merek "${brand}" tidak ditemukan.`);
+        await createBrandType(brandId, type);
+      });
+      return;
+    }
+
+    setBanData(prev => { const current = prev[brand] || []; if (current.includes(type)) return prev; return { ...prev, [brand]: [...current, type] }; });
   };
 
   const handleDeleteBrand = (brand: string) => {
     if (!window.confirm(`Hapus merek "${brand}" beserta semua tipenya?`)) return;
-    setBanData(prev => { const copy = { ...prev }; delete copy[brand]; return copy; });
     if (expandedBrand === brand) setExpandedBrand(null);
+
+    if (isApiMode()) {
+      runMaster(async () => {
+        const id = brandIds[brand];
+        if (!id) throw new Error(`Merek "${brand}" tidak ditemukan.`);
+        await deleteBrand(id);
+      });
+      return;
+    }
+
+    setBanData(prev => { const copy = { ...prev }; delete copy[brand]; return copy; });
   };
 
   const handleDeleteType = (brand: string, typeIndex: number) => {
+    const type = banData[brand]?.[typeIndex];
+    if (!type) return;
+
+    if (isApiMode()) {
+      runMaster(async () => {
+        const id = typeIds[`${brand}::${type}`];
+        if (!id) throw new Error(`Tipe "${type}" tidak ditemukan.`);
+        await deleteBrandType(id);
+      });
+      return;
+    }
+
     setBanData(prev => ({ ...prev, [brand]: prev[brand].filter((_, i) => i !== typeIndex) }));
   };
 
   const handleSaveEditBrand = () => {
     const newName = editBrandValue.trim();
     if (!newName || !editBrandName || newName === editBrandName) { setEditBrandName(null); return; }
+
+    if (isApiMode()) {
+      const oldName = editBrandName;
+      setEditBrandName(null);
+      runMaster(async () => {
+        const id = brandIds[oldName];
+        if (!id) throw new Error(`Merek "${oldName}" tidak ditemukan.`);
+        await updateBrand(id, newName);
+      });
+      return;
+    }
+
     setBanData(prev => { const copy = { ...prev }; copy[newName] = copy[editBrandName]; delete copy[editBrandName]; return copy; });
     setEditBrandName(null);
   };
 
   const handleSaveEditType = () => {
     if (!editTypeData) return;
-    const { brand, index, value } = editTypeData; if (!value.trim()) return;
-    setBanData(prev => ({ ...prev, [brand]: prev[brand].map((t, i) => i === index ? value.trim() : t) }));
+    const { brand, index, value } = editTypeData;
+    const newName = value.trim();
+    if (!newName) return;
+    const oldName = banData[brand]?.[index];
+
     setEditTypeData(null);
+
+    if (isApiMode()) {
+      runMaster(async () => {
+        const id = oldName ? typeIds[`${brand}::${oldName}`] : "";
+        if (!id) throw new Error(`Tipe "${oldName ?? ""}" tidak ditemukan.`);
+        await updateBrandType(id, newName);
+      });
+      return;
+    }
+
+    setBanData(prev => ({ ...prev, [brand]: prev[brand].map((t, i) => i === index ? newName : t) }));
   };
 
   // --- FUNGSI MASTER RING ---
   const handleAddRing = () => {
-    const ring = newRing.trim(); if (!ring) return;
-    setRingData(prev => Array.from(new Set([...prev, ring])).sort((a, b) => Number(a) - Number(b)));
+    const ring = newRing.trim(); if (!ring || ringData.includes(ring)) return;
     setNewRing("");
+
+    if (isApiMode()) {
+      runMaster(async (tenantId) => { await createRing(tenantId, ring); });
+      return;
+    }
+
+    setRingData(prev => Array.from(new Set([...prev, ring])).sort((a, b) => Number(a) - Number(b)));
   };
 
   const handleDeleteRing = (index: number) => {
+    const ring = ringData[index];
+    if (!ring) return;
+
+    if (isApiMode()) {
+      runMaster(async () => {
+        const id = ringIds[ring];
+        if (!id) throw new Error(`Ring "${ring}" tidak ditemukan.`);
+        await deleteRing(id);
+      });
+      return;
+    }
+
     setRingData(prev => prev.filter((_, i) => i !== index));
   };
 
   const handleSaveEditRing = () => {
     if (editRingIndex === null || !editRingValue.trim()) return;
-    setRingData(prev => prev.map((r, i) => i === editRingIndex ? editRingValue.trim() : r).sort((a, b) => Number(a) - Number(b)));
+    const index = editRingIndex;
+    const newSize = editRingValue.trim();
+    const oldSize = ringData[index];
     setEditRingIndex(null); setEditRingValue("");
+
+    if (isApiMode()) {
+      runMaster(async () => {
+        const id = oldSize ? ringIds[oldSize] : "";
+        if (!id) throw new Error(`Ring "${oldSize ?? ""}" tidak ditemukan.`);
+        await updateRing(id, newSize);
+      });
+      return;
+    }
+
+    setRingData(prev => prev.map((r, i) => i === index ? newSize : r).sort((a, b) => Number(a) - Number(b)));
   };
 
   // --- FUNGSI MASTER KATEGORI (OTHERS & SORTED) ---
   const handleAddMasterCategory = (type: "Others" | "Sorted") => {
     const name = newMasterCategory.trim(); if (!name) return;
+    const existing = type === "Others" ? otherCategories : sortedCategories;
+    if (existing.some((item) => item.toLowerCase() === name.toLowerCase())) return;
+    setNewMasterCategory("");
+
+    if (isApiMode()) {
+      runMaster(async (tenantId) => { await createCategory(tenantId, type, name); });
+      return;
+    }
+
     if (type === "Others") {
       setOtherCategories(prev => prev.some(i => i.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name]);
     } else {
       setSortedCategories(prev => prev.some(i => i.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name]);
     }
-    setNewMasterCategory("");
   };
 
   const handleDeleteMasterCategory = (type: "Others" | "Sorted", index: number) => {
     if (!window.confirm("Hapus kategori ini?")) return;
+    const list = type === "Others" ? otherCategories : sortedCategories;
+    const name = list[index];
+    if (!name) return;
+
+    if (isApiMode()) {
+      const ids = type === "Others" ? otherCategoryIds : sortedCategoryIds;
+      runMaster(async () => {
+        const id = ids[name];
+        if (!id) throw new Error(`Kategori "${name}" tidak ditemukan.`);
+        await deleteCategory(id);
+      });
+      return;
+    }
+
     if (type === "Others") setOtherCategories(prev => prev.filter((_, i) => i !== index));
     else setSortedCategories(prev => prev.filter((_, i) => i !== index));
   };
@@ -481,22 +642,42 @@ function DistribusiContent() {
   const handleSaveEditMasterCategory = () => {
     if (!editMasterCategoryData || !editMasterCategoryData.value.trim()) return;
     const { type, index, value } = editMasterCategoryData;
-    if (type === "Others") setOtherCategories(prev => prev.map((c, i) => i === index ? value.trim() : c));
-    else setSortedCategories(prev => prev.map((c, i) => i === index ? value.trim() : c));
+    const newName = value.trim();
+    const list = type === "Others" ? otherCategories : sortedCategories;
+    const oldName = list[index];
     setEditMasterCategoryData(null);
+
+    if (isApiMode()) {
+      const ids = type === "Others" ? otherCategoryIds : sortedCategoryIds;
+      runMaster(async () => {
+        const id = oldName ? ids[oldName] : "";
+        if (!id) throw new Error(`Kategori "${oldName ?? ""}" tidak ditemukan.`);
+        await updateCategory(id, newName);
+      });
+      return;
+    }
+
+    if (type === "Others") setOtherCategories(prev => prev.map((c, i) => i === index ? newName : c));
+    else setSortedCategories(prev => prev.map((c, i) => i === index ? newName : c));
   };
 
   const commitCategory = () => {
     const name = newCategory.trim(); if (!name) return;
-    
+
     if (category === "Others") {
       setOtherCategories((prev) => prev.some((item) => item.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name]);
       setSubCategory(name);
+      if (isApiMode() && !otherCategories.some((item) => item.toLowerCase() === name.toLowerCase())) {
+        runMaster(async (tenantId) => { await createCategory(tenantId, "Others", name); });
+      }
     } else if (category === "Sorted") {
       setSortedCategories((prev) => prev.some((item) => item.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name]);
       setSubCategory(name);
+      if (isApiMode() && !sortedCategories.some((item) => item.toLowerCase() === name.toLowerCase())) {
+        runMaster(async (tenantId) => { await createCategory(tenantId, "Sorted", name); });
+      }
     }
-    
+
     setNewCategory(""); setIsAddingCategory(false);
     setNotice(`Kategori "${name}" ditambahkan ke ${category}.`);
   };
@@ -927,7 +1108,9 @@ function DistribusiContent() {
             <div className="mb-6 flex items-center justify-between">
               <div>
                 <h2 className="text-lg font-semibold">Kelola Master Data</h2>
-                <p className="text-sm text-muted-foreground">Merek, Tipe, Ring, dan Kategori tersinkronisasi.</p>
+                <p className="text-sm text-muted-foreground">
+                  {masterDataLoading ? "Memuat master data dari database..." : "Merek, Tipe, Ring, dan Kategori tersinkronisasi dengan database."}
+                </p>
               </div>
               <button onClick={() => setIsMasterDataOpen(false)} className="rounded-xl p-2 hover:bg-muted"><X className="size-5" /></button>
             </div>

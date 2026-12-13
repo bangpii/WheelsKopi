@@ -65,6 +65,7 @@ func (h *Handler) registerResources() {
 	add(Resource{
 		Name: "product-categories", Table: "product_categories",
 		Fields: []Field{
+			f("tenant_id", "tenant_id", "uuid"),
 			f("parent_id", "parent_id", "uuid"), req("name", "name", "text"), req("slug", "slug", "text"),
 			f("kind", "kind", "text"), f("sort_order", "sort_order", "integer"),
 		},
@@ -72,7 +73,10 @@ func (h *Handler) registerResources() {
 	})
 	add(Resource{
 		Name: "product-brands", Table: "product_brands",
-		Fields: []Field{f("kind", "kind", "text"), req("name", "name", "text"), f("sort_order", "sort_order", "integer")},
+		Fields: []Field{
+			f("tenant_id", "tenant_id", "uuid"),
+			f("kind", "kind", "text"), req("name", "name", "text"), f("sort_order", "sort_order", "integer"),
+		},
 		Search: []string{"name"}, Order: "sort_order ASC, created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true,
 	})
 	add(Resource{
@@ -82,7 +86,10 @@ func (h *Handler) registerResources() {
 	})
 	add(Resource{
 		Name: "product-rings", Table: "product_rings",
-		Fields: []Field{req("size", "size", "text"), f("sort_order", "sort_order", "integer")},
+		Fields: []Field{
+			f("tenant_id", "tenant_id", "uuid"),
+			req("size", "size", "text"), f("sort_order", "sort_order", "integer"),
+		},
 		Search: []string{"size"}, Order: "sort_order ASC, created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true,
 	})
 	add(Resource{
@@ -120,11 +127,11 @@ func (h *Handler) registerResources() {
 	add(Resource{
 		Name: "document-sequences", Table: "document_sequences",
 		Fields: []Field{req("doc_type", "doc_type", "text"), req("period", "period", "text"), f("last_number", "last_number", "integer")},
-		Order: "created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true,
+		Order:  "created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true,
 	})
 	add(Resource{
 		Name: "branch-databases", Table: "branch_databases",
 		Fields: []Field{f("database_name", "database_name", "text"), f("database_mode", "database_mode", "text"), f("status", "status", "text")},
-		Order: "created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true, ReadOnly: true,
+		Order:  "created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true, ReadOnly: true,
 	})
 }

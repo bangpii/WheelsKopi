@@ -254,10 +254,10 @@ func (h *Handler) handleResourceCreate(resource Resource) http.HandlerFunc {
 		}
 		claim, _ := claims(r)
 		if claim != nil {
-			if resource.TenantColumn != "" && body[resource.TenantColumn] == nil && claim.TenantID != "" {
+			if resource.TenantColumn != "" && claim.TenantID != "" {
 				body[resource.TenantColumn] = claim.TenantID
 			}
-			if resource.StoreColumn != "" && body[resource.StoreColumn] == nil && claim.StoreID != "" {
+			if resource.StoreColumn != "" && claim.StoreID != "" {
 				body[resource.StoreColumn] = claim.StoreID
 			}
 		}

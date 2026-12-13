@@ -258,8 +258,8 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
         </div>
       </div>
 
-      <div className="relative isolate overflow-hidden bg-white text-foreground dark:bg-[#120f17] dark:text-white">
-        <div aria-hidden className="pointer-events-none absolute inset-0">
+      <div className="relative isolate overflow-hidden bg-card text-foreground dark:text-white lg:bg-white lg:dark:bg-[#120f17]">
+        <div aria-hidden className="pointer-events-none absolute inset-0 hidden lg:block">
           <AcidSquares
             color={isDark ? "#120f17" : "#ffffff"}
             accentColor="#c00032"
@@ -286,11 +286,11 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
         </div>
         <div
           aria-hidden
-          className="absolute inset-0 bg-[linear-gradient(180deg,rgba(255,255,255,0.96)_0%,rgba(255,255,255,0.25)_18%,rgba(255,255,255,0.25)_82%,rgba(255,255,255,0.96)_100%)] dark:hidden"
+          className="absolute inset-0 hidden bg-[linear-gradient(180deg,rgba(255,255,255,0.96)_0%,rgba(255,255,255,0.25)_18%,rgba(255,255,255,0.25)_82%,rgba(255,255,255,0.96)_100%)] lg:block dark:hidden"
         />
         <div
           aria-hidden
-          className="absolute inset-0 hidden bg-[linear-gradient(180deg,rgba(7,7,9,0.96)_0%,rgba(7,7,9,0.22)_18%,rgba(7,7,9,0.22)_82%,rgba(7,7,9,0.96)_100%)] dark:block"
+          className="absolute inset-0 hidden bg-[linear-gradient(180deg,rgba(7,7,9,0.96)_0%,rgba(7,7,9,0.22)_18%,rgba(7,7,9,0.22)_82%,rgba(7,7,9,0.96)_100%)] lg:dark:block"
         />
 
         <section
@@ -562,45 +562,47 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
       </section>
     </div>
 
-      <section className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-        <div className="relative overflow-hidden rounded-3xl bg-primary px-6 py-10 text-primary-foreground shadow-[var(--shadow-lift)] sm:px-10 lg:px-12">
-          <span
-            aria-hidden
-            className="absolute -top-24 -right-16 size-64 rounded-full bg-white/10"
-          />
-          <span
-            aria-hidden
-            className="absolute -bottom-28 -left-10 size-56 rounded-full bg-black/10"
-          />
-          <div className="relative grid gap-6 lg:grid-cols-[1.3fr_0.7fr] lg:items-center">
-            <div>
-              <p className="text-[11px] font-semibold tracking-[0.18em] uppercase opacity-70">
-                Siap upgrade?
-              </p>
-              <h2 className="mt-2 font-display text-2xl leading-tight font-semibold sm:text-3xl">
-                Ban baru, perjalanan lebih tenang.
-              </h2>
-              <p className="mt-3 max-w-xl text-sm leading-6 opacity-85">
-                Pilih produk yang Anda butuhkan, tambahkan ke keranjang, dan tim kami akan
-                membantu konfirmasi stok serta jadwal pemasangan.
-              </p>
-            </div>
-            <div className="flex flex-wrap items-center gap-3 lg:justify-end">
-              <a
-                href="#produk"
-                className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-5 font-display text-sm font-semibold text-primary transition-transform hover:-translate-y-0.5"
-              >
-                Mulai belanja
-                <ArrowRight className="size-4" />
-              </a>
-              <button
-                type="button"
-                onClick={openCart}
-                className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-5 font-display text-sm font-semibold text-white transition-colors hover:bg-white/20"
-              >
-                <ShoppingBag className="size-4" />
-                Lihat keranjang
-              </button>
+      <section className="w-full bg-card">
+        <div className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
+          <div className="relative overflow-hidden rounded-3xl bg-primary px-6 py-10 text-primary-foreground shadow-[var(--shadow-lift)] sm:px-10 lg:px-12">
+            <span
+              aria-hidden
+              className="absolute -top-24 -right-16 size-64 rounded-full bg-white/10"
+            />
+            <span
+              aria-hidden
+              className="absolute -bottom-28 -left-10 size-56 rounded-full bg-black/10"
+            />
+            <div className="relative grid gap-6 lg:grid-cols-[1.3fr_0.7fr] lg:items-center">
+              <div>
+                <p className="text-[11px] font-semibold tracking-[0.18em] uppercase opacity-70">
+                  Siap upgrade?
+                </p>
+                <h2 className="mt-2 font-display text-2xl leading-tight font-semibold sm:text-3xl">
+                  Ban baru, perjalanan lebih tenang.
+                </h2>
+                <p className="mt-3 max-w-xl text-sm leading-6 opacity-85">
+                  Pilih produk yang Anda butuhkan, tambahkan ke keranjang, dan tim kami akan
+                  membantu konfirmasi stok serta jadwal pemasangan.
+                </p>
+              </div>
+              <div className="flex flex-wrap items-center gap-3 lg:justify-end">
+                <a
+                  href="#produk"
+                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-5 font-display text-sm font-semibold text-primary transition-transform hover:-translate-y-0.5"
+                >
+                  Mulai belanja
+                  <ArrowRight className="size-4" />
+                </a>
+                <button
+                  type="button"
+                  onClick={openCart}
+                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-5 font-display text-sm font-semibold text-white transition-colors hover:bg-white/20"
+                >
+                  <ShoppingBag className="size-4" />
+                  Lihat keranjang
+                </button>
+              </div>
             </div>
           </div>
         </div>

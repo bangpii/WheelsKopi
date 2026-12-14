@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import {
   Box, Disc3, Eye, FileSpreadsheet, FileText, Plus, ReceiptText, Search, Settings,
   Trash2, TriangleAlert, Upload, X, Pencil, ChevronDown, ChevronRight, Check, Layers,
+  Download,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { RegisterProductModal } from "@/components/distribusi/register-product-modal";
@@ -19,7 +20,7 @@ import { useCan } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { useTenant } from "@/lib/use-tenant";
-import { isApiMode } from "@/lib/api";
+import { isApiMode, uploadMedia } from "@/lib/api";
 import {
   createBrand,
   createBrandType,
@@ -777,29 +778,81 @@ function DistribusiContent() {
     printWindow.document.close(); printWindow.focus(); window.setTimeout(() => printWindow.print(), 400);
   };
 
-  const handleImportFile = (event: ChangeEvent<HTMLInputElement>) => {
+  const handleDownloadTemplate = () => {
+    const headers = category === "Ban"
+      ? ["Merek Ban", "Tipe Ban", "Ukuran Tapak", "Ukuran Tinggi", "Ring", "Supplier", "Stok"]
+      : ["Sub Kategori", "Merek Produk", "Tipe Velg", "Ring", "Wide", "Hole", "ET", "Colour", "Nobes", "Keterangan", "Supplier", "Stok", "Catatan"];
+    const example = category === "Ban"
+      ? ["Swallow", "Front", "90/80", "80", "17", "PT Ban Jaya", "12"]
+      : [category, "Enkei", "RPF1", "17", "7.5", "5x114", "40", "Silver", "4", "Ringan", "PT Velg Jaya", "10", "-"];
+    const csv = `\uFEFF${[
+      headers.join(","),
+      example.map((value) => `"${value.replace(/"/g, '""')}"`).join(","),
+    ].join("\n")}`;
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `Template_Import_${category}_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+    setNotice("Template CSV berhasil diunduh. Sesuaikan data contoh lalu hapus baris contoh sebelum import.");
+  };
+
+  const handleImportFile = async (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]; event.target.value = "";
     if (!file) return;
-    if (!file.name.toLowerCase().endsWith(".csv")) { setNotice("Gunakan file .csv"); return; }
-    const reader = new FileReader();
-    reader.onload = () => {
-      const text = String(reader.result ?? "");
-      const lines = text.split(/\r?\n/).filter((line) => line.trim().length > 0);
-      const dataLines = lines.slice(1);
-      const imported: Product[] = dataLines.map((line, index) => {
-        const cols = line.split(",").map((value) => value.trim().replace(/^"|"$/g, ""));
-        const id = `IMP-${Date.now().toString().slice(-5)}-${index + 1}`;
-        if (category === "Ban") {
-          const [merekBan = "", typeBan = "", ukuranTapak = "", ukuranTinggi = "", ring = "", supplier = "", stok = "0"] = cols;
-          return toProduct(formToItem(id, { kategori: "Ban", merekBan, typeBan, ukuranTapak, ukuranTinggi, ring, supplier, stok, gambar: "" }), `Import`);
-        }
-        
-        const [subKategori = category, merekProduk = "", typeVelg = "", ring = "", wide = "", hole = "", et = "", colour = "", nobes = "", keterangan = "", supplier = "", stok = "0", notes = ""] = cols;
-        return toProduct(formToItem(id, { kategori: category as any, subKategori, merekProduk, typeVelg, ring, wide, hole, et, colour, nobes, keterangan, supplier, stok, notes, gambar: "" }), `Import`);
-      });
-      if (imported.length > 0) { setProducts((prev) => [...imported, ...prev]); setNotice(`${imported.length} produk diimport.`); } else setNotice("Tidak ada data.");
-    };
-    reader.readAsText(file);
+    const name = file.name.toLowerCase();
+    const isCsv = name.endsWith(".csv");
+    const isXlsx = name.endsWith(".xlsx");
+    if (!isCsv && !isXlsx) { setNotice("Gunakan file .csv atau .xlsx."); return; }
+
+    let rows: string[][] = [];
+    try {
+      if (isCsv) {
+        const text = await file.text();
+        rows = text
+          .split(/\r?\n/)
+          .filter((line) => line.trim().length > 0)
+          .map((line) => line.split(",").map((value) => value.trim().replace(/^"|"$/g, "")));
+      } else {
+        const { readSheet } = await import("read-excel-file/browser");
+        const sheet = await readSheet(file);
+        rows = sheet
+          .map((row) => row.map((cell) => (cell == null ? "" : String(cell).trim())))
+          .filter((row) => row.some((cell) => cell.length > 0));
+      }
+    } catch {
+      setNotice("Gagal membaca file. Pastikan format CSV/XLSX valid.");
+      return;
+    }
+
+    const dataRows = rows.slice(1);
+    const imported: Product[] = dataRows.map((cols, index) => {
+      const id = `IMP-${Date.now().toString().slice(-5)}-${index + 1}`;
+      if (category === "Ban") {
+        const [merekBan = "", typeBan = "", ukuranTapak = "", ukuranTinggi = "", ring = "", supplier = "", stok = "0"] = cols;
+        return toProduct(formToItem(id, { kategori: "Ban", merekBan, typeBan, ukuranTapak, ukuranTinggi, ring, supplier, stok, gambar: "" }), `Import`);
+      }
+      
+      const [subKategori = category, merekProduk = "", typeVelg = "", ring = "", wide = "", hole = "", et = "", colour = "", nobes = "", keterangan = "", supplier = "", stok = "0", notes = ""] = cols;
+      return toProduct(formToItem(id, { kategori: category, subKategori, merekProduk, typeVelg, ring, wide, hole, et, colour, nobes, keterangan, supplier, stok, notes, gambar: "" }), `Import`);
+    });
+    if (imported.length === 0) { setNotice("Tidak ada data."); return; }
+
+    let archiveNote = "";
+    if (isApiMode()) {
+      try {
+        await uploadMedia(file, "raw");
+        archiveNote = " File arsip tersimpan di Cloudinary.";
+      } catch {
+        archiveNote = " (file arsip gagal diunggah ke Cloudinary)";
+      }
+    }
+    setProducts((prev) => [...imported, ...prev]);
+    setNotice(`${imported.length} produk diimport ke database.${archiveNote}`);
   };
 
   return (
@@ -918,10 +971,11 @@ function DistribusiContent() {
               </select>
             )}
             <div className="flex flex-wrap gap-2 lg:col-span-4 lg:justify-end">
-              <input ref={fileInputRef} type="file" accept=".csv" className="hidden" onChange={handleImportFile} />
-              {can("distribusi", "input") && <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Upload className="size-4" /> Import CSV</button>}
+              <input ref={fileInputRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={handleImportFile} />
+              {can("distribusi", "input") && <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Upload className="size-4" /> Import CSV/Excel</button>}
+              <button type="button" onClick={handleDownloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Download className="size-4" /> Template CSV</button>
               <button type="button" onClick={handleExportExcel} className="inline-flex items-center gap-2 rounded-xl bg-success px-3.5 py-2.5 text-xs font-semibold text-white transition-transform hover:-translate-y-0.5 active:translate-y-0"><FileSpreadsheet className="size-4" /> Excel</button>
-              <button type="button" onClick={handleExportDocument} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><FileText className="size-4" /> PDF</button>
+              <button type="button" onClick={handleExportDocument} className="inline-flex items-center gap-2 rounded-xl bg-danger px-3.5 py-2.5 text-xs font-semibold text-white transition-transform hover:-translate-y-0.5 active:translate-y-0"><FileText className="size-4" /> PDF</button>
             </div>
           </div>
 
@@ -1030,7 +1084,7 @@ function DistribusiContent() {
                       <td colSpan={detailColumns.length + 1} className="px-6 py-16">
                         <div className="flex flex-col items-center justify-center gap-3 text-center">
                           <span className="flex size-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Box className="size-6" /></span>
-                          <div><p className="text-sm font-semibold">Belum ada barang terdaftar</p><p className="mt-1 text-xs text-muted-foreground">Tambahkan produk atau import CSV.</p></div>
+                          <div><p className="text-sm font-semibold">Belum ada barang terdaftar</p><p className="mt-1 text-xs text-muted-foreground">Tambahkan produk atau import CSV/Excel.</p></div>
                           {can("distribusi", "input") && <button type="button" onClick={() => { setEditItem(null); setRegisterOpen(true); }} className="mt-1 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"><Plus className="size-3.5" /> Register Produk Baru</button>}
                         </div>
                       </td>

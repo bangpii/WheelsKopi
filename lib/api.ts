@@ -307,11 +307,14 @@ interface MediaUploadResponse {
 }
 
 /** Unggah file ke Cloudinary lewat backend; mengembalikan URL permanen. */
-export async function uploadMedia(file: File): Promise<string> {
+export async function uploadMedia(
+  file: File,
+  resourceType: "image" | "video" | "raw" | "auto" = "image",
+): Promise<string> {
   const body = new FormData();
 
   body.append("file", file);
-  body.append("resource_type", "image");
+  body.append("resource_type", resourceType);
 
   const data = await fetchJson<MediaUploadResponse>("/api/v1/media/upload", {
     method: "POST",

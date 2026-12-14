@@ -102,7 +102,7 @@ interface ReceiptSummaryRow {
 function DistribusiContent() {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "others" ? "Others" : searchParams.get("tab") === "sorted" ? "Sorted" : "Ban";
-  const { products, setProducts, suppliers, purchaseOrders, receipts, storeNames, users } = useData();
+  const { products, setProducts, suppliers, purchaseOrders, receipts, storeNames, users, setPurchaseOrders, setReceipts } = useData();
   const can = useCan();
   const currentUser = useCurrentUser();
   const tenant = useTenant();
@@ -685,8 +685,45 @@ function DistribusiContent() {
 
   const handleDelete = (item: Product) => {
     if (!window.confirm(`Hapus "${item.namaBarang}" dari stock list?`)) return;
+    const code = (item.kodeBarang ?? item.id ?? "").trim().toLowerCase();
+    const name = (item.namaBarang ?? "").trim().toLowerCase();
+
+    const linkedOrderIds = new Set<string>();
+    for (const po of purchaseOrders) {
+      const poCode = (po.kodeBarang ?? "").trim().toLowerCase();
+      const poName = (po.item ?? "").trim().toLowerCase();
+      const matches =
+        (item.poNumber && po.number === item.poNumber) ||
+        (code && poCode && poCode === code) ||
+        (name && poName && poName === name);
+      if (matches) linkedOrderIds.add(po.id);
+    }
+
+    const linkedReceiptIds = new Set<string>();
+    for (const receipt of receipts) {
+      const matches =
+        (item.receiptNumber && receipt.number === item.receiptNumber) ||
+        (item.poNumber && receipt.poNumber === item.poNumber) ||
+        (receipt.poId ? linkedOrderIds.has(receipt.poId) : false);
+      if (matches) {
+        linkedReceiptIds.add(receipt.id);
+        if (receipt.poId) linkedOrderIds.add(receipt.poId);
+      }
+    }
+
     setProducts((prev) => prev.filter((entry) => entry.id !== item.id));
-    setNotice(`Produk "${item.namaBarang}" dihapus.`);
+    if (linkedReceiptIds.size > 0) {
+      setReceipts((prev) => prev.filter((entry) => !linkedReceiptIds.has(entry.id)));
+    }
+    if (linkedOrderIds.size > 0) {
+      setPurchaseOrders((prev) => prev.filter((entry) => !linkedOrderIds.has(entry.id)));
+    }
+
+    const extras: string[] = [];
+    if (linkedOrderIds.size > 0) extras.push(`${linkedOrderIds.size} PO`);
+    if (linkedReceiptIds.size > 0) extras.push(`${linkedReceiptIds.size} Receipt PO`);
+    const suffix = extras.length > 0 ? ` ${extras.join(" & ")} terkait ikut dihapus.` : "";
+    setNotice(`Produk "${item.namaBarang}" dihapus.${suffix}`);
   };
 
   const openEdit = (item: Product) => { setEditItem(item); setRegisterOpen(true); };

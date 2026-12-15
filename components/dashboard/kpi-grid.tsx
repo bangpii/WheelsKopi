@@ -23,6 +23,7 @@ function toPoints(values: number[]): string {
     .map((value, index) => {
       const x = (index / (values.length - 1)) * 100;
       const y = 30 - ((value - min) / range) * 26;
+
       return `${x.toFixed(1)},${y.toFixed(1)}`;
     })
     .join(" ");
@@ -42,6 +43,7 @@ export function KpiGrid({ startDate, endDate }: KpiGridProps) {
     if (!startDate && !endDate) return true;
     
     const trxDateStr = trx.tanggal || trx.date || trx.createdAt;
+
     if (!trxDateStr) return false;
 
     const trxDate = new Date(trxDateStr);
@@ -49,18 +51,23 @@ export function KpiGrid({ startDate, endDate }: KpiGridProps) {
     if (startDate) {
       const start = new Date(startDate);
       start.setHours(0, 0, 0, 0);
+
       if (trxDate < start) return false;
     }
+
     if (endDate) {
       const end = new Date(endDate);
       end.setHours(23, 59, 59, 999);
+
       if (trxDate > end) return false;
     }
+
     return true;
   });
 
   // 2. HITUNG DATA DINAMIS
   const totalRevenue = filteredTransactions.reduce((acc, curr) => acc + (curr.total || 0), 0);
+
   const totalUnits = filteredTransactions.reduce(
     (acc, curr) =>
       acc +
@@ -69,6 +76,7 @@ export function KpiGrid({ startDate, endDate }: KpiGridProps) {
         : curr.items || 0),
     0,
   );
+
   const criticalStock = products.filter((p) => p.stok < 2).length;
 
   // 3. SUSUN DATA KPI
@@ -132,53 +140,55 @@ export function KpiGrid({ startDate, endDate }: KpiGridProps) {
           <Link 
             href={kpi.href} 
             key={kpi.label}
-            className="block outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-xl"
+            className="block outline-none focus-visible:ring-2 focus-visible:ring-primary rounded-2xl"
           >
             <article
               data-aos="fade-up"
               data-aos-delay={index * 70}
-              className="glow-surface surface group relative h-full cursor-pointer overflow-hidden p-5 transition-all duration-300 hover:-translate-y-1 hover:shadow-(--shadow-lift)"
+              className="glow-surface group relative h-full cursor-pointer overflow-hidden rounded-2xl border border-primary/30 bg-primary p-5 text-primary-foreground shadow-[0_10px_30px_-18px_color-mix(in_oklab,var(--primary)_55%,transparent)] transition-all duration-300 hover:-translate-y-1 hover:brightness-[0.98] hover:shadow-[0_18px_42px_-20px_color-mix(in_oklab,var(--primary)_65%,transparent)]"
             >
-              <div className="flex items-start justify-between gap-3">
-                <p className="text-[13px] font-medium text-muted-foreground group-hover:text-foreground transition-colors">
+              <div className="pointer-events-none absolute -right-8 -top-8 size-28 rounded-full bg-primary-foreground/10 blur-2xl" />
+              <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-primary-foreground/30 to-transparent" />
+              <div className="relative flex items-start justify-between gap-3">
+                <p className="text-[13px] font-medium text-primary-foreground/85">
                   {kpi.label}
                 </p>
-                <span className="flex size-9 items-center justify-center rounded-xl bg-primary/10 text-primary transition-transform duration-300 group-hover:scale-105">
+                <span className="flex size-10 items-center justify-center rounded-xl border border-primary-foreground/15 bg-primary-foreground/12 text-primary-foreground shadow-[inset_0_1px_0_rgba(255,255,255,0.15)] transition-transform duration-300 group-hover:scale-105">
                   <Icon className="size-4.5" />
                 </span>
               </div>
 
-              <p className="font-display mt-3 text-[28px] leading-none font-semibold tracking-tight tabular-nums">
+              <p className="font-display relative mt-3 text-[28px] leading-none font-semibold tracking-tight tabular-nums text-primary-foreground">
                 {kpi.value}
               </p>
 
-              <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+              <div className="relative mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
                 <span
                   className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold ${
-                    positive ? "bg-success-soft text-success" : "bg-danger-soft text-danger"
+                    positive ? "bg-primary-foreground/18 text-primary-foreground" : "bg-black/15 text-primary-foreground/90"
                   }`}
                 >
                   <TrendIcon className="size-3.5" />
                   {kpi.change}
                 </span>
-                <span className="text-muted-foreground">{kpi.hint}</span>
+                <span className="text-primary-foreground/80">{kpi.hint}</span>
               </div>
 
               <svg
                 viewBox="0 0 100 32"
                 preserveAspectRatio="none"
                 aria-hidden="true"
-                className="mt-4 h-9 w-full overflow-visible"
+                className="relative mt-4 h-9 w-full overflow-visible"
               >
                 <polyline
                   points={toPoints(kpi.spark)}
                   fill="none"
-                  stroke={positive ? "var(--success)" : "var(--danger)"}
+                  stroke="currentColor"
                   strokeWidth="2"
                   strokeLinecap="round"
                   strokeLinejoin="round"
                   vectorEffect="non-scaling-stroke"
-                  opacity="0.9"
+                  className="text-primary-foreground/85"
                 />
               </svg>
             </article>

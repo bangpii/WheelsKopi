@@ -1,14 +1,26 @@
 "use client";
 
 import Image from "next/image";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import AcidSquares from "@/components/acid-squares";
+import { useData } from "@/lib/context/data-context";
+import type { Product } from "@/lib/context/data-context";
+import type { ServiceRecord } from "@/lib/master-data";
 import {
   ArrowRight,
+  CalendarCheck,
   Check,
   ChevronRight,
+  CircleDot,
+  Clock,
+  Disc3,
+  Mail,
+  MapPin,
+  Package,
+  Phone,
   Plus,
   Search,
+  Send,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
@@ -19,19 +31,64 @@ import { usePelangganCart } from "./cart-context";
 import {
   formatRupiah,
   storefrontBenefits,
-  storefrontCategories,
-  storefrontProducts,
+  setStorefrontProducts,
   STOREFRONT_WHATSAPP,
 } from "./data";
 import type { StorefrontProduct } from "./data";
 import { HeroSlideshow } from "./hero-slideshow";
 import { PelangganFooter } from "./pelanggan-footer";
 
-const categoryFilters = ["Semua", "Ban", "Velg", "Suspensi", "Perlengkapan"] as const;
-type CategoryFilter = (typeof categoryFilters)[number];
+type CategoryFilter = "Semua" | "Ban" | "Others" | "Sorted";
+
+const categoryFilters: CategoryFilter[] = ["Semua", "Ban", "Others", "Sorted"];
+
 type SortOption = "populer" | "termurah" | "termahal";
 
-const heroProduct = storefrontProducts[0];
+const categoryMeta: Record<"Ban" | "Others" | "Sorted", { description: string; image: string; icon: typeof CircleDot }> = {
+  Ban: { description: "Ban mobil dengan ukuran dan tipe lengkap.", image: "https://images.unsplash.com/photo-1600712242805-5f78671b24da?auto=format&fit=crop&w=1200&q=80", icon: CircleDot },
+  Others: { description: "Produk, perlengkapan, dan kebutuhan lainnya.", image: "https://images.unsplash.com/photo-1601362840469-51e4d8d58785?auto=format&fit=crop&w=1200&q=80", icon: Package },
+  Sorted: { description: "Produk pilihan/sorted dari cabang.", image: "https://images.unsplash.com/photo-1611821064430-0d40291922d1?auto=format&fit=crop&w=1200&q=80", icon: Disc3 },
+};
+
+const serviceImages = [
+  "https://images.unsplash.com/photo-1625047509248-ec889cbff17f?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=1200&q=80",
+  "https://images.unsplash.com/photo-1487754180451-c456f719a1fc?auto=format&fit=crop&w=1200&q=80",
+];
+
+function toStorefrontProduct(p: Product): StorefrontProduct {
+  const raw = p.kategori ?? p.kategoriUtama ?? "Others";
+  const kategori: "Ban" | "Others" | "Sorted" = raw === "Ban" || raw === "Sorted" ? raw : "Others";
+
+  const image = (p.gambar && (p.gambar.startsWith("http") || p.gambar.startsWith("data:")))
+    ? p.gambar
+    : categoryMeta[kategori].image;
+
+  const spec = [p.ukuran, p.ring ? `R${p.ring}` : "", p.merekBan || p.merekProduk || ""].filter(Boolean).join(" • ") || "-";
+
+  return {
+    id: p.id,
+    name: p.namaBarang || "-",
+    brand: p.merekBan || p.merekProduk || p.subKategori || "WheelsKopi",
+    category: kategori,
+    spec,
+    price: Number(p.hargaModalToko ?? p.hargaModalAsli ?? 0),
+    stock: Number(p.stok ?? 0),
+    image,
+    rating: 0,
+    sold: 0,
+  };
+}
+
+function toService(s: ServiceRecord, i: number) {
+  return {
+    title: s.name,
+    description: "Layanan tersedia di bengkel kami.",
+    priceLabel: s.serviceValue > 0 ? formatRupiah(s.serviceValue) : "Hubungi kami",
+    image: serviceImages[i % serviceImages.length],
+    icon: Wrench,
+  };
+}
 
 function subscribeTheme(callback: () => void) {
   const observer = new MutationObserver(callback);
@@ -39,6 +96,7 @@ function subscribeTheme(callback: () => void) {
     attributes: true,
     attributeFilter: ["class"],
   });
+
   return () => observer.disconnect();
 }
 
@@ -57,40 +115,70 @@ interface PelangganHomeProps {
 export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
   const { addItem, qtyOf, openCart, count } = usePelangganCart();
   const isDark = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getThemeServerSnapshot);
+  const { products: masterProducts, services } = useData();
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>("Semua");
   const [query, setQuery] = useState(initialQuery);
   const [sortBy, setSortBy] = useState<SortOption>("populer");
+
+  const storefrontProducts = useMemo(() => masterProducts.map(toStorefrontProduct), [masterProducts]);
+
+  useEffect(() => {
+    setStorefrontProducts(storefrontProducts);
+  }, [storefrontProducts]);
 
   const products = useMemo(() => {
     const keyword = query.trim().toLowerCase();
 
     const filtered = storefrontProducts.filter((product) => {
-      const matchesCategory =
-        activeCategory === "Semua" || product.category === activeCategory;
-      const haystack =
-        `${product.name} ${product.brand} ${product.category} ${product.spec}`.toLowerCase();
+      const matchesCategory = activeCategory === "Semua" || product.category === activeCategory;
+      const haystack = `${product.name} ${product.brand} ${product.category} ${product.spec}`.toLowerCase();
       const matchesQuery = keyword.length === 0 || haystack.includes(keyword);
 
       return matchesCategory && matchesQuery;
     });
 
     return [...filtered].sort((a, b) => {
-      if (sortBy === "termurah") {
-        return a.price - b.price;
-      }
+      if (sortBy === "termurah") return a.price - b.price;
 
-      if (sortBy === "termahal") {
-        return b.price - a.price;
-      }
+      if (sortBy === "termahal") return b.price - a.price;
 
       return b.sold - a.sold;
     });
-  }, [activeCategory, query, sortBy]);
+  }, [activeCategory, query, sortBy, storefrontProducts]);
 
-  const chooseCategory = (category: StorefrontProduct["category"]) => {
+  const chooseCategory = (category: "Ban" | "Others" | "Sorted") => {
     setActiveCategory(category);
     document.getElementById("produk")?.scrollIntoView({ behavior: "smooth", block: "start" });
   };
+
+  const heroProduct = storefrontProducts[0];
+  const skuCount = storefrontProducts.length;
+  const pelangganCount = 0;
+
+  const stats = [
+    { value: String(skuCount), label: "SKU tersedia" },
+    { value: String(pelangganCount), label: "Pelanggan" },
+    { value: "0", label: "Rating toko" },
+  ];
+
+  const storefrontCategories = useMemo(() => {
+    const cats: Array<"Ban" | "Others" | "Sorted"> = ["Ban", "Others", "Sorted"];
+
+    return cats.map((id) => {
+      const meta = categoryMeta[id];
+
+      return {
+        id,
+        name: id,
+        description: meta.description,
+        count: storefrontProducts.filter((p) => p.category === id).length,
+        image: meta.image,
+        icon: meta.icon,
+      };
+    });
+  }, [storefrontProducts]);
+
+  const storefrontServices = useMemo(() => services.map(toService), [services]);
 
   return (
     <main className="min-h-screen bg-background text-foreground">
@@ -143,11 +231,7 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
             </div>
 
             <dl className="mt-10 flex flex-wrap items-center gap-x-8 gap-y-4">
-              {[
-                { value: "1.200+", label: "SKU tersedia" },
-                { value: "12rb+", label: "Pelanggan" },
-                { value: "4.9/5", label: "Rating toko" },
-              ].map((stat) => (
+              {stats.map((stat) => (
                 <div key={stat.label} className="border-l border-white/15 pl-4">
                   <dt className="font-display text-xl font-semibold text-white">{stat.value}</dt>
                   <dd className="mt-0.5 text-xs text-white/55">{stat.label}</dd>
@@ -157,13 +241,14 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
           </div>
 
           <div className="relative hidden lg:block">
+            {heroProduct ? (
             <div className="rounded-3xl border border-white/15 bg-white/10 p-5 shadow-[0_30px_80px_-40px_rgba(0,0,0,0.9)] backdrop-blur-xl">
               <div className="flex items-center justify-between gap-3">
                 <p className="text-[11px] font-semibold tracking-[0.16em] text-white/60 uppercase">
-                  Best seller minggu ini
+                  Produk unggulan
                 </p>
                 <span className="rounded-full bg-[#e32633] px-2.5 py-1 text-[10px] font-semibold text-white">
-                  Stok tersedia
+                  Stok {heroProduct.stock}
                 </span>
               </div>
 
@@ -185,22 +270,11 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
                     {heroProduct.name}
                   </p>
                   <p className="mt-1 text-xs text-white/55">{heroProduct.spec}</p>
-                  <div className="mt-2 flex items-center gap-2 text-xs text-white/70">
-                    <span className="flex items-center gap-1">
-                      <Star className="size-3 fill-amber-400 text-amber-400" />
-                      {heroProduct.rating}
-                    </span>
-                    <span className="text-white/30">•</span>
-                    <span>{heroProduct.sold} terjual</span>
-                  </div>
                 </div>
               </div>
 
               <div className="mt-5 flex items-end justify-between gap-3 border-t border-white/10 pt-4">
                 <div>
-                  <p className="text-[11px] text-white/45 line-through">
-                    {heroProduct.compareAt ? formatRupiah(heroProduct.compareAt) : null}
-                  </p>
                   <p className="font-display text-xl font-semibold text-white">
                     {formatRupiah(heroProduct.price)}
                   </p>
@@ -215,6 +289,12 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
                 </button>
               </div>
             </div>
+            ) : (
+            <div className="rounded-3xl border border-white/15 bg-white/10 p-6 text-white/80 backdrop-blur-xl">
+              <p className="font-display text-base font-semibold">Belum ada produk</p>
+              <p className="mt-1 text-xs text-white/55">Produk dari cabang akan tampil di sini.</p>
+            </div>
+            )}
 
             <div className="mt-4 grid grid-cols-2 gap-4">
               <div className="rounded-2xl border border-white/10 bg-black/30 p-4 backdrop-blur-md">
@@ -279,7 +359,7 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
             detail="low"
             speed={0.42}
             fade={0.18}
-            opacity={0.9}
+            opacity={0.45}
             lightMode={!isDark}
             dpr={undefined}
           />
@@ -319,7 +399,7 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
             </a>
           </div>
 
-        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {storefrontCategories.map((category) => {
             const Icon = category.icon;
 
@@ -327,14 +407,14 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
               <button
                 key={category.id}
                 type="button"
-                onClick={() => chooseCategory(category.name as StorefrontProduct["category"])}
+                onClick={() => chooseCategory(category.name)}
                 className="group relative flex min-h-[230px] flex-col justify-end overflow-hidden rounded-2xl border border-border text-left text-white shadow-[var(--shadow-soft)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-lift)] focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
               >
                 <Image
                   src={category.image}
                   alt={category.name}
                   fill
-                  sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
+                  sizes="(min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                   className="object-cover transition-transform duration-700 group-hover:scale-110"
                 />
                 <div
@@ -425,7 +505,13 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
               </div>
               <select
                 value={sortBy}
-                onChange={(event) => setSortBy(event.target.value as SortOption)}
+                onChange={(event) => {
+                  const value = event.target.value;
+
+                  if (value === "populer" || value === "termurah" || value === "termahal") {
+                    setSortBy(value);
+                  }
+                }}
                 aria-label="Urutkan produk"
                 className="h-10 rounded-xl border border-border bg-card px-3 text-sm text-foreground outline-none transition-shadow focus:border-primary-border focus:ring-2 focus:ring-ring dark:border-white/15 dark:bg-white/10 dark:text-white dark:focus:border-white/35 dark:focus:ring-white/15"
               >
@@ -562,47 +648,130 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
       </section>
     </div>
 
-      <section className="w-full bg-card">
-        <div className="mx-auto w-full max-w-7xl px-4 py-16 sm:px-6 lg:px-8">
-          <div className="relative overflow-hidden rounded-3xl bg-primary px-6 py-10 text-primary-foreground shadow-[var(--shadow-lift)] sm:px-10 lg:px-12">
-            <span
-              aria-hidden
-              className="absolute -top-24 -right-16 size-64 rounded-full bg-white/10"
-            />
-            <span
-              aria-hidden
-              className="absolute -bottom-28 -left-10 size-56 rounded-full bg-black/10"
-            />
-            <div className="relative grid gap-6 lg:grid-cols-[1.3fr_0.7fr] lg:items-center">
-              <div>
-                <p className="text-[11px] font-semibold tracking-[0.18em] uppercase opacity-70">
-                  Siap upgrade?
-                </p>
-                <h2 className="mt-2 font-display text-2xl leading-tight font-semibold sm:text-3xl">
-                  Ban baru, perjalanan lebih tenang.
-                </h2>
-                <p className="mt-3 max-w-xl text-sm leading-6 opacity-85">
-                  Pilih produk yang Anda butuhkan, tambahkan ke keranjang, dan tim kami akan
-                  membantu konfirmasi stok serta jadwal pemasangan.
-                </p>
+      <section id="layanan" className="scroll-mt-24 w-full bg-primary py-16 text-primary-foreground">
+        <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <p className="text-[11px] font-semibold tracking-[0.18em] text-primary-foreground/70 uppercase">Layanan</p>
+              <h2 className="mt-2 font-display text-2xl font-semibold tracking-tight sm:text-3xl">Pasang rapi, jalan lebih nyaman</h2>
+              <p className="mt-2 max-w-xl text-sm leading-6 text-primary-foreground/80">Dikerjakan mekanik berpengalaman dengan peralatan yang tepat untuk mobil harian sampai performa.</p>
+            </div>
+            <a href={STOREFRONT_WHATSAPP} target="_blank" rel="noopener noreferrer" className="inline-flex h-10 items-center gap-2 self-start rounded-xl border border-primary-foreground/25 bg-primary-foreground/10 px-4 font-display text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary-foreground/20">
+              <CalendarCheck className="size-4" />
+              Booking jadwal
+            </a>
+          </div>
+          <div className="mt-8 grid gap-5 md:grid-cols-3">
+            {storefrontServices.map((service) => {
+              const Icon = service.icon;
+
+              return (
+                <article key={service.title} className="group overflow-hidden rounded-2xl border border-primary-foreground/15 bg-primary-foreground/10 shadow-[var(--shadow-soft)] transition-all duration-300 hover:-translate-y-1 hover:bg-primary-foreground/15 hover:shadow-[var(--shadow-lift)]">
+                  <div className="relative aspect-[4/3] overflow-hidden bg-black/20">
+                    <Image src={service.image} alt={service.title} fill sizes="(min-width: 768px) 33vw, 100vw" className="object-cover transition-transform duration-700 group-hover:scale-105" />
+                    <div aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/10 to-transparent" />
+                    <span className="absolute bottom-3 left-3 inline-flex items-center gap-2 rounded-full bg-primary-foreground px-3 py-1 text-[11px] font-semibold text-primary backdrop-blur">
+                      <Icon className="size-3.5" />
+                      {service.priceLabel}
+                    </span>
+                  </div>
+                  <div className="p-5">
+                    <h3 className="font-display text-base font-semibold">{service.title}</h3>
+                    <p className="mt-2 text-sm leading-6 text-primary-foreground/75">{service.description}</p>
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
+
+      <section id="tahapan" className="scroll-mt-24 w-full bg-background py-16">
+        <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="max-w-2xl">
+            <p className="text-[11px] font-semibold tracking-[0.18em] text-primary uppercase">Tahapan</p>
+            <h2 className="mt-2 font-display text-2xl font-semibold tracking-tight sm:text-3xl">Pesan dalam 4 langkah</h2>
+            <p className="mt-2 text-sm leading-6 text-muted-foreground">Dari pilih produk sampai pemasangan, semuanya cepat dan jelas.</p>
+          </div>
+          <div className="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+            {[
+              { title: "Pilih produk", description: "Pilih ban, velg, atau perlengkapan sesuai kebutuhan mobil Anda." },
+              { title: "Tambah ke keranjang", description: "Atur jumlah dan cek total belanja dengan mudah." },
+              { title: "Konfirmasi", description: "Hubungi tim kami untuk cek stok dan jadwal pemasangan." },
+              { title: "Pasang & jalan", description: "Mekanik memasang dengan rapi, mobil siap dibawa pulang." },
+            ].map((step, index) => (
+              <div key={step.title} className="relative rounded-2xl border border-border bg-card p-6 shadow-[var(--shadow-soft)]">
+                <span className="font-display text-3xl font-semibold text-primary/25">0{index + 1}</span>
+                <h3 className="mt-3 font-display text-base font-semibold">{step.title}</h3>
+                <p className="mt-2 text-sm leading-6 text-muted-foreground">{step.description}</p>
               </div>
-              <div className="flex flex-wrap items-center gap-3 lg:justify-end">
-                <a
-                  href="#produk"
-                  className="inline-flex h-11 items-center gap-2 rounded-xl bg-white px-5 font-display text-sm font-semibold text-primary transition-transform hover:-translate-y-0.5"
-                >
-                  Mulai belanja
-                  <ArrowRight className="size-4" />
-                </a>
-                <button
-                  type="button"
-                  onClick={openCart}
-                  className="inline-flex h-11 items-center gap-2 rounded-xl border border-white/30 bg-white/10 px-5 font-display text-sm font-semibold text-white transition-colors hover:bg-white/20"
-                >
-                  <ShoppingBag className="size-4" />
-                  Lihat keranjang
+            ))}
+          </div>
+        </div>
+      </section>
+
+      <section id="kontak" className="scroll-mt-24 w-full bg-primary py-16 text-primary-foreground">
+        <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="max-w-2xl">
+            <p className="text-[11px] font-semibold tracking-[0.18em] text-primary-foreground/70 uppercase">Kontak</p>
+            <h2 className="mt-2 font-display text-2xl font-semibold tracking-tight sm:text-3xl">Tanya dulu, datang dengan yakin</h2>
+            <p className="mt-2 text-sm leading-6 text-primary-foreground/80">Kirim pertanyaan soal stok, ukuran, atau jadwal pemasangan. Kami bantu cekkan sebelum Anda ke toko.</p>
+          </div>
+
+          <div className="mt-8 grid gap-6 lg:grid-cols-2 lg:items-stretch">
+            <div className="rounded-2xl border border-primary-foreground/15 bg-background p-6 text-foreground shadow-[var(--shadow-soft)] sm:p-7">
+              <p className="font-display text-base font-semibold">Kirim pertanyaan</p>
+              <p className="mt-1 text-sm text-muted-foreground">Isi form, lalu kami lanjutkan lewat WhatsApp.</p>
+              <form
+                className="mt-6 space-y-4"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const fd = new FormData(e.currentTarget);
+                  const nama = String(fd.get("nama") || "").trim();
+                  const phone = String(fd.get("phone") || "").trim();
+                  const pesan = String(fd.get("pesan") || "").trim();
+                  const text = `Halo WheelsKopi, saya ${nama || "-"} (${phone || "-"}).\n${pesan || "Saya ingin bertanya tentang produk."}`;
+                  window.open(`https://wa.me/6281234567890?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+                }}
+              >
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-foreground">Nama</span>
+                    <input name="nama" required placeholder="Nama Anda" className="h-11 w-full rounded-xl border border-border bg-card px-3.5 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary-border focus:ring-2 focus:ring-ring" />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs font-medium text-foreground">No. WhatsApp</span>
+                    <input name="phone" required placeholder="08xxxxxxxxxx" className="h-11 w-full rounded-xl border border-border bg-card px-3.5 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary-border focus:ring-2 focus:ring-ring" />
+                  </label>
+                </div>
+                <label className="block">
+                  <span className="mb-1.5 block text-xs font-medium text-foreground">Pertanyaan</span>
+                  <textarea name="pesan" required rows={4} placeholder="Contoh: Cari ban 205/55 R16, ada stok?" className="w-full rounded-xl border border-border bg-card px-3.5 py-3 text-sm text-foreground outline-none transition-shadow placeholder:text-muted-foreground focus:border-primary-border focus:ring-2 focus:ring-ring" />
+                </label>
+                <button type="submit" className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-5 font-display text-sm font-semibold text-primary-foreground shadow-[0_16px_32px_-16px_var(--primary)] transition-transform hover:-translate-y-0.5 active:translate-y-0 sm:w-auto">
+                  <Send className="size-4" />
+                  Kirim via WhatsApp
                 </button>
+              </form>
+
+              <div className="mt-6 grid gap-3 border-t border-border pt-5 text-sm text-muted-foreground sm:grid-cols-2">
+                <div className="flex gap-2.5"><Phone className="mt-0.5 size-4 shrink-0 text-primary" /><span>0812-3456-7890</span></div>
+                <div className="flex gap-2.5"><Mail className="mt-0.5 size-4 shrink-0 text-primary" /><span>halo@wheelskopi.id</span></div>
+                <div className="flex gap-2.5"><Clock className="mt-0.5 size-4 shrink-0 text-primary" /><span>Senin - Sabtu, 08.00 - 18.00</span></div>
+                <div className="flex gap-2.5"><MapPin className="mt-0.5 size-4 shrink-0 text-primary" /><span>Koko Wheels, Medan</span></div>
               </div>
+            </div>
+
+            <div className="overflow-hidden rounded-2xl border border-border bg-muted shadow-[var(--shadow-soft)] min-h-[420px]">
+              <iframe
+                src="https://www.google.com/maps/embed?pb=!1m18!1m12!1m3!1d4967.329683817789!2d98.62305577497324!3d3.550583896423713!2m3!1f0!2f0!3f0!3m2!1i1024!2i768!4f13.1!3m3!1m2!1s0x30312f2bccb7ef61%3A0xa9149699ec30c0ab!2sKoko%20Wheels!5e1!3m2!1sid!2sid!4v1797231663754!5m2!1sid!2sid"
+                className="h-full min-h-[420px] w-full"
+                style={{ border: 0 }}
+                allowFullScreen
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                title="Lokasi WheelsKopi - Koko Wheels Medan"
+              />
             </div>
           </div>
         </div>

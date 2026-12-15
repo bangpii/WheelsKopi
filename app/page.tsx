@@ -21,8 +21,10 @@ export default function DashboardPage() {
   const currentUser = useCurrentUser();
   const tenant = useTenant();
   const branchOptions = useBranchOptions();
+
   const canResetData =
     currentUser.role === ADMIN_ROLE && tenant.kind === "pusat";
+
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [branch, setBranch] = useState("All");
@@ -61,12 +63,13 @@ export default function DashboardPage() {
         >
           <div>
             <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">
-              WheelsKopi Admin
+              WheelsKopi {currentUser.role || "Admin"}
             </p>
             <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl lg:text-4xl">
-              Dashboard Kepala Toko
+              Dashboard {currentUser.role || "Pengguna"}
             </h1>
             <p className="mt-2 max-w-2xl text-[15px] text-muted-foreground">
+              {currentUser.name ? `Selamat datang, ${currentUser.name}. ` : ""}
               Pantau stok ban, penjualan, transaksi, pelanggan, dan supplier
               dalam satu tampilan terpusat.
             </p>

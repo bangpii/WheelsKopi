@@ -6,11 +6,12 @@ import {
   Edit,
   Trash2,
   X,
-  ShieldAlert,
   Settings,
   Upload,
   CheckCircle2,
   XCircle,
+  Eye,
+  Lock,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { GlowCard } from "@/components/glow-card";
@@ -18,7 +19,7 @@ import { useData } from "@/lib/context/data-context";
 import { useCan, useIsAdministrator } from "@/lib/permissions";
 import { ADMIN_ROLE, OWNER_ROLE, hasFullAccessRole } from "@/lib/auth";
 import { isBackdropClick } from "@/lib/modal";
-import { isApiMode, uploadMedia } from "@/lib/api";
+import { ApiError, isApiMode, revealUserPassword, uploadMedia } from "@/lib/api";
 import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
 import { useBranchOptions } from "@/lib/use-branch-options";
@@ -82,6 +83,7 @@ async function compressImageToDataUrl(file: File) {
 
       if (dataUrl.length <= 900_000) {
         bitmap.close();
+
         return dataUrl;
       }
 
@@ -121,7 +123,7 @@ export default function UsersPage() {
 
   const pusatStoreName =
     stores.find((store) => tenantFromStore(store).kind === "pusat")?.storeName ??
-    "Wheels Pusat";
+    "WheelsKopi";
 
   const assignableStoreNames =
     tenant.kind === "pusat" || !tenantStoreName
@@ -137,6 +139,11 @@ export default function UsersPage() {
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [ktpFile, setKtpFile] = useState<File | null>(null);
   const [isSaving, setIsSaving] = useState(false);
+  const [pwModalUser, setPwModalUser] = useState<User | null>(null);
+  const [adminPw, setAdminPw] = useState("");
+  const [revealedPassword, setRevealedPassword] = useState("");
+  const [pwError, setPwError] = useState("");
+  const [isRevealing, setIsRevealing] = useState(false);
 
   const [formData, setFormData] = useState<UserFormData>({
     name: "",
@@ -228,6 +235,32 @@ export default function UsersPage() {
       hariGajian: user.hariGajian ?? "25",
     });
     setIsModalOpen(true);
+  };
+
+  const openRevealPassword = (user: User) => {
+    setPwModalUser(user);
+    setAdminPw("");
+    setRevealedPassword("");
+    setPwError("");
+  };
+
+  const handleRevealPassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+
+    if (!pwModalUser) return;
+
+    setIsRevealing(true);
+    setPwError("");
+
+    try {
+      const plain = await revealUserPassword(pwModalUser.id, adminPw);
+      setRevealedPassword(plain);
+    } catch (err) {
+      setPwError(err instanceof ApiError ? err.message : "Gagal membuka password.");
+      setRevealedPassword("");
+    } finally {
+      setIsRevealing(false);
+    }
   };
 
   const handleDelete = (id: string) => {
@@ -420,12 +453,12 @@ export default function UsersPage() {
           </p>
         </div>
 
-        <GlowCard className="flex flex-col gap-3 bg-card p-4 rounded-xl border border-border shadow-sm sm:flex-row sm:flex-wrap sm:items-center">
+        <GlowCard className="flex flex-col gap-4 rounded-2xl border border-border/60 bg-card/95 p-4 shadow-[0_8px_30px_-20px_rgba(0,0,0,0.35)] backdrop-blur-sm sm:flex-row sm:flex-wrap sm:items-center">
           <div className="flex shrink-0 gap-2">
             {can("user", "input") && (
               <button
                 onClick={handleAddClick}
-                className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+                className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_10px_24px_-14px_var(--primary)] transition-all hover:bg-primary/90"
               >
                 <Plus className="size-4" /> Create User
               </button>
@@ -433,26 +466,28 @@ export default function UsersPage() {
             {isAdministrator && (
               <button
                 onClick={openRoleModal}
-                className="flex items-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium text-foreground hover:bg-muted transition-colors"
+                className="inline-flex items-center gap-2 rounded-xl border border-border/70 bg-background/70 px-4 py-2.5 text-sm font-medium text-foreground transition-colors hover:bg-muted/70"
               >
                 <Settings className="size-4" /> Kelola Role
               </button>
             )}
           </div>
 
-          <div className="flex w-full flex-col gap-2 text-sm sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
-            <span className="text-muted-foreground">Cari:</span>
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="field-input w-full sm:w-64"
-              placeholder="Cari nama atau email..."
-            />
+          <div className="flex w-full flex-col gap-3 text-sm sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
+            <div className="flex items-center gap-2 sm:flex-1">
+              <span className="text-muted-foreground">Cari:</span>
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="field-input w-full sm:max-w-xs bg-background/70"
+                placeholder="Cari nama atau email..."
+              />
+            </div>
             <select
               value={storeFilter}
               onChange={(e) => setStoreFilter(e.target.value)}
-              className="field-select w-full sm:ml-auto sm:w-56"
+              className="field-select w-full bg-background/70 sm:ml-auto sm:w-56"
               aria-label="Filter cabang"
             >
               <option value="All">Semua Cabang</option>
@@ -465,32 +500,33 @@ export default function UsersPage() {
           </div>
           </GlowCard>
 
-        <GlowCard className="surface overflow-hidden">
+        <GlowCard className="overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-[0_10px_35px_-24px_rgba(0,0,0,0.4)]">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1100px] text-left text-sm">
-              <thead className="border-b border-border bg-muted/40">
+              <thead className="border-b border-border/60 bg-muted/25">
                 <tr>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Nama / Username</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Role Permission</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Kontak</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Store</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Gaji</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">
+                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Nama / Username</th>
+                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Role Permission</th>
+                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Kontak</th>
+                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Store</th>
+                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Password</th>
+                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Gaji</th>
+                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground text-center">
                     Foto KTP
                   </th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">
+                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground text-center">
                     Status
                   </th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">
+                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground text-center">
                     Action
                   </th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/70">
+              <tbody className="divide-y divide-border/50">
                 {filteredUsers.map((user) => (
                   <tr
                     key={user.id}
-                    className="hover:bg-muted/30 transition-colors"
+                    className="transition-colors hover:bg-muted/25"
                   >
                     <td className="px-5 py-4">
                       <div className="font-medium text-foreground">
@@ -512,9 +548,27 @@ export default function UsersPage() {
                       <div>{user.phone}</div>
                     </td>
                     <td className="px-5 py-4 text-xs text-muted-foreground">
-                      <span className="inline-flex rounded-full border border-border bg-muted/50 px-2.5 py-1 font-medium text-foreground">
+                      <span className="inline-flex rounded-full border border-border/60 bg-muted/35 px-2.5 py-1 font-medium text-foreground">
                         {user.store}
                       </span>
+                    </td>
+                    <td className="px-5 py-4 text-xs">
+                      {isAdministrator ? (
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono tracking-widest text-muted-foreground select-none">••••••••</span>
+                          <button
+                            type="button"
+                            onClick={() => openRevealPassword(user)}
+                            className="rounded-lg border border-transparent p-1.5 text-muted-foreground transition-colors hover:border-border/60 hover:bg-muted/60 hover:text-foreground"
+                            title="Lihat password"
+                            aria-label="Lihat password"
+                          >
+                            <Eye className="size-4" />
+                          </button>
+                        </div>
+                      ) : (
+                        <span className="text-muted-foreground/60">-</span>
+                      )}
                     </td>
                     <td className="px-5 py-4 text-xs">
                       <div className="font-mono font-semibold text-foreground">
@@ -531,7 +585,7 @@ export default function UsersPage() {
                     </td>
                     <td className="px-5 py-4 text-center">
                       {user.fotoKtp && isStoredKtpUrl(user.fotoKtp) ? (
-                        <div className="h-10 w-16 rounded bg-muted overflow-hidden border border-border mx-auto">
+                        <div className="mx-auto h-10 w-16 overflow-hidden rounded-lg border border-border/60 bg-muted/40">
                           <img
                             src={user.fotoKtp}
                             alt="KTP"
@@ -550,7 +604,7 @@ export default function UsersPage() {
                         disabled={
                           !can("user", "edit") || hasFullAccessRole(user.role)
                         }
-                        className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${user.status === "Aktif" ? "bg-success text-[#04150f] hover:bg-success/90" : "bg-red-600 text-white hover:bg-red-700"}`}
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${user.status === "Aktif" ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300" : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300"}`}
                       >
                         {user.status === "Aktif" ? (
                           <CheckCircle2 className="size-3" />
@@ -565,7 +619,8 @@ export default function UsersPage() {
                         {can("user", "edit") && (
                           <button
                             onClick={() => handleEditClick(user)}
-                            className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90 transition-colors"
+                            className="rounded-lg border border-primary/20 bg-primary-soft/60 p-2 text-primary transition-colors hover:bg-primary hover:text-primary-foreground"
+                            title="Edit user"
                           >
                             <Edit className="size-4" />
                           </button>
@@ -577,9 +632,9 @@ export default function UsersPage() {
                             title={
                               hasFullAccessRole(user.role)
                                 ? "Akun Administrator/Owner tidak bisa dihapus"
-                                : undefined
+                                : "Hapus user"
                             }
-                            className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700 transition-colors disabled:cursor-not-allowed disabled:opacity-40"
+                            className="rounded-lg border border-red-200 bg-red-50 p-2 text-red-600 transition-colors hover:bg-red-600 hover:text-white disabled:cursor-not-allowed disabled:opacity-40 dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-300"
                           >
                             <Trash2 className="size-4" />
                           </button>
@@ -616,221 +671,155 @@ export default function UsersPage() {
           }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop"
         >
-          <div className="w-full max-w-xl rounded-2xl p-6 animate-[rise-in_0.3s_ease-out] max-h-[90vh] overflow-y-auto liquid-glass">
-            <div className="mb-6 flex items-center justify-between">
-              <h2 className="text-xl font-bold text-foreground">
-                {editingUser ? "Edit Data User" : "Daftarkan User Baru"}
-              </h2>
+          <div className="w-full max-w-2xl overflow-hidden rounded-2xl border border-border bg-card shadow-2xl animate-[rise-in_0.25s_ease-out] max-h-[92vh] flex flex-col">
+            <div className="flex items-start justify-between gap-4 border-b border-border bg-muted/30 px-6 py-5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">Management User</p>
+                <h2 className="mt-1 text-xl font-bold text-foreground">
+                  {editingUser ? "Edit Data User" : "Daftarkan User Baru"}
+                </h2>
+                <p className="mt-1 text-sm text-muted-foreground">Lengkapi informasi akun, akses, dan data gaji dengan rapi.</p>
+              </div>
               <button
                 onClick={() => {
                   keepDraft.current = false;
                   resetUserForm();
                   setIsModalOpen(false);
                 }}
-                className="text-muted-foreground hover:text-red-500 transition-colors"
+                className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                aria-label="Tutup"
               >
-                <X className="size-6" />
+                <X className="size-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-4">
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Nama Lengkap
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={formData.name}
-                    onChange={(e) => setFormData({ ...formData, name: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
-                    placeholder="Nama..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    E-mail
-                  </label>
-                  <input
-                    required
-                    type="email"
-                    value={formData.email}
-                    onChange={(e) => setFormData({ ...formData, email: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
-                    placeholder="Email..."
-                  />
-                </div>
-              </div>
+            <form onSubmit={handleSave} className="overflow-y-auto">
+              <div className="space-y-6 px-6 py-5">
+                <section className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-7 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">1</span>
+                    <div>
+                      <h3 className="text-sm font-semibold text-foreground">Informasi Pribadi</h3>
+                      <p className="text-xs text-muted-foreground">Identitas dasar pengguna.</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">Nama Lengkap <span className="text-primary">*</span></span>
+                      <input required type="text" value={formData.name} onChange={(e) => setFormData({ ...formData, name: e.target.value })} className="field-input w-full px-3 py-2.5" placeholder="Nama lengkap" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">E-mail <span className="text-primary">*</span></span>
+                      <input required type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="field-input w-full px-3 py-2.5" placeholder="nama@email.com" />
+                    </label>
+                    <label className="block sm:col-span-2">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">No. Telepon <span className="text-primary">*</span></span>
+                      <input required type="text" value={formData.phone} onChange={(e) => setFormData({ ...formData, phone: e.target.value })} className="field-input w-full px-3 py-2.5" placeholder="08xxxxxxxxxx" />
+                    </label>
+                  </div>
+                </section>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    No. Telepon
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={formData.phone}
-                    onChange={(e) => setFormData({ ...formData, phone: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
-                    placeholder="0812..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Role Permission
-                  </label>
-                  <select
-                    value={formData.role}
-                    onChange={(e) => {
-                      const nextRole = e.target.value;
+                <div className="h-px bg-border" />
 
-                      setFormData({
-                        ...formData,
-                        role: nextRole,
-                        store: hasFullAccessRole(nextRole)
-                          ? pusatStoreName
-                          : formData.store,
-                      });
-                    }}
-                    disabled={Boolean(editingUser && hasFullAccessRole(editingUser.role))}
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none disabled:cursor-not-allowed disabled:opacity-60"
-                  >
-                    {roleOptions.map((r: string) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
+                <section className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-7 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">2</span>
+                    <div>
+                      <h3 className="text-sm font-semibold text-foreground">Akses & Penempatan</h3>
+                      <p className="text-xs text-muted-foreground">Role, store, dan kredensial login.</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">Role Permission <span className="text-primary">*</span></span>
+                      <select
+                        value={formData.role}
+                        onChange={(e) => {
+                          const nextRole = e.target.value;
+                          setFormData({ ...formData, role: nextRole, store: hasFullAccessRole(nextRole) ? pusatStoreName : formData.store });
+                        }}
+                        disabled={Boolean(editingUser && hasFullAccessRole(editingUser.role))}
+                        className="field-select w-full px-3 py-2.5 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {roleOptions.map((r: string) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">Store</span>
+                      <select
+                        value={hasFullAccessRole(formData.role) ? pusatStoreName : formData.store}
+                        onChange={(e) => setFormData({ ...formData, store: e.target.value })}
+                        disabled={hasFullAccessRole(formData.role)}
+                        className="field-select w-full px-3 py-2.5 disabled:cursor-not-allowed disabled:opacity-60"
+                      >
+                        {storeOptions.map((s) => (
+                          <option key={s} value={s}>{s}</option>
+                        ))}
+                      </select>
+                      {hasFullAccessRole(formData.role) && (
+                        <p className="mt-1.5 text-[11px] text-muted-foreground">Administrator/Owner otomatis ditempatkan di WheelsKopi.</p>
+                      )}
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">Username <span className="text-primary">*</span></span>
+                      <input required type="text" value={formData.username} onChange={(e) => setFormData({ ...formData, username: e.target.value })} className="field-input w-full px-3 py-2.5" placeholder="username" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">Password {!editingUser && <span className="text-primary">*</span>}</span>
+                      <input required={!editingUser} type="password" value={formData.password} onChange={(e) => setFormData({ ...formData, password: e.target.value })} className="field-input w-full px-3 py-2.5" placeholder={editingUser ? "Kosongkan jika tidak diubah" : "Minimal 8 karakter"} />
+                    </label>
+                  </div>
+                </section>
 
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">
-                  Cabang / Store Penempatan
-                </label>
-                <select
-                  value={formData.store}
-                  onChange={(e) =>
-                    setFormData({ ...formData, store: e.target.value })
-                  }
-                  disabled={hasFullAccessRole(formData.role)}
-                  className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none disabled:cursor-not-allowed disabled:opacity-60"
-                >
-                  {storeOptions.map((store) => (
-                    <option key={store} value={store}>
-                      {store}
-                    </option>
-                  ))}
-                </select>
-                {hasFullAccessRole(formData.role) && (
-                  <p className="mt-2 text-xs text-muted-foreground">
-                    Administrator/Owner otomatis ditempatkan di Wheels Pusat.
-                  </p>
-                )}
-              </div>
+                <div className="h-px bg-border" />
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Username (Untuk Login)
-                  </label>
-                  <input
-                    required
-                    type="text"
-                    value={formData.username}
-                    onChange={(e) => setFormData({ ...formData, username: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
-                    placeholder="Username..."
-                  />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Password
-                  </label>
-                  <input
-                    required={!editingUser}
-                    type="password"
-                    value={formData.password}
-                    onChange={(e) =>
-                      setFormData({ ...formData, password: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
-                    placeholder={
-                      editingUser
-                        ? "Kosongkan jika tidak diubah"
-                        : "Password..."
-                    }
-                  />
-                </div>
-              </div>
+                <section className="space-y-4">
+                  <div className="flex items-center gap-3">
+                    <span className="flex size-7 items-center justify-center rounded-full bg-primary-soft text-xs font-semibold text-primary">3</span>
+                    <div>
+                      <h3 className="text-sm font-semibold text-foreground">Gaji & Dokumen</h3>
+                      <p className="text-xs text-muted-foreground">Pengaturan gaji dan identitas dokumen.</p>
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">Gaji Pokok (Rp)</span>
+                      <input type="number" min={0} value={formData.gajiPokok} onChange={(e) => setFormData({ ...formData, gajiPokok: e.target.value })} className="field-input w-full px-3 py-2.5" placeholder="0" />
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">Periode Gajian</span>
+                      <select
+                        value={formData.periodeGaji}
+                        onChange={(e) => {
+                          const value = e.target.value;
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 border-t border-border pt-4">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Gaji Pokok
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={formData.gajiPokok}
-                    onChange={(e) =>
-                      setFormData({ ...formData, gajiPokok: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
-                    placeholder="0"
-                  />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Periode Gaji
-                  </label>
-                  <select
-                    value={formData.periodeGaji}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        periodeGaji:
-                          e.target.value === "Mingguan"
-                            ? "Mingguan"
-                            : "Bulanan",
-                      })
-                    }
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
-                  >
-                    <option value="Bulanan">Bulanan</option>
-                    <option value="Mingguan">Mingguan</option>
-                  </select>
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Hari / Tanggal Gajian
-                  </label>
-                  <input
-                    type="text"
-                    value={formData.hariGajian}
-                    onChange={(e) =>
-                      setFormData({ ...formData, hariGajian: e.target.value })
-                    }
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
-                    placeholder="25 atau Jumat"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 border-t border-border pt-4">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Upload Foto KTP (Opsional)
-                  </label>
-                  <div className="flex items-center gap-4">
-                    <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted transition-colors">
-                      <Upload className="size-4" /> Pilih Foto
+                          if (value === "Mingguan" || value === "Bulanan") {
+                            setFormData({ ...formData, periodeGaji: value });
+                          }
+                        }}
+                        className="field-select w-full px-3 py-2.5"
+                      >
+                        <option value="Bulanan">Bulanan</option>
+                        <option value="Mingguan">Mingguan</option>
+                      </select>
+                    </label>
+                    <label className="block">
+                      <span className="mb-1.5 block text-sm font-medium text-foreground">{formData.periodeGaji === "Mingguan" ? "Hari Gajian" : "Tanggal Gajian"}</span>
+                      <input type="text" value={formData.hariGajian} onChange={(e) => setFormData({ ...formData, hariGajian: e.target.value })} className="field-input w-full px-3 py-2.5" placeholder={formData.periodeGaji === "Mingguan" ? "Contoh: Jumat" : "Contoh: 25"} />
+                    </label>
+                  </div>
+                  <div>
+                    <span className="mb-1.5 block text-sm font-medium text-foreground">Foto KTP</span>
+                    <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-muted/20 px-4 py-3.5 transition-colors hover:border-primary/50 hover:bg-muted/40">
+                      <span className="flex size-10 items-center justify-center rounded-lg bg-primary-soft text-primary">
+                        <Upload className="size-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium text-foreground">Upload foto KTP</span>
+                        <span className="block truncate text-xs text-muted-foreground">{ktpFile?.name || formData.fotoKtp || "PNG/JPG, klik untuk memilih file"}</span>
+                      </span>
                       <input
                         type="file"
                         accept="image/*"
@@ -838,59 +827,18 @@ export default function UsersPage() {
                         onChange={(e) => {
                           const file = e.target.files?.[0];
 
-                          if (file) {
-                            setKtpFile(file);
-                            setFormData({
-                              ...formData,
-                              fotoKtp: URL.createObjectURL(file),
-                            });
-                          }
+                          if (!file) return;
+
+                          setKtpFile(file);
+                          setFormData({ ...formData, fotoKtp: file.name });
                         }}
                       />
                     </label>
-                    {(ktpFile || isStoredKtpUrl(formData.fotoKtp)) && (
-                      <div className="h-10 w-16 rounded border border-border overflow-hidden">
-                        <img
-                          src={formData.fotoKtp}
-                          alt="Preview KTP"
-                          className="h-full w-full object-cover"
-                        />
-                      </div>
-                    )}
                   </div>
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">
-                    Status Akses
-                  </label>
-                  <select
-                    value={formData.status}
-                    onChange={(e) =>
-                      setFormData({
-                        ...formData,
-                        status:
-                          e.target.value === "Aktif" ? "Aktif" : "Nonaktif",
-                      })
-                    }
-                    className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none"
-                  >
-                    <option value="Aktif">Aktif (Bisa Login)</option>
-                    <option value="Nonaktif">Nonaktif (Diblokir)</option>
-                  </select>
-                </div>
+                </section>
               </div>
 
-              <div className="rounded-xl bg-primary-soft p-4 text-sm text-accent-foreground border border-primary/20">
-                <div className="flex items-center gap-2 font-semibold mb-1">
-                  <ShieldAlert className="size-4" /> Catatan
-                </div>
-                <p className="text-xs opacity-80">
-                  Pastikan KTP diunggah dengan jelas dan password dicatat. Jika
-                  status Nonaktif, user tidak akan bisa login ke sistem.
-                </p>
-              </div>
-
-              <div className="mt-6 flex justify-end gap-3 pt-4">
+              <div className="flex items-center justify-end gap-3 border-t border-border bg-muted/20 px-6 py-4">
                 <button
                   type="button"
                   onClick={() => {
@@ -898,16 +846,12 @@ export default function UsersPage() {
                     resetUserForm();
                     setIsModalOpen(false);
                   }}
-                  className="rounded-lg px-5 py-2.5 text-sm font-medium text-muted-foreground hover:bg-muted transition-colors"
+                  className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted transition-colors"
                 >
                   Batal
                 </button>
-                <button
-                  type="submit"
-                  disabled={isSaving}
-                  className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm disabled:opacity-60"
-                >
-                  {isSaving ? "Mengunggah..." : "Simpan Data"}
+                <button type="submit" disabled={isSaving} className="rounded-lg bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_10px_24px_-14px_var(--primary)] hover:bg-primary/90 disabled:opacity-60 transition-colors">
+                  {isSaving ? "Mengupload..." : editingUser ? "Simpan Perubahan" : "Simpan User"}
                 </button>
               </div>
             </form>
@@ -926,36 +870,40 @@ export default function UsersPage() {
           }}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop"
         >
-          <div className="w-full max-w-md rounded-2xl p-6 animate-[rise-in_0.3s_ease-out] liquid-glass">
-            <div className="mb-6 flex items-center justify-between">
-              <h2 className="text-xl font-bold text-foreground">
-                Kelola Pilihan Role
-              </h2>
+          <div className="w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card shadow-2xl animate-[rise-in_0.25s_ease-out]">
+            <div className="flex items-start justify-between gap-4 border-b border-border bg-muted/30 px-6 py-5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">Pengaturan</p>
+                <h2 className="mt-1 text-lg font-bold text-foreground">Kelola Pilihan Role</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Tambah atau hapus role yang tersedia.</p>
+              </div>
               <button
                 onClick={() => {
                   keepRoleDraft.current = false;
                   setNewRoleName("");
                   setIsRoleModalOpen(false);
                 }}
-                className="text-muted-foreground hover:text-red-500 transition-colors"
+                className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+                aria-label="Tutup"
               >
-                <X className="size-6" />
+                <X className="size-5" />
               </button>
             </div>
 
-            <div className="space-y-4">
+            <div className="p-6 space-y-5">
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
                 {roles.map((role: string) => (
                   <div
                     key={role}
-                    className="flex items-center justify-between rounded-lg border border-border bg-muted/30 p-3"
+                    className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/20 px-3.5 py-3"
                   >
                     <span className="text-sm font-medium text-foreground">
                       {role}
                     </span>
                     <button
                       onClick={() => handleDeleteRole(role)}
-                      className="text-muted-foreground hover:text-red-500 transition-colors"
+                      className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
+                      aria-label={`Hapus role ${role}`}
                     >
                       <Trash2 className="size-4" />
                     </button>
@@ -965,18 +913,18 @@ export default function UsersPage() {
 
               <form
                 onSubmit={handleAddRole}
-                className="mt-6 flex gap-2 border-t border-border pt-6"
+                className="flex gap-2 border-t border-border/70 pt-5"
               >
                 <input
                   type="text"
                   value={newRoleName}
                   onChange={(e) => setNewRoleName(e.target.value)}
                   placeholder="Nama role baru..."
-                  className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none"
+                  className="field-input flex-1 px-3 py-2.5"
                 />
                 <button
                   type="submit"
-                  className="rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+                  className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition-colors"
                 >
                   Tambah
                 </button>
@@ -985,6 +933,67 @@ export default function UsersPage() {
           </div>
         </div>
       )}
+      {pwModalUser && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop"
+          onClick={(e) => {
+            if (isBackdropClick(e)) setPwModalUser(null);
+          }}
+        >
+          <GlowCard className="w-full max-w-md overflow-hidden rounded-2xl border border-border/70 bg-card shadow-2xl">
+            <div className="flex items-start justify-between gap-4 border-b border-border bg-muted/30 px-6 py-5">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">Keamanan</p>
+                <h2 className="mt-1 text-lg font-bold text-foreground flex items-center gap-2">
+                  <Lock className="size-4 text-primary" /> Lihat Password User
+                </h2>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {pwModalUser.name} <span className="text-muted-foreground/70">(@{pwModalUser.username})</span>
+                </p>
+              </div>
+              <button onClick={() => setPwModalUser(null)} className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors" aria-label="Tutup">
+                <X className="size-5" />
+              </button>
+            </div>
+            <form onSubmit={handleRevealPassword} className="p-6 space-y-4">
+              <div>
+                <label className="block text-sm font-medium text-foreground mb-1.5">
+                  Password Administrator Anda
+                </label>
+                <input
+                  type="password"
+                  required
+                  value={adminPw}
+                  onChange={(e) => setAdminPw(e.target.value)}
+                  className="field-input w-full px-3 py-2.5"
+                  placeholder="Masukkan password Anda"
+                  autoFocus
+                />
+                <p className="text-[11px] text-muted-foreground mt-2 leading-relaxed">
+                  Password user didekripsi dengan AES dan hanya ditampilkan ke Administrator.
+                </p>
+              </div>
+              {pwError && <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-600 dark:border-red-900/40 dark:bg-red-950/20">{pwError}</p>}
+              {revealedPassword && (
+                <div className="rounded-xl border border-primary/20 bg-primary-soft/40 px-4 py-3">
+                  <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground mb-1.5">Password user</p>
+                  <p className="font-mono text-sm font-semibold text-foreground break-all select-all">{revealedPassword}</p>
+                </div>
+              )}
+              <div className="flex justify-end gap-2 pt-2 border-t border-border/60">
+                <button type="button" onClick={() => setPwModalUser(null)} className="rounded-lg border border-border px-4 py-2.5 text-sm font-medium text-foreground hover:bg-muted transition-colors">
+                  Tutup
+                </button>
+                <button type="submit" disabled={isRevealing} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-60 transition-colors">
+                  {isRevealing ? "Memverifikasi..." : "Tampilkan Password"}
+                </button>
+              </div>
+            </form>
+          </GlowCard>
+        </div>
+      )}
+
     </AppShell>
+
   );
 }

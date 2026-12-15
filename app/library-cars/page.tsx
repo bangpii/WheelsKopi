@@ -135,7 +135,7 @@ export default function LibraryCarsPage() {
         </div>
 
         {/* ACTION BAR */}
-        <div className="glow-surface flex flex-col gap-3 bg-card p-4 rounded-xl border border-border shadow-sm sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="glow-surface flex flex-col gap-3 rounded-2xl border border-border/60 bg-card/95 p-4 shadow-[0_8px_30px_-20px_rgba(0,0,0,0.35)] backdrop-blur-sm sm:flex-row sm:flex-wrap sm:items-center">
           <div className="flex shrink-0 gap-2">
             {can("library", "input") && (
               <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm">
@@ -166,10 +166,10 @@ export default function LibraryCarsPage() {
           </div>
 
         {/* TABEL CAR */}
-        <div className="surface overflow-hidden">
+        <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-[0_10px_35px_-24px_rgba(0,0,0,0.4)]">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1080px] text-left text-sm">
-              <thead className="border-b border-border bg-muted/40">
+              <thead className="border-b border-border/60 bg-muted/25">
                 <tr>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Merk</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Type</th>
@@ -181,9 +181,9 @@ export default function LibraryCarsPage() {
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/70">
+              <tbody className="divide-y divide-border/50">
                 {filteredCars.map((c) => (
-                  <tr key={c.id} className="hover:bg-muted/30 transition-colors">
+                  <tr key={c.id} className="transition-colors hover:bg-muted/25">
                     <td className="px-4 py-4 font-medium text-foreground align-top">{c.merk}</td>
                     <td className="px-4 py-4 text-muted-foreground align-top">{c.type}</td>
                     <td className="px-4 py-4 text-muted-foreground align-top">{c.pcd}</td>

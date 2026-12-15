@@ -1,5 +1,6 @@
 import {
   BadgeCheck,
+  CalendarCheck,
   CircleDot,
   Disc3,
   Package,
@@ -9,13 +10,13 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 
-export const STOREFRONT_WHATSAPP = "https://wa.me/6280000000000";
+export const STOREFRONT_WHATSAPP = "https://wa.me/6281234567890?text=Halo%20WheelsKopi%2C%20saya%20ingin%20tanya%20produk.";
 
 export interface StorefrontProduct {
   id: string;
   name: string;
   brand: string;
-  category: "Ban" | "Velg" | "Suspensi" | "Perlengkapan";
+  category: "Ban" | "Others" | "Sorted" | "Velg" | "Suspensi" | "Perlengkapan";
   spec: string;
   price: number;
   compareAt?: number;
@@ -51,40 +52,62 @@ export interface StorefrontTestimonial {
   initials: string;
 }
 
+export interface StorefrontService {
+  title: string;
+  description: string;
+  priceLabel: string;
+  image: string;
+  icon: LucideIcon;
+}
+
+let _products: StorefrontProduct[] = [];
+
+export function setStorefrontProducts(products: StorefrontProduct[]) {
+  _products = products;
+}
+
+export function getStorefrontProducts(): StorefrontProduct[] {
+  return _products;
+}
+
+export function getStorefrontProductById(id: string): StorefrontProduct | undefined {
+  return _products.find((p) => p.id === id);
+}
+
 export const storefrontCategories: StorefrontCategory[] = [
   {
     id: "ban",
     name: "Ban",
-    description: "Ban tubeless & bias untuk mobil harian sampai performa.",
+    description: "Ban mobil harian, touring, sampai performa dengan ukuran lengkap.",
     count: 48,
-    image: "/pelanggan/produk-1.jpg",
+    image: "https://images.unsplash.com/photo-1600712242805-5f78671b24da?auto=format&fit=crop&w=1200&q=80",
     icon: CircleDot,
     href: "#produk",
   },
   {
     id: "velg",
     name: "Velg",
-    description: "Racing, OEM, dan custom fitment dengan banyak pilihan ring.",
+    description: "Velg racing, OEM, dan custom fitment untuk berbagai mobil.",
     count: 32,
-    image: "/pelanggan/produk-4.jpg",
+    image: "https://images.unsplash.com/photo-1611821064430-0d40291922d1?auto=format&fit=crop&w=1200&q=80",
     icon: Disc3,
     href: "#produk",
   },
   {
     id: "suspensi",
     name: "Suspensi",
-    description: "Shock absorber, per, coilover, dan komponen kaki-kaki.",
+    description: "Shock, per, dan komponen kaki-kaki untuk kenyamanan berkendara.",
     count: 21,
-    image: "/pelanggan/produk-6.jpg",
+    image: "https://images.unsplash.com/photo-1487754180451-c456f719a1fc?auto=format&fit=crop&w=1200&q=80",
     icon: Wrench,
     href: "#produk",
   },
   {
     id: "perlengkapan",
     name: "Perlengkapan",
-    description: "Filter, parfum, aksesori, dan kebutuhan berkendara lain.",
+    description: "Aksesori, perawatan, dan kebutuhan mobil yang siap dipakai.",
     count: 64,
-    image: "/pelanggan/produk-8.jpg",
+    image: "https://images.unsplash.com/photo-1601362840469-51e4d8d58785?auto=format&fit=crop&w=1200&q=80",
     icon: Package,
     href: "#produk",
   },
@@ -100,7 +123,7 @@ export const storefrontProducts: StorefrontProduct[] = [
     price: 1_050_000,
     compareAt: 1_250_000,
     stock: 24,
-    image: "/pelanggan/produk-1.jpg",
+    image: "https://images.unsplash.com/photo-1600712242805-5f78671b24da?auto=format&fit=crop&w=1200&q=80",
     badge: "Terlaris",
     rating: 4.9,
     sold: 128,
@@ -113,7 +136,7 @@ export const storefrontProducts: StorefrontProduct[] = [
     spec: "205/55 R16 • Tubeless",
     price: 1_450_000,
     stock: 16,
-    image: "/pelanggan/produk-2.jpg",
+    image: "https://images.unsplash.com/photo-1578844251758-2f71da64c96f?auto=format&fit=crop&w=1200&q=80",
     badge: "Premium",
     rating: 4.8,
     sold: 96,
@@ -127,10 +150,22 @@ export const storefrontProducts: StorefrontProduct[] = [
     price: 625_000,
     compareAt: 720_000,
     stock: 32,
-    image: "/pelanggan/produk-3.jpg",
+    image: "https://images.unsplash.com/photo-1580274455191-1c62238fa333?auto=format&fit=crop&w=1200&q=80",
     badge: "Hemat",
     rating: 4.7,
     sold: 214,
+  },
+  {
+    id: "WK-8004",
+    name: "GT Radial Champiro",
+    brand: "GT Radial",
+    category: "Ban",
+    spec: "215/60 R16 • SUV/MPV",
+    price: 980_000,
+    stock: 18,
+    image: "https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=1200&q=80",
+    rating: 4.8,
+    sold: 73,
   },
   {
     id: "WK-9001",
@@ -140,7 +175,7 @@ export const storefrontProducts: StorefrontProduct[] = [
     spec: "18 x 9,5 • 6x139.7 • ET 25",
     price: 2_950_000,
     stock: 8,
-    image: "/pelanggan/produk-4.jpg",
+    image: "https://images.unsplash.com/photo-1611821064430-0d40291922d1?auto=format&fit=crop&w=1200&q=80",
     badge: "Stok Terbatas",
     rating: 4.9,
     sold: 41,
@@ -153,9 +188,22 @@ export const storefrontProducts: StorefrontProduct[] = [
     spec: "17 x 7,5 • 5x114.3 • ET 40",
     price: 1_850_000,
     stock: 12,
-    image: "/pelanggan/produk-5.jpg",
+    image: "https://images.unsplash.com/photo-1600861195091-690c92f1d2cc?auto=format&fit=crop&w=1200&q=80",
     rating: 4.8,
     sold: 67,
+  },
+  {
+    id: "WK-9003",
+    name: "Enkei RPF1 Style",
+    brand: "Enkei",
+    category: "Velg",
+    spec: "17 x 8,0 • 5x100 • ET 35",
+    price: 3_450_000,
+    stock: 6,
+    image: "https://images.unsplash.com/photo-1542362567-b07e54358753?auto=format&fit=crop&w=1200&q=80",
+    badge: "Premium",
+    rating: 4.9,
+    sold: 29,
   },
   {
     id: "WK-9101",
@@ -165,7 +213,7 @@ export const storefrontProducts: StorefrontProduct[] = [
     spec: "Depan • Gas • OEM Replacement",
     price: 780_000,
     stock: 20,
-    image: "/pelanggan/produk-6.jpg",
+    image: "https://images.unsplash.com/photo-1487754180451-c456f719a1fc?auto=format&fit=crop&w=1200&q=80",
     badge: "Original",
     rating: 4.9,
     sold: 88,
@@ -178,10 +226,22 @@ export const storefrontProducts: StorefrontProduct[] = [
     spec: "Set 4 pcs • Lowering 30mm",
     price: 3_250_000,
     stock: 5,
-    image: "/pelanggan/produk-7.jpg",
+    image: "https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=1200&q=80",
     badge: "Premium",
     rating: 4.8,
     sold: 19,
+  },
+  {
+    id: "WK-9103",
+    name: "Bilstein B6 Performance",
+    brand: "Bilstein",
+    category: "Suspensi",
+    spec: "Belakang • Heavy Duty",
+    price: 2_150_000,
+    stock: 10,
+    image: "https://images.unsplash.com/photo-1492144534655-ae79c964c9d7?auto=format&fit=crop&w=1200&q=80",
+    rating: 4.9,
+    sold: 34,
   },
   {
     id: "WK-7003",
@@ -191,35 +251,47 @@ export const storefrontProducts: StorefrontProduct[] = [
     spec: "Toyota Avanza • 1.3 / 1.5",
     price: 85_000,
     stock: 60,
-    image: "/pelanggan/produk-8.jpg",
+    image: "https://images.unsplash.com/photo-1486262715619-67b85e0b08d3?auto=format&fit=crop&w=1200&q=80",
     badge: "Fast Moving",
     rating: 4.9,
     sold: 320,
   },
   {
     id: "WK-7001",
-    name: "Parfum Mobil Lavender",
-    brand: "Lavender",
+    name: "Parfum Mobil Premium",
+    brand: "WheelsKopi Care",
     category: "Perlengkapan",
     spec: "Botol kaca 100ml • Tahan lama",
     price: 50_000,
     compareAt: 65_000,
     stock: 50,
-    image: "/pelanggan/produk-3.jpg",
+    image: "https://images.unsplash.com/photo-1601362840469-51e4d8d58785?auto=format&fit=crop&w=1200&q=80",
     rating: 4.7,
     sold: 154,
   },
+];
+
+export const storefrontServices: StorefrontService[] = [
   {
-    id: "WK-7002",
-    name: "Centering Mur Roda Alumunium",
-    brand: "Racing",
-    category: "Perlengkapan",
-    spec: "M12 x 1.5 • Set 4 pcs",
-    price: 40_000,
-    stock: 100,
-    image: "/pelanggan/produk-6.jpg",
-    rating: 4.8,
-    sold: 275,
+    title: "Pasang Ban & Balancing",
+    description: "Pemasangan rapi, balancing presisi, dan pengecekan tekanan sebelum jalan.",
+    priceLabel: "Mulai Rp 75.000",
+    image: "https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=1200&q=80",
+    icon: Wrench,
+  },
+  {
+    title: "Spooring & Alignment",
+    description: "Setir lurus kembali, ban lebih awet, handling mobil terasa stabil.",
+    priceLabel: "Mulai Rp 250.000",
+    image: "https://images.unsplash.com/photo-1625047509168-a7026f36de04?auto=format&fit=crop&w=1200&q=80",
+    icon: CalendarCheck,
+  },
+  {
+    title: "Ganti Velg & Fitment",
+    description: "Konsultasi PCD, offset, dan ukuran agar tampilan pas tanpa ganggu kenyamanan.",
+    priceLabel: "Konsultasi gratis",
+    image: "https://images.unsplash.com/photo-1494976388531-d1058494cdd8?auto=format&fit=crop&w=1200&q=80",
+    icon: Disc3,
   },
 ];
 

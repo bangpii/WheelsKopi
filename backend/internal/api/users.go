@@ -361,6 +361,10 @@ func (h *Handler) handleRevealPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "Sesi tidak valid.")
 		return
 	}
+	if !strings.EqualFold(strings.TrimSpace(claim.Role), "Administrator") {
+		writeError(w, http.StatusForbidden, "forbidden", "Hanya Administrator yang dapat melihat password.")
+		return
+	}
 	var body struct {
 		Password string `json:"password"`
 	}

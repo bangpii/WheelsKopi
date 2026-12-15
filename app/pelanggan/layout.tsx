@@ -4,6 +4,7 @@ import { PelangganCartProvider } from "@/pelanggan/cart-context";
 import { PelangganCart } from "@/pelanggan/pelanggan-cart";
 import { PelangganHeader } from "@/pelanggan/pelanggan-header";
 import { PelangganWhatsApp } from "@/pelanggan/pelanggan-whatsapp";
+import { DataProvider } from "@/lib/context/data-context";
 
 export const metadata: Metadata = {
   title: "WheelsKopi | Ban, Velg & Perlengkapan Kendaraan",
@@ -13,11 +14,13 @@ export const metadata: Metadata = {
 
 export default function PelangganLayout({ children }: { children: ReactNode }) {
   return (
-    <PelangganCartProvider>
-      <PelangganHeader />
-      {children}
-      <PelangganCart />
-      <PelangganWhatsApp />
-    </PelangganCartProvider>
+    <DataProvider>
+      <PelangganCartProvider>
+        <PelangganHeader />
+        {children}
+        <PelangganCart />
+        <PelangganWhatsApp />
+      </PelangganCartProvider>
+    </DataProvider>
   );
 }

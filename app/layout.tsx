@@ -24,9 +24,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "WheelsKopi | Dashboard Kepala Toko ERP",
+  title: "WheelsKopi | ERP Dashboard",
   description:
-    "Sistem ERP WheelsKopi untuk manajemen stok ban, penjualan, transaksi, pelanggan dan supplier.",
+    "Sistem ERP WheelsKopi untuk manajemen stok ban, penjualan, transaksi, pelanggan, dan supplier.",
 };
 
 const themeInitScript = `

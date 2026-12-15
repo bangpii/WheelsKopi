@@ -74,6 +74,7 @@ function loadImage(file: File): Promise<HTMLImageElement> {
       URL.revokeObjectURL(url);
       reject(new Error("File gambar tidak dapat dibaca."));
     };
+
     image.src = url;
   });
 }
@@ -350,7 +351,7 @@ export default function SuppliersPage() {
           <p className="text-sm text-muted-foreground mt-1">Kelola data kontak, legalitas, dan informasi supplier Anda.</p>
         </div>
 
-        <div className="glow-surface flex flex-col gap-3 bg-card p-4 rounded-xl border border-border shadow-sm sm:flex-row sm:flex-wrap sm:items-center">
+        <div className="glow-surface flex flex-col gap-3 rounded-2xl border border-border/60 bg-card/95 p-4 shadow-[0_8px_30px_-20px_rgba(0,0,0,0.35)] backdrop-blur-sm sm:flex-row sm:flex-wrap sm:items-center">
           <div className="sm:shrink-0">
             {can("supplier", "input") && (
               <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
@@ -377,10 +378,10 @@ export default function SuppliersPage() {
           </div>
           </div>
 
-        <div className="surface overflow-hidden">
+        <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-[0_10px_35px_-24px_rgba(0,0,0,0.4)]">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1000px] text-left text-sm">
-              <thead className="border-b border-border bg-muted/40">
+              <thead className="border-b border-border/60 bg-muted/25">
                 <tr>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Tipe</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Nama</th>
@@ -391,9 +392,9 @@ export default function SuppliersPage() {
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-border/70">
+              <tbody className="divide-y divide-border/50">
                 {filteredSuppliers.map((s: SupplierData) => (
-                  <tr key={s.id} className="hover:bg-muted/30 transition-colors">
+                  <tr key={s.id} className="transition-colors hover:bg-muted/25">
                     <td className="px-5 py-4">
                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${s.tipe === "Badan Usaha" ? "bg-primary-soft text-primary" : "bg-green-100 text-green-700"}`}>
                          {s.tipe === "Badan Usaha" ? <Building2 className="size-3" /> : <User className="size-3" />}
@@ -413,10 +414,10 @@ export default function SuppliersPage() {
                     <td className="px-5 py-4">
                       <div className="flex justify-center gap-2">
                         {can("supplier", "edit") && (
-                          <button onClick={() => handleEditClick(s)} className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90 transition-colors" title="Edit"><Edit className="size-4" /></button>
+                          <button onClick={() => handleEditClick(s)} className="rounded-lg border border-primary/20 bg-primary-soft/60 p-2 text-primary transition-colors hover:bg-primary hover:text-primary-foreground" title="Edit"><Edit className="size-4" /></button>
                         )}
                         {can("supplier", "delete") && (
-                          <button onClick={() => handleDelete(s.id)} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700 transition-colors" title="Hapus"><Trash2 className="size-4" /></button>
+                          <button onClick={() => handleDelete(s.id)} className="rounded-lg border border-red-200 bg-red-50 p-2 text-red-600 transition-colors hover:bg-red-600 hover:text-white dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-300" title="Hapus"><Trash2 className="size-4" /></button>
                         )}
                       </div>
                     </td>

@@ -68,6 +68,8 @@ function isActivePath(pathname: string, href: string): boolean {
 }
 
 const CLOSE_DELAY_MS = 140;
+/** Dropdown desktop menutup sendiri setelah sekian lama tanpa interaksi. */
+const IDLE_CLOSE_MS = 1500;
 
 export function PelangganHeader() {
   const pathname = usePathname();
@@ -84,6 +86,7 @@ export function PelangganHeader() {
   const headerRef = useRef<HTMLElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const closeTimer = useRef<number | undefined>(undefined);
+  const idleTimer = useRef<number | undefined>(undefined);
 
   const cancelClose = () => {
     if (closeTimer.current !== undefined) {
@@ -92,23 +95,44 @@ export function PelangganHeader() {
     }
   };
 
+  const cancelIdle = () => {
+    if (idleTimer.current !== undefined) {
+      window.clearTimeout(idleTimer.current);
+      idleTimer.current = undefined;
+    }
+  };
+
+  const scheduleIdleClose = () => {
+    cancelIdle();
+    idleTimer.current = window.setTimeout(() => setOpenMenu(null), IDLE_CLOSE_MS);
+  };
+
   const scheduleClose = () => {
     cancelClose();
+    cancelIdle();
     closeTimer.current = window.setTimeout(() => setOpenMenu(null), CLOSE_DELAY_MS);
   };
 
   const closeMenuNow = () => {
     cancelClose();
+    cancelIdle();
     setOpenMenu(null);
   };
 
-  const openDesktopMenu = (href: string) => {
+  const openDesktopMenu = (id: string) => {
     cancelClose();
-    setOpenMenu(href);
+    setOpenMenu(id);
     setSearchOpen(false);
+    // Mulai hitung idle; gerakan pointer di header akan mereset.
+    scheduleIdleClose();
   };
 
-  useEffect(() => cancelClose, []);
+  useEffect(() => {
+    return () => {
+      cancelClose();
+      cancelIdle();
+    };
+  }, []);
 
   // Bayangan header muncul saat halaman di-scroll (tanpa state agar tidak re-render).
   useEffect(() => {
@@ -172,6 +196,7 @@ export function PelangganHeader() {
 
   const closeAll = () => {
     cancelClose();
+    cancelIdle();
     setMobileOpen(false);
     setSearchOpen(false);
     setOpenMenu(null);
@@ -229,6 +254,9 @@ export function PelangganHeader() {
         data-aos-duration="700"
         onMouseEnter={cancelClose}
         onMouseLeave={scheduleClose}
+        onPointerMove={() => {
+          if (openMenu !== null) scheduleIdleClose();
+        }}
         className="sticky top-0 z-40 border-b border-border bg-background/85 backdrop-blur-xl transition-[box-shadow,background-color,border-color] duration-300 data-[menu=true]:border-transparent data-[menu=true]:bg-background data-[scrolled=true]:shadow-[var(--shadow-soft)]"
       >
         <div className={`flex h-16 w-full items-center gap-2 sm:gap-3 lg:h-[72px] ${gutter}`}>
@@ -273,14 +301,14 @@ export function PelangganHeader() {
               const Icon = item.icon;
               const active = isActivePath(pathname, item.href);
               const hasMenu = Boolean(item.groups?.length);
-              const isOpen = openMenu === item.href;
+              const isOpen = openMenu === item.label;
 
               return (
                 <div
-                  key={item.href}
+                  key={item.label}
                   data-aos="fade-down"
                   data-aos-delay={120 + index * 60}
-                  onMouseEnter={() => (hasMenu ? openDesktopMenu(item.href) : closeMenuNow())}
+                  onMouseEnter={() => (hasMenu ? openDesktopMenu(item.label) : closeMenuNow())}
                 >
                   <div
                     data-active={active}
@@ -308,7 +336,7 @@ export function PelangganHeader() {
                         onClick={() => {
                           cancelClose();
                           setSearchOpen(false);
-                          setOpenMenu(isOpen ? null : item.href);
+                          setOpenMenu(isOpen ? null : item.label);
                         }}
                         className="mr-1 flex size-7 items-center justify-center rounded-lg text-muted-foreground transition-colors duration-300 group-hover:text-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                       >
@@ -381,13 +409,13 @@ export function PelangganHeader() {
             return null;
           }
 
-          const isOpen = openMenu === item.href;
+          const isOpen = openMenu === item.label;
           const FeatureIcon = item.feature?.icon;
           let order = 0;
 
           return (
             <div
-              key={`panel-${item.href}`}
+              key={`panel-${item.label}`}
               data-open={isOpen}
               inert={!isOpen}
               className="group/panel pointer-events-none invisible absolute inset-x-0 top-full hidden -translate-y-2 opacity-0 transition-[opacity,transform,visibility] duration-300 ease-out data-[open=true]:pointer-events-auto data-[open=true]:visible data-[open=true]:translate-y-0 data-[open=true]:opacity-100 xl:block"
@@ -558,7 +586,7 @@ export function PelangganHeader() {
                 const Icon = item.icon;
                 const active = isActivePath(pathname, item.href);
                 const hasMenu = Boolean(item.groups?.length);
-                const expanded = mobileExpanded === item.href;
+                const expanded = mobileExpanded === item.label;
 
                 const rowClass =
                   "group flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left font-display text-[15px] font-medium text-muted-foreground transition-all duration-300 hover:bg-muted hover:text-foreground data-[active=true]:bg-primary-soft data-[active=true]:text-primary";
@@ -572,7 +600,7 @@ export function PelangganHeader() {
                 if (!hasMenu) {
                   return (
                     <Link
-                      key={item.href}
+                      key={item.label}
                       href={item.href}
                       onClick={closeAll}
                       data-active={active}
@@ -585,12 +613,12 @@ export function PelangganHeader() {
                 }
 
                 return (
-                  <div key={item.href}>
+                  <div key={item.label}>
                     <button
                       type="button"
                       data-active={active || expanded}
                       aria-expanded={expanded}
-                      onClick={() => setMobileExpanded(expanded ? null : item.href)}
+                      onClick={() => setMobileExpanded(expanded ? null : item.label)}
                       className={rowClass}
                     >
                       {iconBox}

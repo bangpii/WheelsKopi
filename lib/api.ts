@@ -329,6 +329,17 @@ export async function uploadMedia(
   return url;
 }
 
+export async function revealUserPassword(userId: string, password: string): Promise<string> {
+  const data = await fetchJson<{ password?: string }>(`/api/v1/users/${userId}/password/reveal`, {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+  if (!data?.password) {
+    throw new ApiError("Password tidak tersedia.", "password_unavailable", 409);
+  }
+  return data.password;
+}
+
 export interface AuthTokens {
   accessToken: string;
   refreshToken: string;

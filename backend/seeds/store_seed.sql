@@ -34,14 +34,14 @@ BEGIN
     NULL, '#dc2626', 'live', 'ACTIVE', now(), now()
   );
 
-  -- Store STR-002: Wheels Pusat (tenant pusat)
+  -- Store STR-002: WheelsKopi (tenant pusat)
   INSERT INTO stores (
     id, tenant_id, code, store_name, warehouse, province, city,
     kecamatan, kelurahan, address, location_type,
     primary_phone, secondary_phone, letter_file, logo_file,
     theme_color, website_status, status, created_at, updated_at
   ) VALUES (
-    gen_random_uuid(), v_pusat_id, 'WK-PST-02', 'Wheels Pusat', 'Gudang Pusat',
+    gen_random_uuid(), v_pusat_id, 'WK-PST-02', 'WheelsKopi', 'Gudang Pusat',
     'Sumatera Utara', 'Medan', 'Medan Barat', 'Medan Barat', 'Jl. Pahlawan No. 5',
     'Dalam kota', '061-8455-200', '0812-6000-1002', 'Surat-Toko-Wheels-Pusat.pdf',
     NULL, '#dc2626', 'live', 'ACTIVE', now(), now()

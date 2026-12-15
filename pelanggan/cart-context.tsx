@@ -9,7 +9,7 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import { storefrontProducts } from "./data";
+import { getStorefrontProductById } from "./data";
 import type { StorefrontProduct } from "./data";
 
 interface CartLine {
@@ -47,6 +47,7 @@ export function PelangganCartProvider({ children }: { children: ReactNode }) {
   const [orderId, setOrderId] = useState<string | null>(null);
 
   const openCart = useCallback(() => setIsOpen(true), []);
+
   const closeCart = useCallback(() => {
     setIsOpen(false);
     setOrderId(null);
@@ -62,7 +63,7 @@ export function PelangganCartProvider({ children }: { children: ReactNode }) {
   }, [lines]);
 
   const addItem = useCallback((productId: string, qty = 1) => {
-    const product = storefrontProducts.find((item) => item.id === productId);
+    const product = getStorefrontProductById(productId);
 
     if (!product || product.stock <= 0) {
       return;
@@ -86,7 +87,7 @@ export function PelangganCartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setQty = useCallback((productId: string, qty: number) => {
-    const product = storefrontProducts.find((item) => item.id === productId);
+    const product = getStorefrontProductById(productId);
 
     if (!product) {
       return;
@@ -119,7 +120,7 @@ export function PelangganCartProvider({ children }: { children: ReactNode }) {
   const items = useMemo<CartItem[]>(
     () =>
       lines.flatMap((line) => {
-        const product = storefrontProducts.find((item) => item.id === line.productId);
+        const product = getStorefrontProductById(line.productId);
 
         if (!product) {
           return [];

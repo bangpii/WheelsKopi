@@ -13,24 +13,21 @@ import { STOREFRONT_WHATSAPP } from "./data";
 
 const shopLinks = [
   { label: "Semua Produk", href: "#produk" },
-  { label: "Ban Mobil", href: "#produk" },
-  { label: "Velg Racing", href: "#produk" },
-  { label: "Suspensi", href: "#produk" },
+  { label: "Ban", href: "#produk" },
+  { label: "Velg & Suspensi", href: "#produk" },
   { label: "Perlengkapan", href: "#produk" },
-  { label: "Promo Bulan Ini", href: "#produk" },
 ];
 
 const helpLinks = [
-  { label: "Cara Membeli", href: "#produk" },
-  { label: "Pengiriman", href: "#produk" },
-  { label: "Garansi Produk", href: "#kontak" },
-  { label: "Pemasangan", href: "#kontak" },
+  { label: "Layanan", href: "#layanan" },
+  { label: "Pemasangan", href: "#layanan" },
   { label: "Hubungi Kami", href: "#kontak" },
+  { label: "Lokasi Toko", href: "#kontak" },
 ];
 
 export function PelangganFooter() {
   return (
-    <footer id="kontak" className="border-t border-border bg-card">
+    <footer className="border-t border-border bg-card">
       <div className="mx-auto grid w-full max-w-7xl gap-10 px-4 py-14 sm:px-6 lg:grid-cols-[1.4fr_0.7fr_0.7fr_1fr] lg:px-8">
         <div>
           <Link href="/pelanggan" className="inline-flex items-center gap-3">
@@ -42,8 +39,8 @@ export function PelangganFooter() {
             </span>
           </Link>
           <p className="mt-4 max-w-sm text-sm leading-6 text-muted-foreground">
-            Toko ban, velg, suspensi, dan perlengkapan kendaraan. Kami membantu Anda memilih
-            produk yang tepat, memasangnya dengan benar, dan berkendara dengan lebih aman.
+            Toko ban, velg, suspensi, dan perlengkapan mobil. Pilih produk yang tepat,
+            pasang dengan rapi, dan berkendara lebih nyaman.
           </p>
           <div className="mt-5 flex items-center gap-2">
             {[
@@ -68,10 +65,7 @@ export function PelangganFooter() {
           <ul className="mt-4 space-y-2.5">
             {shopLinks.map((link) => (
               <li key={link.label}>
-                <a
-                  href={link.href}
-                  className="text-sm text-muted-foreground transition-colors hover:text-primary"
-                >
+                <a href={link.href} className="text-sm text-muted-foreground transition-colors hover:text-primary">
                   {link.label}
                 </a>
               </li>
@@ -84,10 +78,7 @@ export function PelangganFooter() {
           <ul className="mt-4 space-y-2.5">
             {helpLinks.map((link) => (
               <li key={link.label}>
-                <a
-                  href={link.href}
-                  className="text-sm text-muted-foreground transition-colors hover:text-primary"
-                >
+                <a href={link.href} className="text-sm text-muted-foreground transition-colors hover:text-primary">
                   {link.label}
                 </a>
               </li>
@@ -100,7 +91,7 @@ export function PelangganFooter() {
           <ul className="mt-4 space-y-3 text-sm text-muted-foreground">
             <li className="flex gap-2.5">
               <MapPin className="mt-0.5 size-4 shrink-0 text-primary" />
-              <span>Jl. Kopo No. 128, Bandung, Jawa Barat</span>
+              <span>Koko Wheels, Medan, Sumatera Utara</span>
             </li>
             <li className="flex gap-2.5">
               <Phone className="mt-0.5 size-4 shrink-0 text-primary" />

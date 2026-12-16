@@ -37,6 +37,7 @@ import {
 import type { StorefrontProduct } from "./data";
 import { HeroSlideshow } from "./hero-slideshow";
 import { PelangganFooter } from "./pelanggan-footer";
+import { ProductDetailModal } from "./product-detail-modal";
 
 type CategoryFilter = "Semua" | "Ban" | "Others" | "Sorted";
 
@@ -119,8 +120,17 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>("Semua");
   const [query, setQuery] = useState(initialQuery);
   const [sortBy, setSortBy] = useState<SortOption>("populer");
+  const [detailProductId, setDetailProductId] = useState<string | null>(null);
 
   const storefrontProducts = useMemo(() => masterProducts.map(toStorefrontProduct), [masterProducts]);
+  const detailProduct = useMemo(
+    () => storefrontProducts.find((p) => p.id === detailProductId) ?? null,
+    [storefrontProducts, detailProductId],
+  );
+  const detailRawProduct = useMemo(
+    () => masterProducts.find((p) => p.id === detailProductId) ?? null,
+    [masterProducts, detailProductId],
+  );
 
   useEffect(() => {
     setStorefrontProducts(storefrontProducts);
@@ -557,7 +567,19 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
                     key={product.id}
                     className="group flex flex-col overflow-hidden rounded-2xl border border-border bg-card text-foreground shadow-[var(--shadow-soft)] transition-all duration-300 hover:-translate-y-1 hover:shadow-[var(--shadow-lift)]"
                   >
-                    <div className="relative aspect-[4/3] overflow-hidden bg-muted">
+                    <div
+                      onClick={() => setDetailProductId(product.id)}
+                      role="button"
+                      tabIndex={0}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setDetailProductId(product.id);
+                        }
+                      }}
+                      aria-label={`Lihat detail ${product.name}`}
+                      className="relative aspect-[4/3] cursor-pointer overflow-hidden bg-muted"
+                    >
                       <Image
                         src={product.image}
                         alt={product.name}
@@ -565,6 +587,9 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
                         sizes="(min-width: 1280px) 25vw, (min-width: 1024px) 33vw, (min-width: 640px) 50vw, 100vw"
                         className="object-cover transition-transform duration-700 group-hover:scale-105"
                       />
+                      <span className="pointer-events-none absolute right-3 bottom-3 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-medium text-white opacity-0 backdrop-blur transition-opacity duration-300 group-hover:opacity-100">
+                        Lihat detail
+                      </span>
                       {product.badge && (
                         <span className="absolute top-3 left-3 rounded-full bg-primary px-2.5 py-1 text-[10px] font-semibold text-primary-foreground shadow-sm">
                           {product.badge}
@@ -602,7 +627,10 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
                         </span>
                       </div>
 
-                      <h3 className="mt-2 line-clamp-2 font-display text-sm font-semibold leading-snug">
+                      <h3
+                        onClick={() => setDetailProductId(product.id)}
+                        className="mt-2 line-clamp-2 cursor-pointer font-display text-sm font-semibold leading-snug transition-colors hover:text-primary"
+                      >
                         {product.name}
                       </h3>
                       <p className="mt-1 truncate text-xs text-muted-foreground">{product.spec}</p>
@@ -778,6 +806,14 @@ export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
       </section>
 
       <PelangganFooter />
+
+      <ProductDetailModal
+        product={detailProduct}
+        rawProduct={detailRawProduct}
+        inCartQty={detailProduct ? qtyOf(detailProduct.id) : 0}
+        onClose={() => setDetailProductId(null)}
+        onAddToCart={(id, qty) => addItem(id, qty)}
+      />
     </main>
   );
 }

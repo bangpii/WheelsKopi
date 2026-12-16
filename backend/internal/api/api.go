@@ -60,6 +60,8 @@ func New(deps Deps) *Handler {
 func (h *Handler) MountPublic(r chi.Router) {
 	r.Get("/public/products", h.handlePublicProducts)
 	r.Get("/public/services", h.handlePublicServices)
+	r.Get("/public/checkout-options", h.handlePublicCheckoutOptions)
+	r.Post("/public/sellouts", h.handlePublicCreateSellout)
 }
 
 // Mount mendaftarkan seluruh route domain pada router /api/v1.

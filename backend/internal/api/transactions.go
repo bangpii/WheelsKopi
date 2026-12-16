@@ -856,6 +856,13 @@ func adjustStock(ctx context.Context, tx pgx.Tx, tenantID, storeID, productID st
 		qty = -delta
 	}
 	_, err = tx.Exec(ctx, `
+		UPDATE products
+		SET meta = jsonb_set(meta, '{stok}', to_jsonb($2::int), true), updated_at = now()
+		WHERE id = $1::uuid AND meta IS NOT NULL`, productID, after)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
 		INSERT INTO stock_movements (tenant_id, store_id, product_id, type, qty, qty_before, qty_after, reference, user_id, notes)
 		VALUES (NULLIF($1,'')::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, NULLIF($8,''), NULLIF($9,'')::uuid, NULLIF($10,''))`,
 		tenantID, storeID, productID, movementType, qty, before, after, reference, userID, notes)

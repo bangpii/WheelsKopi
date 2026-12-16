@@ -164,7 +164,8 @@ function DistribusiContent() {
   const [editRingValue, setEditRingValue] = useState("");
 
   // State Master Kategori (Others & Sorted)
-  const [newMasterCategory, setNewMasterCategory] = useState("");
+  const [newOtherCategory, setNewOtherCategory] = useState("");
+  const [newSortedCategory, setNewSortedCategory] = useState("");
   const [editMasterCategoryData, setEditMasterCategoryData] = useState<{ type: "Others" | "Sorted"; index: number; value: string } | null>(null);
 
   useEffect(() => { setMounted(true); }, []);
@@ -172,6 +173,15 @@ function DistribusiContent() {
   const loadMaster = useCallback(async () => {
     if (!isApiMode()) return;
     setMasterDataLoading(true);
+    setOtherCategories([]);
+    setSortedCategories([]);
+    setBanData({});
+    setRingData([]);
+    setBrandIds({});
+    setTypeIds({});
+    setRingIds({});
+    setOtherCategoryIds({});
+    setSortedCategoryIds({});
     try {
       const tenantId = await resolveMasterTenantId(tenant.id, tenant.kind);
       setMasterTenantId(tenantId);
@@ -603,10 +613,11 @@ function DistribusiContent() {
 
   // --- FUNGSI MASTER KATEGORI (OTHERS & SORTED) ---
   const handleAddMasterCategory = (type: "Others" | "Sorted") => {
-    const name = newMasterCategory.trim(); if (!name) return;
+    const name = (type === "Others" ? newOtherCategory : newSortedCategory).trim(); if (!name) return;
     const existing = type === "Others" ? otherCategories : sortedCategories;
     if (existing.some((item) => item.toLowerCase() === name.toLowerCase())) return;
-    setNewMasterCategory("");
+    if (type === "Others") setNewOtherCategory("");
+    else setNewSortedCategory("");
 
     if (isApiMode()) {
       runMaster(async (tenantId) => { await createCategory(tenantId, type, name); });
@@ -1211,7 +1222,7 @@ function DistribusiContent() {
               <div>
                 <h3 className="mb-3 text-sm font-semibold text-foreground border-b border-border pb-2">Kategori Others</h3>
                 <div className="mb-3 flex gap-2">
-                  <input value={newMasterCategory} onChange={(e) => setNewMasterCategory(e.target.value)} placeholder="Tambah Others (cth: Shock Absorber)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddMasterCategory("Others")} />
+                  <input value={newOtherCategory} onChange={(e) => setNewOtherCategory(e.target.value)} placeholder="Tambah Others (cth: Shock Absorber)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddMasterCategory("Others")} />
                   <button onClick={() => handleAddMasterCategory("Others")} className="rounded-lg bg-primary px-3 py-2 text-primary-foreground"><Plus className="size-4" /></button>
                 </div>
                 <div className="flex flex-wrap gap-2">
@@ -1241,7 +1252,7 @@ function DistribusiContent() {
               <div>
                 <h3 className="mb-3 text-sm font-semibold text-foreground border-b border-border pb-2">Kategori Sorted</h3>
                 <div className="mb-3 flex gap-2">
-                  <input value={newMasterCategory} onChange={(e) => setNewMasterCategory(e.target.value)} placeholder="Tambah Sorted (cth: Parfum)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddMasterCategory("Sorted")} />
+                  <input value={newSortedCategory} onChange={(e) => setNewSortedCategory(e.target.value)} placeholder="Tambah Sorted (cth: Parfum)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddMasterCategory("Sorted")} />
                   <button onClick={() => handleAddMasterCategory("Sorted")} className="rounded-lg bg-primary px-3 py-2 text-primary-foreground"><Plus className="size-4" /></button>
                 </div>
                 <div className="flex flex-wrap gap-2">

@@ -7,16 +7,6 @@
 export type DistribusiCategory = "Ban" | "Others" | "Sorted";
 export type DistribusiPayment = "Lunas" | "Bon" | "Tidak Lunas";
 
-export const othersCategories = [
-  "Velg",
-  "Shock Absorber",
-  "Per",
-  "Coilover",
-  "Cakram",
-] as const;
-
-export type OthersCategory = (typeof othersCategories)[number];
-
 /** Data produk yang tersimpan di sistem */
 export interface DistribusiItem {
   id: string;

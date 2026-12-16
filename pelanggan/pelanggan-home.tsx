@@ -3,7 +3,7 @@
 import Image from "next/image";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import AcidSquares from "@/components/acid-squares";
-import { useData } from "@/lib/context/data-context";
+import { usePublicCatalog } from "./use-public-catalog";
 import type { Product } from "@/lib/context/data-context";
 import type { ServiceRecord } from "@/lib/master-data";
 import {
@@ -115,7 +115,7 @@ interface PelangganHomeProps {
 export function PelangganHome({ initialQuery = "" }: PelangganHomeProps) {
   const { addItem, qtyOf, openCart, count } = usePelangganCart();
   const isDark = useSyncExternalStore(subscribeTheme, getThemeSnapshot, getThemeServerSnapshot);
-  const { products: masterProducts, services } = useData();
+  const { products: masterProducts, services } = usePublicCatalog();
   const [activeCategory, setActiveCategory] = useState<CategoryFilter>("Semua");
   const [query, setQuery] = useState(initialQuery);
   const [sortBy, setSortBy] = useState<SortOption>("populer");

@@ -189,6 +189,33 @@ export function applyPurchaseOrderToStock(
   );
 }
 
+export function syncPurchaseOrderCodes(
+  orders: PurchaseOrderDetail[],
+  previous: { kodeBarang?: string; namaBarang: string },
+  next: { kodeBarang?: string; namaBarang: string },
+): PurchaseOrderDetail[] {
+  const oldCode = (previous.kodeBarang ?? "").trim().toLowerCase();
+  const oldName = (previous.namaBarang ?? "").trim().toLowerCase();
+  const nextCode = (next.kodeBarang ?? "").trim();
+  const nextName = (next.namaBarang ?? "").trim();
+
+  return orders.map((order) => {
+    const orderCode = (order.kodeBarang ?? "").trim().toLowerCase();
+    const orderName = (order.item ?? "").trim().toLowerCase();
+    const matches =
+      (Boolean(oldCode) && orderCode === oldCode) ||
+      (Boolean(oldName) && orderName === oldName);
+
+    if (!matches) return order;
+
+    return {
+      ...order,
+      kodeBarang: nextCode || order.kodeBarang,
+      item: nextName || order.item,
+    };
+  });
+}
+
 export interface ReceiptTagihanResult {
   shippingTotal: number;
   shipFeePerSet: number;

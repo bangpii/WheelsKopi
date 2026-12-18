@@ -1055,6 +1055,7 @@ function buildPayload(
         hargaTagihanToko: p.hargaTagihanToko,
         hargaJual: p.modalToko,
         store_id: storeIdByName(stores, p.stockOwner),
+        branch_scope: str(p.branchScope),
         notes: p.notes,
         keterangan: p.keterangan,
         nomorBon: p.nomorBon,
@@ -1328,7 +1329,9 @@ export async function syncSliceDiff<T extends IdRecord>(
     for (const old of prev) {
       if (!nextMap.has(old.id) && isUuid(old.id)) {
         try {
-          await fetchJson<unknown>(`${endpoint}/${old.id}`, { method: "DELETE" });
+          const branchScope = "branchScope" in old ? String((old as { branchScope?: string }).branchScope ?? "") : "";
+          const suffix = branchScope ? `?branch_scope=${encodeURIComponent(branchScope)}` : "";
+          await fetchJson<unknown>(`${endpoint}/${old.id}${suffix}`, { method: "DELETE" });
         } catch {
           // Abaikan error sync agar UI tetap responsif.
         }

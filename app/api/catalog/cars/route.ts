@@ -1,0 +1,59 @@
+import { NextResponse } from "next/server";
+
+type NhtsaMake = { Make_ID: number; Make_Name: string };
+type NhtsaModel = { Model_ID: number; Model_Name: string };
+
+const FALLBACK_MAKES = [
+  "Toyota","Honda","Daihatsu","Suzuki","Mitsubishi","Nissan","Hyundai","Kia","Wuling","Mazda",
+  "BMW","Mercedes-Benz","Audi","Volkswagen","Volvo","Peugeot","Renault","Lexus","Subaru","Isuzu",
+  "Ford","Chevrolet","Jeep","Tesla","BYD","Chery","MG","DFSK","Proton","Perodua",
+  "Porsche","Ferrari","Lamborghini","Maserati","Jaguar","Land Rover","Mini","Fiat","Citroen","Haval",
+];
+
+export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url);
+  const make = (searchParams.get("make") || "").trim();
+  const q = (searchParams.get("q") || "").trim().toLowerCase();
+
+  try {
+    if (make) {
+      const res = await fetch(
+        `https://vpic.nhtsa.dot.gov/api/vehicles/GetModelsForMake/${encodeURIComponent(make)}?format=json`,
+        { next: { revalidate: 3600 } },
+      );
+      if (!res.ok) throw new Error("nhtsa failed");
+      const json = (await res.json()) as { Results?: NhtsaModel[] };
+      const models = Array.from(
+        new Set((json.Results || []).map((r) => r.Model_Name).filter(Boolean)),
+      )
+        .sort((a, b) => a.localeCompare(b))
+        .slice(0, 500)
+        .map((name) => ({ name }));
+      return NextResponse.json({ source: "nhtsa-vpic", make, data: models });
+    }
+
+    const res = await fetch(
+      "https://vpic.nhtsa.dot.gov/api/vehicles/GetMakesForVehicleType/car?format=json",
+      { next: { revalidate: 3600 } },
+    );
+    if (!res.ok) throw new Error("nhtsa failed");
+    const json = (await res.json()) as { Results?: NhtsaMake[] };
+    let makes = Array.from(
+      new Set((json.Results || []).map((r) => r.Make_Name).filter(Boolean)),
+    ).sort((a, b) => a.localeCompare(b));
+    if (q) makes = makes.filter((m) => m.toLowerCase().includes(q));
+    return NextResponse.json({
+      source: "nhtsa-vpic",
+      updatedAt: new Date().toISOString(),
+      data: makes.slice(0, 800).map((name) => ({ name })),
+    });
+  } catch {
+    let makes = FALLBACK_MAKES;
+    if (q) makes = makes.filter((m) => m.toLowerCase().includes(q));
+    return NextResponse.json({
+      source: "fallback",
+      updatedAt: new Date().toISOString(),
+      data: makes.map((name) => ({ name })),
+    });
+  }
+}

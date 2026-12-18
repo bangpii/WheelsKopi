@@ -1,7 +1,7 @@
 "use client";
 
-import { useState } from "react";
-import { Plus, Edit, Trash2, X, Search } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Plus, Edit, Trash2, X, Search, Globe, RefreshCw } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
@@ -32,12 +32,50 @@ export default function LibraryCarsPage() {
   const can = useCan();
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("All");
+  const [makeCatalog, setMakeCatalog] = useState<string[]>([]);
+  const [modelCatalog, setModelCatalog] = useState<string[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [modelLoading, setModelLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCar, setEditingCar] = useState<CarData | null>(null);
   
   const { form: formData, setForm: setFormData, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
   
+  const loadMakes = async () => {
+    setCatalogLoading(true);
+    setCatalogError("");
+    try {
+      const res = await fetch("/api/catalog/cars", { cache: "no-store" });
+      if (!res.ok) throw new Error("Gagal memuat katalog mobil.");
+      const json = (await res.json()) as { data?: Array<{ name: string }> };
+      setMakeCatalog(Array.from(new Set((json.data ?? []).map((x) => x.name).filter(Boolean))));
+    } catch (err) {
+      setCatalogError(err instanceof Error ? err.message : "Gagal memuat katalog mobil.");
+    } finally {
+      setCatalogLoading(false);
+    }
+  };
+
+  const loadModels = async (make: string) => {
+    if (!make.trim()) { setModelCatalog([]); return; }
+    setModelLoading(true);
+    try {
+      const res = await fetch(`/api/catalog/cars?make=${encodeURIComponent(make)}`, { cache: "no-store" });
+      if (!res.ok) throw new Error("Gagal memuat model mobil.");
+      const json = (await res.json()) as { data?: Array<{ name: string }> };
+      setModelCatalog(Array.from(new Set((json.data ?? []).map((x) => x.name).filter(Boolean))));
+    } catch {
+      setModelCatalog([]);
+    } finally {
+      setModelLoading(false);
+    }
+  };
+
+  useEffect(() => { void loadMakes(); }, []);
+  useEffect(() => { void loadModels(formData.merk); }, [formData.merk]);
+
   const handleAddClick = () => {
     setEditingCar(null);
     startCreate(emptyForm);
@@ -111,6 +149,28 @@ export default function LibraryCarsPage() {
     },
   );
 
+  const filteredMakes = makeCatalog.filter((name) => {
+    const q = search.trim().toLowerCase();
+    return !q || name.toLowerCase().includes(q);
+  }).slice(0, 120);
+
+  const filteredModels = modelCatalog.filter((name) => {
+    const q = search.trim().toLowerCase();
+    return !q || name.toLowerCase().includes(q);
+  }).slice(0, 200);
+
+  const addCarFromCatalog = (merk: string, type: string) => {
+    const exists = cars.some((c) => c.merk.toLowerCase() === merk.toLowerCase() && c.type.toLowerCase() === type.toLowerCase());
+    if (exists) return;
+    const newCar: CarData = {
+      id: Date.now().toString() + Math.random().toString(36).slice(2, 7),
+      merk, type, pcd: "", cb: "", et: "", sizeBan: "", sizeVelg: "",
+      createdAt: new Date().toLocaleString(),
+      history: ["Diimpor dari katalog API pada " + new Date().toLocaleString()],
+    };
+    setCars([...cars, newCar]);
+  };
+
   // Fungsi untuk merender teks multi-baris menjadi list
   const renderMultiline = (text: string) => {
     if (!text) return <span className="text-muted-foreground italic">-</span>;
@@ -136,14 +196,15 @@ export default function LibraryCarsPage() {
 
         {/* ACTION BAR */}
         <div className="glow-surface flex flex-col gap-3 rounded-2xl border border-border/60 bg-card/95 p-4 shadow-[0_8px_30px_-20px_rgba(0,0,0,0.35)] backdrop-blur-sm sm:flex-row sm:flex-wrap sm:items-center">
-          <div className="flex shrink-0 gap-2">
+          <div className="flex shrink-0 flex-wrap gap-2">
             {can("library", "input") && (
               <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm">
                 <Plus className="size-4" /> Create
               </button>
             )}
-            <button className="flex items-center gap-2 rounded-lg border border-primary bg-background px-4 py-2 text-sm font-medium text-primary hover:bg-primary-soft transition-colors">
-              <Search className="size-4" /> Search Detail
+            <button type="button" onClick={() => void loadMakes()} className="flex items-center gap-2 rounded-lg border border-primary bg-background px-4 py-2 text-sm font-medium text-primary hover:bg-primary-soft transition-colors">
+              {catalogLoading ? <RefreshCw className="size-4 animate-spin" /> : <Globe className="size-4" />}
+              {catalogLoading ? "Memuat API..." : "Refresh Katalog Mobil"}
             </button>
           </div>
           
@@ -214,6 +275,63 @@ export default function LibraryCarsPage() {
             </table>
           </div>
         </div>
+
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+          <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-[0_10px_35px_-24px_rgba(0,0,0,0.4)]">
+            <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/25 px-5 py-3.5">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">Katalog Merk Mobil (API Global)</h2>
+                <p className="text-xs text-muted-foreground">Klik merk untuk memuat model. Data dari NHTSA vPIC.</p>
+              </div>
+              <span className="text-xs text-muted-foreground">{filteredMakes.length} merk</span>
+            </div>
+            <div className="max-h-72 overflow-auto p-4">
+              {catalogError && <p className="mb-3 text-xs text-red-600">{catalogError}</p>}
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                {filteredMakes.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => { setFormData((c) => ({ ...c, merk: name, type: "" })); void loadModels(name); }}
+                    className={`rounded-lg border px-3 py-2 text-left text-xs hover:border-primary/40 hover:bg-primary-soft/30 ${formData.merk === name ? "border-primary bg-primary-soft/40 text-primary" : "border-border bg-background"}`}
+                  >
+                    <span className="block truncate font-medium">{name}</span>
+                  </button>
+                ))}
+                {!catalogLoading && filteredMakes.length === 0 && <p className="text-sm text-muted-foreground">Katalog kosong / tidak ada hasil.</p>}
+                {catalogLoading && <p className="text-sm text-muted-foreground">Memuat katalog...</p>}
+              </div>
+            </div>
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-[0_10px_35px_-24px_rgba(0,0,0,0.4)]">
+            <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/25 px-5 py-3.5">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">Model {formData.merk || "(pilih merk)"}</h2>
+                <p className="text-xs text-muted-foreground">Klik model untuk menambah ke Library Cars (bisa diedit detailnya setelah).</p>
+              </div>
+              <span className="text-xs text-muted-foreground">{modelLoading ? "..." : `${filteredModels.length} model`}</span>
+            </div>
+            <div className="max-h-72 overflow-auto p-4">
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                {filteredModels.map((name) => (
+                  <button
+                    key={`${formData.merk}-${name}`}
+                    type="button"
+                    onClick={() => addCarFromCatalog(formData.merk, name)}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-left text-sm hover:border-primary/40 hover:bg-primary-soft/30"
+                  >
+                    <span className="truncate">{name}</span>
+                    <Plus className="size-3.5 shrink-0 text-primary" />
+                  </button>
+                ))}
+                {!modelLoading && formData.merk && filteredModels.length === 0 && <p className="text-sm text-muted-foreground">Model tidak ditemukan untuk merk ini.</p>}
+                {!formData.merk && <p className="text-sm text-muted-foreground">Pilih merk dulu dari panel kiri.</p>}
+                {modelLoading && <p className="text-sm text-muted-foreground">Memuat model...</p>}
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* MODAL CREATE / EDIT */}
@@ -227,15 +345,26 @@ export default function LibraryCarsPage() {
 
             <form onSubmit={handleSave} className="space-y-5">
               {/* Baris 1: Detail Mobil */}
+              <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
+                <div className="md:col-span-2">
+                  <label className="mb-2 block text-sm font-medium text-foreground">Merk (dari API / manual)</label>
+                  <input list="car-make-catalog" required type="text" value={formData.merk} onChange={(e) => setFormData({...formData, merk: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="Pilih/ketik merk (Toyota, BMW, dll)" />
+                  <datalist id="car-make-catalog">
+                    {makeCatalog.map((name) => <option key={name} value={name} />)}
+                  </datalist>
+                  <p className="mt-1 text-[11px] text-muted-foreground">Sumber: API NHTSA (global) + bisa ketik manual.</p>
+                  {catalogError && <p className="mt-1 text-[11px] text-red-600">{catalogError}</p>}
+                </div>
+                <div className="md:col-span-2">
+                  <label className="mb-2 block text-sm font-medium text-foreground">Type/Model (dari API / manual)</label>
+                  <input list="car-model-catalog" required type="text" value={formData.type} onChange={(e) => setFormData({...formData, type: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder={modelLoading ? "Memuat model..." : "Pilih/ketik model"} />
+                  <datalist id="car-model-catalog">
+                    {modelCatalog.map((name) => <option key={`${formData.merk}-${name}`} value={name} />)}
+                  </datalist>
+                  <p className="mt-1 text-[11px] text-muted-foreground">{modelLoading ? "Memuat model dari API..." : "Model mengikuti merk (bisa tetap diketik manual)."}</p>
+                </div>
+              </div>
               <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">Merk</label>
-                  <input required type="text" value={formData.merk} onChange={(e) => setFormData({...formData, merk: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="Honda" />
-                </div>
-                <div>
-                  <label className="mb-2 block text-sm font-medium text-foreground">Type</label>
-                  <input required type="text" value={formData.type} onChange={(e) => setFormData({...formData, type: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="Brio" />
-                </div>
                 <div>
                   <label className="mb-2 block text-sm font-medium text-foreground">Pcd</label>
                   <input type="text" value={formData.pcd} onChange={(e) => setFormData({...formData, pcd: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="4x100" />

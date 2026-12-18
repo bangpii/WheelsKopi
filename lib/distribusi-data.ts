@@ -67,6 +67,7 @@ export interface DistribusiItem {
   modalToko?: number;
   arrivalDate?: string;
   stockOwner?: string;
+  branchScope?: string;
   sentFromReceipt?: boolean;
   receiptNumber?: string;
   poNumber?: string;
@@ -131,6 +132,7 @@ export interface DistribusiFormValues {
   modalToko?: string;
   arrivalDate?: string;
   stockOwner?: string;
+  branchScope?: string;
 }
 
 /* ------------------------------------------------------------------ */
@@ -276,6 +278,7 @@ export function formToItem(
     ...(v.paymentDate ? { paymentDate: v.paymentDate } : {}),
     ...(v.nomorBon ? { nomorBon: v.nomorBon } : {}),
     ...(v.stockOwner ? { stockOwner: v.stockOwner } : {}),
+    ...(v.branchScope ? { branchScope: v.branchScope } : {}),
 
     ...(isBan
       ? {

@@ -15,7 +15,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import { useData, toProduct, type Product } from "@/lib/context/data-context";
 import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-data";
 import { formToItem } from "@/lib/distribusi-data";
-import { computeReceiptTagihan, findOrderForReceipt } from "@/lib/integration";
+import { computeReceiptTagihan, findOrderForReceipt, syncPurchaseOrderCodes } from "@/lib/integration";
 import { useCan } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useBranchOptions } from "@/lib/use-branch-options";
@@ -414,14 +414,17 @@ function DistribusiContent() {
   }, [inventoryCategories, receiptSummaryRows, search]);
 
   const handleRegister = (values: DistribusiFormValues) => {
+    const payload = branch === "All" ? values : { ...values, stockOwner: branch, branchScope: branch };
+
     if (editItem) {
-      const updatedItem = formToItem(editItem.id, values);
-      const updatedProduct: Product = { ...editItem, ...updatedItem, kategoriUtama: values.kategori, hargaModalAsli: editItem.hargaModalAsli, hargaModalToko: editItem.hargaModalToko, history: [...editItem.history, `[${new Date().toLocaleString("id-ID")}] Diperbarui`] };
+      const updatedItem = formToItem(editItem.id, payload);
+      const updatedProduct: Product = { ...editItem, ...updatedItem, kategoriUtama: payload.kategori, hargaModalAsli: editItem.hargaModalAsli, hargaModalToko: editItem.hargaModalToko, history: [...editItem.history, `[${new Date().toLocaleString("id-ID")}] Diperbarui`] };
       setProducts((prev) => prev.map((p) => (p.id === editItem.id ? updatedProduct : p)));
+      setPurchaseOrders((prev) => syncPurchaseOrderCodes(prev, editItem, updatedProduct));
       setNotice(`Produk "${updatedProduct.namaBarang}" diperbarui.`);
       setEditItem(null);
     } else {
-      const newItem = formToItem(`WK-${Date.now().toString().slice(-6)}`, values);
+      const newItem = formToItem(`WK-${Date.now().toString().slice(-6)}`, payload);
       const newProduct = toProduct(newItem, "Didaftarkan dari Distribusi");
       setProducts((prev) => [newProduct, ...prev]);
       setNotice(`Produk "${newProduct.namaBarang}" didaftarkan.`);
@@ -444,16 +447,16 @@ function DistribusiContent() {
       }
     };
 
-    if (values.kategori === "Others" && values.subKategori) {
-      setIsAddingCategory(false); setSubCategory(values.subKategori);
-      ensureCategory("Others", values.subKategori);
+    if (payload.kategori === "Others" && payload.subKategori) {
+      setIsAddingCategory(false); setSubCategory(payload.subKategori);
+      ensureCategory("Others", payload.subKategori);
     }
-    if (values.kategori === "Sorted" && values.subKategori) {
-      setIsAddingCategory(false); setSubCategory(values.subKategori);
-      ensureCategory("Sorted", values.subKategori);
+    if (payload.kategori === "Sorted" && payload.subKategori) {
+      setIsAddingCategory(false); setSubCategory(payload.subKategori);
+      ensureCategory("Sorted", payload.subKategori);
     }
 
-    setCategory(values.kategori);
+    setCategory(payload.kategori);
     setRegisterOpen(false);
   };
 
@@ -1190,7 +1193,7 @@ function DistribusiContent() {
         <RegisterProductModal
           suppliers={supplierOptions}
           stores={storeNames}
-          defaultStore={storeNames.includes(currentUserStore) ? currentUserStore : ""}
+          defaultStore={branch !== "All" ? branch : storeNames.includes(currentUserStore) ? currentUserStore : ""}
           categories={otherCategories}
           sortedCategories={sortedCategories} // Passing data sorted ke modal
           banData={banData}

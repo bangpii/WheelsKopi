@@ -333,6 +333,11 @@ export default function PurchaseOrdersPage() {
     return products.filter((p) => p.kategoriUtama === form.category);
   }, [products, form.category]);
 
+  const selectedProduct = useMemo(
+    () => products.find((p) => p.id === form.selectedProductId),
+    [products, form.selectedProductId],
+  );
+
   const handleSelectProduct = (productId: string) => {
     const p = products.find((prod) => prod.id === productId);
     if (!p) return;
@@ -340,6 +345,7 @@ export default function PurchaseOrdersPage() {
     setForm((current) => ({
       ...current,
       selectedProductId: productId,
+      kodeBarang: p.kodeBarang ?? "",
       supplier: p.supplier || "",
       item: p.namaBarang,
       merek: p.merekBan || p.merekProduk || "",
@@ -818,8 +824,9 @@ export default function PurchaseOrdersPage() {
                       <input 
                         value={form.kodeBarang} 
                         onChange={(e) => update("kodeBarang", e.target.value)} 
-                        className={inputClass} 
-                        placeholder="Opsional..."
+                        readOnly={Boolean(selectedProduct?.kodeBarang?.trim())}
+                        className={selectedProduct?.kodeBarang?.trim() ? readOnlyClass : inputClass}
+                        placeholder="Otomatis dari barang terpilih"
                       />
                     </Field>
                     <Field label="Item (Nama Barang)" required>

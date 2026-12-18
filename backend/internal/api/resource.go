@@ -302,6 +302,7 @@ func (h *Handler) handleResourceCreate(resource Resource) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "query_failed", pgError(err))
 			return
 		}
+		h.syncMasterWrite(r, resource.Table, idFromRow(raw), false, nil)
 		h.broadcast(resource.Name+".created", json.RawMessage(raw))
 		if claim != nil {
 			h.audit(r.Context(), claim.TenantID, claim.UserID, "create", resource.Name, "", "Membuat "+resource.Name, json.RawMessage(raw))
@@ -362,6 +363,7 @@ func (h *Handler) handleResourceUpdate(resource Resource) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "query_failed", pgError(err))
 			return
 		}
+		h.syncMasterWrite(r, resource.Table, idFromRow(raw), false, nil)
 		h.broadcast(resource.Name+".updated", json.RawMessage(raw))
 		if claim, ok := claims(r); ok {
 			h.audit(r.Context(), claim.TenantID, claim.UserID, "update", resource.Name, id, "Memperbarui "+resource.Name, json.RawMessage(raw))
@@ -382,6 +384,7 @@ func (h *Handler) handleResourceDelete(resource Resource) http.HandlerFunc {
 			return
 		}
 		id := chi.URLParam(r, "id")
+		children := collectMasterChildren(r.Context(), pool, resource.Table, id)
 		var raw []byte
 		sql := fmt.Sprintf(`WITH deleted AS (DELETE FROM %s WHERE id = $1::uuid RETURNING *) SELECT row_to_json(deleted) FROM deleted`, sqlIdent(resource.Table))
 		if err := pool.QueryRow(r.Context(), sql, id).Scan(&raw); err != nil {
@@ -392,6 +395,7 @@ func (h *Handler) handleResourceDelete(resource Resource) http.HandlerFunc {
 			writeError(w, http.StatusInternalServerError, "query_failed", pgError(err))
 			return
 		}
+		h.syncMasterWrite(r, resource.Table, id, true, children)
 		h.broadcast(resource.Name+".deleted", map[string]string{"id": id})
 		if claim, ok := claims(r); ok {
 			h.audit(r.Context(), claim.TenantID, claim.UserID, "delete", resource.Name, id, "Menghapus "+resource.Name, json.RawMessage(raw))

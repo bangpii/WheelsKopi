@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -221,6 +222,9 @@ func (h *Handler) handleCreateProduct(w http.ResponseWriter, r *http.Request) {
 		(SELECT row_to_json(wd) FROM product_wheel_details wd WHERE wd.product_id = p.id) AS wheel_details,
 		(SELECT COALESCE(json_agg(row_to_json(inv)), '[]'::json) FROM inventory_stocks inv WHERE inv.product_id = p.id) AS stocks
 		FROM products p WHERE p.id = $1::uuid) t`, productID).Scan(&raw)
+	scope := firstNonEmpty(pick(body, "branch_scope", "branchScope"), r.URL.Query().Get("branch_scope"))
+	targets := branchScopeTargets(r.Context(), pool, scope, storeID, tenantID)
+	h.syncMasterWrite(r, "products", productID, false, nil, targets...)
 	h.broadcast("products.created", map[string]string{"id": productID})
 	if claim != nil {
 		h.audit(r.Context(), claim.TenantID, claim.UserID, "create", "products", productID, "Membuat produk "+name, json.RawMessage(raw))
@@ -361,6 +365,9 @@ func (h *Handler) handleUpdateProduct(w http.ResponseWriter, r *http.Request) {
 		(SELECT row_to_json(wd) FROM product_wheel_details wd WHERE wd.product_id = p.id) AS wheel_details,
 		(SELECT COALESCE(json_agg(row_to_json(inv)), '[]'::json) FROM inventory_stocks inv WHERE inv.product_id = p.id) AS stocks
 		FROM products p WHERE p.id = $1::uuid) t`, id).Scan(&full)
+	scope := firstNonEmpty(pick(body, "branch_scope", "branchScope"), r.URL.Query().Get("branch_scope"))
+	targets := branchScopeTargets(r.Context(), pool, scope, storeID, tenantFor(claim, body))
+	h.syncMasterWrite(r, "products", id, false, nil, targets...)
 	h.broadcast("products.updated", map[string]string{"id": id})
 	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(full)})
 }
@@ -372,6 +379,13 @@ func (h *Handler) handleDeleteProduct(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	children := collectMasterChildren(r.Context(), pool, "products", id)
+	claim, _ := claims(r)
+	tenantID := ""
+	if claim != nil {
+		tenantID = claim.TenantID
+	}
+	targets := branchScopeTargets(r.Context(), pool, r.URL.Query().Get("branch_scope"), "", tenantID)
 	tag, err := pool.Exec(r.Context(), `DELETE FROM products WHERE id = $1::uuid`, id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
@@ -381,6 +395,7 @@ func (h *Handler) handleDeleteProduct(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Produk tidak ditemukan.")
 		return
 	}
+	h.syncMasterWrite(r, "products", id, true, children, targets...)
 	h.broadcast("products.deleted", map[string]string{"id": id})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -479,6 +494,7 @@ func (h *Handler) handleCreateLibraryCar(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "commit_failed", err.Error())
 		return
 	}
+	h.syncMasterWrite(r, "library_cars", carID, false, nil)
 	h.broadcast("library-cars.created", map[string]string{"id": carID})
 	writeJSON(w, http.StatusCreated, map[string]any{"id": carID})
 }
@@ -521,6 +537,7 @@ func (h *Handler) handleUpdateLibraryCar(w http.ResponseWriter, r *http.Request)
 	if size := pick(body, "sizeVelg", "size_velg"); size != "" {
 		_, _ = pool.Exec(r.Context(), `INSERT INTO library_car_sizes (car_id, kind, size) VALUES ($1::uuid, 'wheel', $2)`, id, size)
 	}
+	h.syncMasterWrite(r, "library_cars", id, false, nil)
 	h.broadcast("library-cars.updated", map[string]string{"id": id})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -532,6 +549,7 @@ func (h *Handler) handleDeleteLibraryCar(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	id := chi.URLParam(r, "id")
+	children := collectMasterChildren(r.Context(), pool, "library_cars", id)
 	tag, err := pool.Exec(r.Context(), `DELETE FROM library_cars WHERE id = $1::uuid`, id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
@@ -541,6 +559,7 @@ func (h *Handler) handleDeleteLibraryCar(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusNotFound, "not_found", "Mobil tidak ditemukan.")
 		return
 	}
+	h.syncMasterWrite(r, "library_cars", id, true, children)
 	h.broadcast("library-cars.deleted", map[string]string{"id": id})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -565,6 +584,36 @@ func resolveStockStore(ctx context.Context, pool *pgxpool.Pool, bodyStoreID, cla
 		return ""
 	}
 	return id
+}
+
+func branchScopeTargets(ctx context.Context, pool *pgxpool.Pool, scope, storeID, tenantID string) []uuid.UUID {
+	scope = strings.TrimSpace(scope)
+	if scope == "" {
+		return nil
+	}
+
+	resolved := strings.TrimSpace(storeID)
+	if _, err := uuid.Parse(resolved); err != nil {
+		resolved = ""
+	}
+	if resolved == "" {
+		args := []any{scope}
+		query := `SELECT id FROM stores WHERE lower(name) = lower($1)`
+		if strings.TrimSpace(tenantID) != "" {
+			query += ` AND tenant_id = $2::uuid`
+			args = append(args, tenantID)
+		}
+		query += ` ORDER BY created_at ASC LIMIT 1`
+		if err := pool.QueryRow(ctx, query, args...).Scan(&resolved); err != nil {
+			return nil
+		}
+	}
+
+	id, err := uuid.Parse(resolved)
+	if err != nil {
+		return nil
+	}
+	return []uuid.UUID{id}
 }
 
 func resolveSupplier(ctx context.Context, pool *pgxpool.Pool, value string) (string, error) {

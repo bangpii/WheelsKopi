@@ -1,0 +1,161 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+type masterChildRef struct {
+	Table     string
+	KeyColumn string
+	Key       string
+}
+
+var centralMasterTables = map[string]bool{
+	"suppliers":             true,
+	"payments":              true,
+	"product_categories":    true,
+	"product_brands":        true,
+	"product_brand_types":   true,
+	"product_rings":         true,
+	"products":              true,
+	"product_tire_details":  true,
+	"product_wheel_details": true,
+	"services":              true,
+	"library_cars":          true,
+	"library_car_sizes":     true,
+	"communities":           true,
+	"customer_types":        true,
+	"customers":             true,
+	"spend_categories":      true,
+}
+
+type masterChildDef struct {
+	Table        string
+	KeyColumn    string
+	ParentColumn string
+}
+
+var masterChildren = map[string][]masterChildDef{
+	"product_brands": {
+		{Table: "product_brand_types", KeyColumn: "id", ParentColumn: "brand_id"},
+	},
+	"products": {
+		{Table: "product_tire_details", KeyColumn: "product_id", ParentColumn: "product_id"},
+		{Table: "product_wheel_details", KeyColumn: "product_id", ParentColumn: "product_id"},
+	},
+	"library_cars": {
+		{Table: "library_car_sizes", KeyColumn: "id", ParentColumn: "car_id"},
+	},
+}
+
+func (h *Handler) masterWriteContext(r *http.Request) (central bool, storeID uuid.UUID) {
+	claim, _ := claims(r)
+	if claim == nil {
+		return false, uuid.Nil
+	}
+
+	raw := strings.TrimSpace(r.Header.Get("X-Branch-Store"))
+	if isCentralRole(claim.Role) && raw == "" {
+		return true, uuid.Nil
+	}
+	if raw == "" {
+		raw = claim.StoreID
+	}
+	if raw == "" {
+		return false, uuid.Nil
+	}
+	id, err := uuid.Parse(raw)
+	if err != nil {
+		return false, uuid.Nil
+	}
+	return false, id
+}
+
+func collectMasterChildren(ctx context.Context, pool *pgxpool.Pool, table, id string) []masterChildRef {
+	if pool == nil || strings.TrimSpace(id) == "" {
+		return nil
+	}
+	defs := masterChildren[table]
+	if len(defs) == 0 {
+		return nil
+	}
+
+	out := make([]masterChildRef, 0)
+	for _, def := range defs {
+		rows, err := pool.Query(ctx, "SELECT "+pgxIdentifier(def.KeyColumn)+"::text FROM "+pgxIdentifier(def.Table)+" WHERE "+pgxIdentifier(def.ParentColumn)+" = $1::uuid", id)
+		if err != nil {
+			continue
+		}
+		for rows.Next() {
+			var key string
+			if err := rows.Scan(&key); err == nil && key != "" {
+				out = append(out, masterChildRef{Table: def.Table, KeyColumn: def.KeyColumn, Key: key})
+			}
+		}
+		rows.Close()
+	}
+	return out
+}
+
+func pgxIdentifier(name string) string {
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}
+
+func idFromRow(raw []byte) string {
+	var row map[string]any
+	if err := json.Unmarshal(raw, &row); err != nil {
+		return ""
+	}
+	return asString(row["id"])
+}
+
+func (h *Handler) syncMasterWrite(r *http.Request, table, id string, deleted bool, children []masterChildRef, targets ...uuid.UUID) {
+	if h.deps.Branch == nil || h.deps.DB == nil || !centralMasterTables[table] {
+		return
+	}
+	if strings.TrimSpace(id) == "" {
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+
+	writePool := h.db(r.Context())
+	if !deleted {
+		children = collectMasterChildren(ctx, writePool, table, id)
+	}
+
+	refs := append([]masterChildRef{{Table: table, KeyColumn: childKeyColumn(table), Key: id}}, children...)
+	central, storeID := h.masterWriteContext(r)
+	if !central && storeID != uuid.Nil && h.deps.Branch.Mode() != "database" {
+		return
+	}
+
+	for _, ref := range refs {
+		if central {
+			if err := h.deps.Branch.PropagateCentralRowTo(ctx, ref.Table, ref.Key, deleted, targets); err != nil {
+				h.deps.Logger.Warn("propagasi pusat gagal", "table", ref.Table, "id", ref.Key, "err", err)
+			}
+		} else if storeID != uuid.Nil {
+			if err := h.deps.Branch.PropagateBranchRow(ctx, storeID, ref.Table, ref.Key, deleted); err != nil {
+				h.deps.Logger.Warn("propagasi cabang gagal", "table", ref.Table, "id", ref.Key, "err", err)
+			}
+		}
+	}
+}
+
+func childKeyColumn(table string) string {
+	switch table {
+	case "product_tire_details", "product_wheel_details":
+		return "product_id"
+	default:
+		return "id"
+	}
+}

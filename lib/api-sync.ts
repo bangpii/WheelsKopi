@@ -103,7 +103,7 @@ export function mapUserFromApi(row: RawRecord): UserRecord {
     status: status === "Nonaktif" ? "Nonaktif" : "Aktif",
     gajiPokok: num(row.base_salary ?? row.gajiPokok),
     periodeGaji: period === "Mingguan" ? "Mingguan" : "Bulanan",
-    hariGajian: str(row.salary_day ?? row.hariGajian),
+    hariGajian: str(row.payday ?? row.salary_day ?? row.hariGajian),
   };
 }
 
@@ -960,9 +960,10 @@ function buildPayload(
         store_id: storeIdByName(stores, u.store),
         ktp_file: u.fotoKtp,
         status: u.status,
-        base_salary: u.gajiPokok,
-        salary_period: u.periodeGaji,
-        salary_day: u.hariGajian,
+        // Nama key harus sama dengan json tag backend (userPayload di users.go).
+        gajiPokok: u.gajiPokok,
+        periodeGaji: u.periodeGaji,
+        hariGajian: u.hariGajian,
       };
     }
     case "suppliers": {

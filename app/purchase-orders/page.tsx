@@ -30,7 +30,9 @@ export interface POColumn {
   key: string;
   label: string;
   banLabel?: string;
+  sortedLabel?: string;
   hideForBan?: boolean;
+  hideForSorted?: boolean;
   align?: "left" | "center" | "right";
   value: (row: PurchaseDetail) => string;
 }
@@ -79,42 +81,42 @@ export const poColumns: POColumn[] = [
   { key: "ring", label: "Ring", value: (row) => row.ring },
   { key: "wide", label: "Wide", banLabel: "Tapak", value: (row) => row.wide },
   { key: "hole", label: "Hole", banLabel: "Tinggi", value: (row) => row.hole },
-  { key: "et", label: "ET", hideForBan: true, value: (row) => row.et },
+  { key: "et", label: "ET", hideForBan: true, hideForSorted: true, value: (row) => row.et },
   { key: "item", label: "Item", value: (row) => row.item },
   { key: "qty", label: "Qty", align: "right", value: (row) => String(row.qty) },
-  { key: "standarPrice", label: "Standar Price (Rp) *", align: "right", value: (row) => money(row.standarPrice) },
+  { key: "standarPrice", label: "Standar Price (Rp) *", banLabel: "Harga Satuan (Rp)", sortedLabel: "Harga Satuan (Rp)", align: "right", value: (row) => money(row.standarPrice) },
   { key: "priceHikeMarker", label: "Kenaikan Harga", align: "center", value: (row) => row.priceHikeMarker || "-" },
   { key: "discount", label: "Discount (%)", align: "right", value: (row) => `${row.discount}%` },
-  { key: "additionalDiscount", label: "Additional Discount (Rp)", align: "right", value: (row) => money(row.additionalDiscount) },
-  { key: "discTypeCash", label: "Disc Type/Cash (%)", align: "center", value: (row) => `${row.discTypeCash}%` },
-  { key: "dPrice", label: "D'Price", align: "right", value: (row) => money(row.dealerPrice ?? row.totalPrice) },
-  { key: "totalDPrice", label: "Total DPrice", hideForBan: true, align: "right", value: (row) => money(row.totalDPrice ?? row.totalPrice) },
-  { key: "rawPrice", label: "Raw Price", align: "right", value: (row) => money(row.rawPrice) },
+  { key: "additionalDiscount", label: "Additional Discount (Rp)", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.additionalDiscount) },
+  { key: "discTypeCash", label: "Disc Type/Cash (%)", hideForBan: true, hideForSorted: true, align: "center", value: (row) => `${row.discTypeCash}%` },
+  { key: "dPrice", label: "D'Price", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.dealerPrice ?? row.totalPrice) },
+  { key: "totalDPrice", label: "Total DPrice", banLabel: "Harga Total (Rp)", sortedLabel: "Harga Total (Rp)", align: "right", value: (row) => money(row.totalDPrice ?? row.totalPrice) },
+  { key: "rawPrice", label: "Raw Price", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.rawPrice) },
   {
     key: "rawCase",
     label: "Raw Case",
     hideForBan: true,
+    hideForSorted: true,
     align: "right",
-    // Raw Case = Total D'Price - (Total D'Price x Disc Type/Cash %)
     value: (row) => money(row.totalPrice - row.totalPrice * ((Number(row.discTypeCash) || 0) / 100)),
   },
-  { key: "rawsPriceAfterDiskon", label: "Raws Price After Diskon", align: "right", value: (row) => money(row.rawsPriceAfterDiskon ?? row.rawPriceAfterDisc) },
-  { key: "sswDisc", label: "SSW Disc", align: "right", value: (row) => `${row.sswDisc}%` },
-  { key: "shippingFeePercent", label: "Shipping Fee Persen", align: "right", value: (row) => money(row.shippingFeePercent || 0) },
+  { key: "rawsPriceAfterDiskon", label: "Raws Price After Diskon", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.rawsPriceAfterDiskon ?? row.rawPriceAfterDisc) },
+  { key: "sswDisc", label: "SSW Disc", hideForBan: true, hideForSorted: true, align: "right", value: (row) => `${row.sswDisc}%` },
+  { key: "shippingFeePercent", label: "Shipping Fee Persen", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.shippingFeePercent || 0) },
   { key: "shippingFee", label: "Shipping Fee", align: "right", value: (row) => money(row.shippingFee) },
   { key: "shipFeePerSet", label: "Ship Fee/pcs", align: "right", value: (row) => money(row.shipFeePerSet) },
-  { key: "subTotal", label: "Sub Modal PT", hideForBan: true, align: "right", value: (row) => money(row.subTotal) },
-  { key: "modalPerSet", label: "modal/pcs", hideForBan: true, align: "right", value: (row) => money(row.modalPerSet) },
-  { key: "up", label: "UP", hideForBan: true, align: "right", value: (row) => money(row.up) },
-  { key: "modalToko", label: "Modal Toko", hideForBan: true, align: "right", value: (row) => money(row.modalToko) },
-  { key: "paymentTipe", label: "Payment Tipe", hideForBan: true, value: (row) => row.paymentTipe || "-" },
+  { key: "subTotal", label: "Sub Modal PT", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.subTotal) },
+  { key: "modalPerSet", label: "modal/pcs", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.modalPerSet) },
+  { key: "up", label: "UP", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.up) },
+  { key: "modalToko", label: "Modal Toko", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.modalToko) },
+  { key: "paymentTipe", label: "Payment Tipe", value: (row) => row.paymentTipe || "-" },
   { key: "stockOwner", label: "Stock Owner", value: (row) => row.stockOwner || "-" },
   { key: "arrivalDate", label: "Arrival Date", value: (row) => row.arrivalDate || "-" },
-  { key: "paymentDate", label: "Payment Date", hideForBan: true, value: (row) => row.paymentDate || "-" },
-  { key: "isSSW", label: "Pengecekan SSW", hideForBan: true, align: "center", value: (row) => (row.isSSW ? "SSW" : "-") },
-  { key: "tenorBulan", label: "Tenor (Bulan)", hideForBan: true, align: "right", value: (row) => (row.tenorBulan ? `${row.tenorBulan} bln` : "-") },
-  { key: "dueDate", label: "Tenggat Bayar", hideForBan: true, value: (row) => row.dueDate || "-" },
-  { key: "paymentStatus", label: "Status Bayar", hideForBan: true, align: "center", value: (row) => row.paymentStatus || (row.lunas === "Lunas" ? "Lunas" : "Belum Lunas") },
+  { key: "paymentDate", label: "Payment Date", value: (row) => row.paymentDate || "-" },
+  { key: "isSSW", label: "Pengecekan SSW", hideForBan: true, hideForSorted: true, align: "center", value: (row) => (row.isSSW ? "SSW" : "-") },
+  { key: "tenorBulan", label: "Tenor (Bulan)", hideForBan: true, hideForSorted: true, align: "right", value: (row) => (row.tenorBulan ? `${row.tenorBulan} bln` : "-") },
+  { key: "dueDate", label: "Tenggat Bayar", hideForBan: true, hideForSorted: true, value: (row) => row.dueDate || "-" },
+  { key: "paymentStatus", label: "Status Bayar", hideForBan: true, hideForSorted: true, align: "center", value: (row) => row.paymentStatus || (row.lunas === "Lunas" ? "Lunas" : "Belum Lunas") },
   { key: "nomorBon", label: "Nomor Bon", value: (row) => row.nomorBon },
   { key: "invoiceDate", label: "Invoice Date", value: (row) => row.invoiceDate },
   { key: "notes", label: "Notes", value: (row) => row.notes || "-" },
@@ -299,9 +301,11 @@ export default function PurchaseOrdersPage() {
   const update = (key: keyof DetailForm, value: string) =>
     setForm((current) => ({ ...current, [key]: value }));
 
-  const visibleColumns = poColumns.filter(
-    (column) => !(activeTab === "Ban" && column.hideForBan),
-  );
+  const visibleColumns = poColumns.filter((column) => {
+    if (activeTab === "Ban" && column.hideForBan) return false;
+    if (activeTab === "Sorted" && column.hideForSorted) return false;
+    return true;
+  });
 
   const filtered = useMemo(() => {
     const normalized = query.trim().toLowerCase();
@@ -659,7 +663,11 @@ export default function PurchaseOrdersPage() {
                 <tr className="bg-muted/50">
                   {visibleColumns.map((column) => (
                     <th key={column.key} className={`${thClass} ${column.align === "right" ? "text-right" : column.align === "center" ? "text-center" : ""}`}>
-                      {activeTab === "Ban" && column.banLabel ? column.banLabel : column.label}
+                      {activeTab === "Ban"
+                        ? (column.banLabel ?? column.label)
+                        : activeTab === "Sorted"
+                          ? (column.sortedLabel ?? column.label)
+                          : column.label}
                     </th>
                   ))}
                   <th className={`${thClass} text-center`}>Aksi</th>
@@ -993,7 +1001,7 @@ export default function PurchaseOrdersPage() {
                   </Field>
 
                   <p className="rounded-xl border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">
-                    Shipping Fee tidak diisi di sini, melainkan melalui Receipt PO saat barang sampai.
+                    Shipping Fee bersifat opsional. Jika ada biaya kirim, isi lewat Receipt PO saat barang sampai.
                   </p>
 
                   <Field label="Payment Tipe">
@@ -1060,7 +1068,11 @@ export default function PurchaseOrdersPage() {
               {poColumns.map((column) => (
                 <div key={column.key} className="rounded-xl border border-border bg-background/50 px-3 py-2">
                   <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
-                    {selected.category === "Ban" && column.banLabel ? column.banLabel : column.label}
+                    {selected.category === "Ban"
+                      ? (column.banLabel ?? column.label)
+                      : selected.category === "Sorted"
+                        ? (column.sortedLabel ?? column.label)
+                        : column.label}
                   </p>
                   <p className="mt-1 text-sm font-medium">{column.value(selected)}</p>
                 </div>

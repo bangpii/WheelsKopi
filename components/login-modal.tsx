@@ -1,10 +1,19 @@
 "use client";
 
 import Image from "next/image";
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Eye, EyeOff, Lock, LogIn, Mail, TriangleAlert } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Lock,
+  LogIn,
+  Mail,
+  Phone,
+  TriangleAlert,
+  User,
+} from "lucide-react";
 import {
   authenticate,
   landingPathForRole,
@@ -13,10 +22,13 @@ import {
 } from "../lib/auth";
 import {
   ApiError,
+  getSetupStatus,
   isApiMode,
   postLogin,
+  postRegisterAdmin,
   saveAuthTokens,
 } from "@/lib/api";
+import type { AuthResult as ApiAuthResult } from "@/lib/api";
 import type { UserRecord } from "@/lib/master-data";
 import { useTenant } from "@/lib/use-tenant";
 import { buildTenantPalette } from "@/lib/tenant-theme";
@@ -35,15 +47,27 @@ export function LoginModal({ users }: LoginModalProps) {
   const router = useRouter();
   const tenant = useTenant();
   const titleId = useId();
+  const nameId = useId();
   const emailId = useId();
+  const usernameId = useId();
+  const phoneId = useId();
   const passwordId = useId();
   const errorId = useId();
 
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  const [username, setUsername] = useState("");
+  const [phone, setPhone] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [needsSetup, setNeedsSetup] = useState(false);
+  const [checkingSetup, setCheckingSetup] = useState(isApiMode());
+
+  const apiMode = isApiMode();
+  const isSetup = apiMode && needsSetup;
+  const checking = apiMode && checkingSetup;
 
   const themeStyle = useMemo<CSSProperties | undefined>(() => {
     if (tenant.kind !== "cabang" || !tenant.themeColor) return undefined;
@@ -56,15 +80,47 @@ export function LoginModal({ users }: LoginModalProps) {
     } as CSSProperties;
   }, [tenant.kind, tenant.themeColor]);
 
+  useEffect(() => {
+    if (!isApiMode()) return;
+
+    let active = true;
+
+    getSetupStatus()
+      .then((status) => {
+        if (!active) return;
+        setNeedsSetup(status.needsSetup);
+      })
+      .catch(() => {
+        if (active) setNeedsSetup(false);
+      })
+      .finally(() => {
+        if (active) setCheckingSetup(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const applyAuthResult = (result: ApiAuthResult) => {
+    saveAuthTokens(result.accessToken, result.refreshToken);
+    saveSession({
+      name: result.user.name,
+      email: result.user.email,
+      role: result.user.role,
+      photo: result.user.photo ?? "",
+    });
+    router.replace(landingPathForRole(result.user.role));
+  };
+
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!isApiMode()) {
+    if (!apiMode) {
       const result = authenticate(email, password, users, tenant);
 
       if (!result.ok) {
         setError(result.message);
-
         return;
       }
 
@@ -92,14 +148,41 @@ export function LoginModal({ users }: LoginModalProps) {
         setError("Akun ini tidak aktif. Hubungi Administrator.");
         return;
       }
-      saveAuthTokens(result.accessToken, result.refreshToken);
-      saveSession({
-        name: result.user.name,
-        email: result.user.email,
-        role: result.user.role,
-        photo: result.user.photo ?? "",
+      applyAuthResult(result);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        setError(err.message);
+      } else {
+        setError("Gagal terhubung ke server backend.");
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleRegister = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+
+    const cleanName = name.trim();
+    const cleanEmail = email.trim().toLowerCase();
+    const cleanUsername = username.trim().toLowerCase();
+
+    if (!cleanName || !cleanEmail || !cleanUsername || !password) {
+      setError("Nama, email, username, dan password wajib diisi.");
+      return;
+    }
+
+    setSubmitting(true);
+    setError("");
+    try {
+      const result = await postRegisterAdmin({
+        name: cleanName,
+        email: cleanEmail,
+        username: cleanUsername,
+        phone: phone.trim(),
+        password,
       });
-      router.replace(landingPathForRole(result.user.role));
+      applyAuthResult(result);
     } catch (err) {
       if (err instanceof ApiError) {
         setError(err.message);
@@ -138,101 +221,189 @@ export function LoginModal({ users }: LoginModalProps) {
               id={titleId}
               className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-[28px]"
             >
-              Selamat datang kembali
+              {isSetup ? "Daftar Administrator" : "Selamat datang kembali"}
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
-              Masuk Menggunakkan Akun Anda!
+              {isSetup
+                ? "Buat akun Administrator pertama untuk mengatur WheelsKopi."
+                : "Masuk Menggunakkan Akun Anda!"}
             </p>
           </div>
 
-          <form onSubmit={handleSubmit} noValidate className="mt-7 space-y-4">
-            <div>
-              <label htmlFor={emailId} className={labelClass}>
-                Email atau Username
-              </label>
-              <div className="relative">
-                <Mail className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
-                <input
-                  id={emailId}
-                  type="email"
-                  name="email"
-                  autoComplete="email"
-                  autoFocus
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value);
-                    setError("");
-                  }}
-                  placeholder="nama@wheelskopi.com"
-                  aria-invalid={error ? true : undefined}
-                  aria-describedby={error ? errorId : undefined}
-                  className={fieldClass}
-                />
-              </div>
-            </div>
-
-            <div>
-              <label htmlFor={passwordId} className={labelClass}>
-                Password
-              </label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
-                <input
-                  id={passwordId}
-                  type={showPassword ? "text" : "password"}
-                  name="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => {
-                    setPassword(event.target.value);
-                    setError("");
-                  }}
-                  placeholder="Masukkan password"
-                  aria-invalid={error ? true : undefined}
-                  aria-describedby={error ? errorId : undefined}
-                  className={`${fieldClass} pr-12`}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  aria-label={
-                    showPassword ? "Sembunyikan password" : "Tampilkan password"
-                  }
-                  aria-pressed={showPassword}
-                  className="absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-                >
-                  {showPassword ? (
-                    <EyeOff className="size-4" />
-                  ) : (
-                    <Eye className="size-4" />
-                  )}
-                </button>
-              </div>
-            </div>
-
-            {error && (
-              <div
-                id={errorId}
-                role="alert"
-                className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary-soft px-3.5 py-2.5 text-sm text-primary"
-              >
-                <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={submitting}
-              className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-[0_16px_32px_-16px_var(--primary)] transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none active:translate-y-0 disabled:opacity-60"
+          {checking ? (
+            <p className="mt-7 text-center text-sm text-muted-foreground">
+              Memeriksa status Administrator...
+            </p>
+          ) : (
+            <form
+              onSubmit={isSetup ? handleRegister : handleSubmit}
+              noValidate
+              className="mt-7 space-y-4"
             >
-              <LogIn className="size-4" />
-              {submitting ? "Memproses..." : "Login"}
-            </button>
-          </form>
+              {isSetup && (
+                <div>
+                  <label htmlFor={nameId} className={labelClass}>
+                    Nama Lengkap
+                  </label>
+                  <div className="relative">
+                    <User className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
+                    <input
+                      id={nameId}
+                      type="text"
+                      name="name"
+                      autoComplete="name"
+                      autoFocus
+                      value={name}
+                      onChange={(event) => {
+                        setName(event.target.value);
+                        setError("");
+                      }}
+                      placeholder="Nama Administrator"
+                      className={fieldClass}
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label htmlFor={emailId} className={labelClass}>
+                  Email
+                </label>
+                <div className="relative">
+                  <Mail className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
+                  <input
+                    id={emailId}
+                    type="email"
+                    name="email"
+                    autoComplete="email"
+                    autoFocus={!isSetup}
+                    value={email}
+                    onChange={(event) => {
+                      setEmail(event.target.value);
+                      setError("");
+                    }}
+                    placeholder="nama@wheelskopi.com"
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? errorId : undefined}
+                    className={fieldClass}
+                  />
+                </div>
+              </div>
+
+              {isSetup && (
+                <>
+                  <div>
+                    <label htmlFor={usernameId} className={labelClass}>
+                      Username
+                    </label>
+                    <div className="relative">
+                      <User className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
+                      <input
+                        id={usernameId}
+                        type="text"
+                        name="username"
+                        autoComplete="username"
+                        value={username}
+                        onChange={(event) => {
+                          setUsername(event.target.value);
+                          setError("");
+                        }}
+                        placeholder="username"
+                        className={fieldClass}
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label htmlFor={phoneId} className={labelClass}>
+                      No. Telepon
+                    </label>
+                    <div className="relative">
+                      <Phone className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
+                      <input
+                        id={phoneId}
+                        type="tel"
+                        name="phone"
+                        autoComplete="tel"
+                        value={phone}
+                        onChange={(event) => {
+                          setPhone(event.target.value);
+                          setError("");
+                        }}
+                        placeholder="Opsional"
+                        className={fieldClass}
+                      />
+                    </div>
+                  </div>
+                </>
+              )}
+
+              <div>
+                <label htmlFor={passwordId} className={labelClass}>
+                  Password
+                </label>
+                <div className="relative">
+                  <Lock className="pointer-events-none absolute top-1/2 left-3.5 z-10 size-4 -translate-y-1/2 text-foreground/70" />
+                  <input
+                    id={passwordId}
+                    type={showPassword ? "text" : "password"}
+                    name="password"
+                    autoComplete={isSetup ? "new-password" : "current-password"}
+                    value={password}
+                    onChange={(event) => {
+                      setPassword(event.target.value);
+                      setError("");
+                    }}
+                    placeholder={isSetup ? "Minimal 8 karakter" : "Masukkan password"}
+                    aria-invalid={error ? true : undefined}
+                    aria-describedby={error ? errorId : undefined}
+                    className={`${fieldClass} pr-12`}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowPassword((prev) => !prev)}
+                    aria-label={
+                      showPassword ? "Sembunyikan password" : "Tampilkan password"
+                    }
+                    aria-pressed={showPassword}
+                    className="absolute top-1/2 right-2 flex size-8 -translate-y-1/2 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus:ring-ring focus-visible:outline-none"
+                  >
+                    {showPassword ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+                  </button>
+                </div>
+              </div>
+
+              {error && (
+                <div
+                  id={errorId}
+                  role="alert"
+                  className="flex items-start gap-2 rounded-xl border border-primary/30 bg-primary-soft px-3.5 py-2.5 text-sm text-primary"
+                >
+                  <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={submitting}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 py-3 text-sm font-semibold text-primary-foreground shadow-[0_16px_32px_-16px_var(--primary)] transition-transform hover:-translate-y-0.5 focus-visible:ring-2 focus:ring-ring focus-visible:outline-none active:translate-y-0 disabled:opacity-60"
+              >
+                {isSetup ? <User className="size-4" /> : <LogIn className="size-4" />}
+                {submitting
+                  ? "Memproses..."
+                  : isSetup
+                    ? "Daftar Administrator"
+                    : "Login"}
+              </button>
+            </form>
+          )}
 
           <p className="mt-6 text-center text-xs text-muted-foreground">
-            © 2026 {tenant.name} · Khusus pengguna terdaftar
+            © 2026 {tenant.name} ·{" "}
+            {isSetup
+              ? "Pendaftaran Administrator hanya dilakukan sekali"
+              : "Khusus pengguna terdaftar"}
           </p>
         </div>
       </div>

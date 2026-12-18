@@ -246,6 +246,19 @@ export default function ReceiptPurchaseOrderPage() {
     });
   }, [receipts, purchaseOrders, categoryFilter, branchFilter, search]);
 
+  const visiblePoColumns = useMemo(() => {
+    return poColumns.filter((column) => {
+      if (categoryFilter === "Ban" && column.hideForBan) return false;
+      if (categoryFilter === "Sorted" && column.hideForSorted) return false;
+      if (categoryFilter === "Semua") {
+        // Saat "Semua", sembunyikan kolom yang khusus Others saja agar tabel tidak terlalu lebar;
+        // detail lengkap tetap bisa dilihat per kategori via filter.
+        if (column.hideForBan && column.hideForSorted) return false;
+      }
+      return true;
+    });
+  }, [categoryFilter]);
+
   const openCreate = () => {
     setEditingId(null);
     startCreate({ ...emptyForm, date: todayInputDate() });
@@ -335,12 +348,8 @@ export default function ReceiptPurchaseOrderPage() {
       setError("PO ini sudah selesai diterima.");
       return;
     }
-    if (finalStatus === "Completed" && shippingTotal <= 0) {
-      setError(
-        order.category === "Others"
-          ? "Shipping Fee Persen wajib diisi untuk status Selesai."
-          : "Shipping Fee / Ongkir wajib diisi untuk status Selesai.",
-      );
+    if (finalStatus === "Completed" && shippingTotal <= 0 && order.category === "Others") {
+      setError("Shipping Fee Persen wajib diisi untuk status Selesai.");
       return;
     }
 
@@ -522,12 +531,16 @@ export default function ReceiptPurchaseOrderPage() {
                   <th className={thClass}>Number PO</th>
                   <th className={thClass}>Status Bayar (PO)</th>
                   <th className={thClass}>Keterangan</th>
-                  {poColumns.map((column) => (
+                  {visiblePoColumns.map((column) => (
                     <th
                       key={`header-${column.key}`}
                       className={`${thClass} ${column.align === "right" ? "text-right" : column.align === "center" ? "text-center" : ""}`}
                     >
-                      {column.label}
+                      {categoryFilter === "Ban"
+                        ? (column.banLabel ?? column.label)
+                        : categoryFilter === "Sorted"
+                          ? (column.sortedLabel ?? column.label)
+                          : column.label}
                     </th>
                   ))}
                   <th className={`${thClass} text-center`}>Action</th>
@@ -561,7 +574,7 @@ export default function ReceiptPurchaseOrderPage() {
                       <td className={`${tdClass} max-w-64 truncate text-muted-foreground`}>
                         {autoNote(receipt.status, receipt.notes)}
                       </td>
-                      {poColumns.map((column) => {
+                      {visiblePoColumns.map((column) => {
                         const value = linkedOrder ? column.value(linkedOrder) : "-";
                         return (
                           <td
@@ -734,23 +747,20 @@ export default function ReceiptPurchaseOrderPage() {
                       </>
                     ) : (
                     <label className="space-y-1.5 text-sm">
-                      <span className="font-medium">Shipping Fee Total / Ongkir (Rp)</span>
+                      <span className="font-medium">Shipping Fee Total / Ongkir (Rp) <span className="font-normal text-muted-foreground">(opsional)</span></span>
                       <input
                         value={form.shippingFee}
                         onChange={(e) => {
                           const shippingFee = formatNumberInput(e.target.value);
-                          const isSelesai = parseFormattedNumber(shippingFee) > 0;
                           setForm({
                             ...form,
                             shippingFee,
-                            status: isSelesai ? "Completed" : "Pending",
-                            notes: autoNote(isSelesai ? "Completed" : "Pending", form.notes),
                           });
                         }}
                         className={fieldClass}
-                        placeholder="isi saat barang sampai/ongkir final"
+                        placeholder="Kosongkan bila tidak ada ongkir"
                       />
-                      <span className="text-[11px] text-muted-foreground">Ongkir dihitung per set (Qty {selectedOrder.qty})</span>
+                      <span className="text-[11px] text-muted-foreground">Opsional untuk Ban/Sorted. Ongkir dihitung per set (Qty {selectedOrder.qty}).</span>
                     </label>
                     )}
                     <label className="space-y-1.5 text-sm">

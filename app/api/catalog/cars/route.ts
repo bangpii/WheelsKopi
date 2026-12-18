@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 type NhtsaMake = { Make_ID: number; Make_Name: string };
 type NhtsaModel = { Model_ID: number; Model_Name: string };
 
+const NHTSA_TIMEOUT_MS = 8000;
+
 const FALLBACK_MAKES = [
   "Toyota","Honda","Daihatsu","Suzuki","Mitsubishi","Nissan","Hyundai","Kia","Wuling","Mazda",
   "BMW","Mercedes-Benz","Audi","Volkswagen","Volvo","Peugeot","Renault","Lexus","Subaru","Isuzu",
@@ -19,7 +21,10 @@ export async function GET(request: Request) {
     if (make) {
       const res = await fetch(
         `https://vpic.nhtsa.dot.gov/api/vehicles/GetModelsForMake/${encodeURIComponent(make)}?format=json`,
-        { next: { revalidate: 3600 } },
+        {
+          next: { revalidate: 3600 },
+          signal: AbortSignal.timeout(NHTSA_TIMEOUT_MS),
+        },
       );
       if (!res.ok) throw new Error("nhtsa failed");
       const json = (await res.json()) as { Results?: NhtsaModel[] };
@@ -34,13 +39,20 @@ export async function GET(request: Request) {
 
     const res = await fetch(
       "https://vpic.nhtsa.dot.gov/api/vehicles/GetMakesForVehicleType/car?format=json",
-      { next: { revalidate: 3600 } },
+      {
+        next: { revalidate: 3600 },
+        signal: AbortSignal.timeout(NHTSA_TIMEOUT_MS),
+      },
     );
     if (!res.ok) throw new Error("nhtsa failed");
     const json = (await res.json()) as { Results?: NhtsaMake[] };
     let makes = Array.from(
       new Set((json.Results || []).map((r) => r.Make_Name).filter(Boolean)),
     ).sort((a, b) => a.localeCompare(b));
+
+    // NHTSA kadang menjawab 200 tetapi kosong: anggap gagal agar memakai daftar cadangan.
+    if (makes.length === 0) throw new Error("nhtsa returned empty makes");
+
     if (q) makes = makes.filter((m) => m.toLowerCase().includes(q));
     return NextResponse.json({
       source: "nhtsa-vpic",

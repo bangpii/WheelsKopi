@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Edit, Trash2, X, Search, Globe, RefreshCw } from "lucide-react";
+import { Plus, Edit, Trash2, X, Search, Globe, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
@@ -22,6 +22,9 @@ interface CarData {
   history: string[];
 }
 
+/** Jumlah baris tabel per halaman. */
+const PAGE_SIZE = 8;
+
 const emptyForm = {
   merk: "", type: "", pcd: "", cb: "", et: "", sizeBan: "", sizeVelg: ""
 };
@@ -31,6 +34,7 @@ export default function LibraryCarsPage() {
   const { libraryCars: cars, setLibraryCars: setCars } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [branch, setBranch] = useState("All");
   const [makeCatalog, setMakeCatalog] = useState<string[]>([]);
   const [modelCatalog, setModelCatalog] = useState<string[]>([]);
@@ -149,6 +153,12 @@ export default function LibraryCarsPage() {
     },
   );
 
+  // Pagination tabel: halaman otomatis menyesuaikan bila data berkurang (mis. setelah hapus).
+  const totalPages = Math.max(1, Math.ceil(filteredCars.length / PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageStart = (currentPage - 1) * PAGE_SIZE;
+  const pagedCars = filteredCars.slice(pageStart, pageStart + PAGE_SIZE);
+
   const filteredMakes = makeCatalog.filter((name) => {
     const q = search.trim().toLowerCase();
     return !q || name.toLowerCase().includes(q);
@@ -169,6 +179,48 @@ export default function LibraryCarsPage() {
       history: ["Diimpor dari katalog API pada " + new Date().toLocaleString()],
     };
     setCars([...cars, newCar]);
+  };
+
+  // Model yang belum ada di Library Cars (dibandingkan tanpa peduli huruf besar/kecil).
+  const modelsNotYetAdded = formData.merk
+    ? filteredModels.filter(
+        (name) =>
+          !cars.some(
+            (c) =>
+              c.merk.toLowerCase() === formData.merk.toLowerCase() &&
+              c.type.toLowerCase() === name.toLowerCase(),
+          ),
+      )
+    : [];
+
+  // Tambah SEMUA model yang sedang tampil untuk merk terpilih dalam satu kali simpan.
+  const addAllFromCatalog = () => {
+    const merk = formData.merk.trim();
+    if (!merk || modelsNotYetAdded.length === 0) return;
+
+    if (
+      !confirm(
+        `Tambah ${modelsNotYetAdded.length} model ${merk} ke Library Cars? Model yang sudah ada dilewati.`,
+      )
+    ) {
+      return;
+    }
+
+    const stamp = new Date().toLocaleString();
+    const newCars: CarData[] = modelsNotYetAdded.map((type) => ({
+      id: Date.now().toString() + Math.random().toString(36).slice(2, 7),
+      merk,
+      type,
+      pcd: "",
+      cb: "",
+      et: "",
+      sizeBan: "",
+      sizeVelg: "",
+      createdAt: stamp,
+      history: ["Diimpor dari katalog API (tambah semua) pada " + stamp],
+    }));
+
+    setCars([...cars, ...newCars]);
   };
 
   // Fungsi untuk merender teks multi-baris menjadi list
@@ -211,11 +263,11 @@ export default function LibraryCarsPage() {
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
             <div className="flex w-full items-center gap-2 text-sm sm:w-auto">
               <span className="text-muted-foreground">Cari:</span>
-              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="field-input w-full sm:w-64" placeholder="Merk atau tipe mobil..." />
+              <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="field-input w-full sm:w-64" placeholder="Merk atau tipe mobil..." />
             </div>
             <select
               value={branch}
-              onChange={(e) => setBranch(e.target.value)}
+              onChange={(e) => { setBranch(e.target.value); setPage(1); }}
               className="field-select w-full sm:ml-auto sm:w-64"
             >
               <option value="All">Semua Cabang</option>
@@ -243,7 +295,7 @@ export default function LibraryCarsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filteredCars.map((c) => (
+                {pagedCars.map((c) => (
                   <tr key={c.id} className="transition-colors hover:bg-muted/25">
                     <td className="px-4 py-4 font-medium text-foreground align-top">{c.merk}</td>
                     <td className="px-4 py-4 text-muted-foreground align-top">{c.type}</td>
@@ -274,6 +326,38 @@ export default function LibraryCarsPage() {
               </tbody>
             </table>
           </div>
+
+          {/* PAGINATION */}
+          {filteredCars.length > 0 && (
+            <div className="flex flex-col gap-3 border-t border-border/60 bg-muted/25 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-xs text-muted-foreground">
+                Menampilkan {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, filteredCars.length)} dari {filteredCars.length} data
+              </p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setPage(currentPage - 1)}
+                  disabled={currentPage <= 1}
+                  aria-label="Halaman sebelumnya"
+                  className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronLeft className="size-4" />
+                </button>
+                <span className="min-w-20 text-center text-xs font-medium text-foreground">
+                  Halaman {currentPage} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPage(currentPage + 1)}
+                  disabled={currentPage >= totalPages}
+                  aria-label="Halaman berikutnya"
+                  className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ChevronRight className="size-4" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
@@ -310,7 +394,20 @@ export default function LibraryCarsPage() {
                 <h2 className="text-sm font-semibold text-foreground">Model {formData.merk || "(pilih merk)"}</h2>
                 <p className="text-xs text-muted-foreground">Klik model untuk menambah ke Library Cars (bisa diedit detailnya setelah).</p>
               </div>
-              <span className="text-xs text-muted-foreground">{modelLoading ? "..." : `${filteredModels.length} model`}</span>
+              <div className="flex items-center gap-3">
+                <span className="text-xs text-muted-foreground">{modelLoading ? "..." : `${filteredModels.length} model`}</span>
+                {can("library", "input") && (
+                  <button
+                    type="button"
+                    onClick={addAllFromCatalog}
+                    disabled={modelLoading || modelsNotYetAdded.length === 0}
+                    className="flex items-center gap-1.5 rounded-lg border border-primary bg-background px-3 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary-soft/30 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    <Plus className="size-3.5" />
+                    Tambah Semua{modelsNotYetAdded.length > 0 ? ` (${modelsNotYetAdded.length})` : ""}
+                  </button>
+                )}
+              </div>
             </div>
             <div className="max-h-72 overflow-auto p-4">
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">

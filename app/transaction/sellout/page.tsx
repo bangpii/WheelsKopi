@@ -17,6 +17,9 @@ import {
 } from "@/lib/transaction-data";
 import { restoreSelloutStock } from "@/lib/integration";
 import { useBranchOptions } from "@/lib/use-branch-options";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const fieldClass =
   "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-ring/30";
@@ -62,6 +65,8 @@ export default function SelloutPage() {
   const [search, setSearch] = useState("");
   const [filterDate, setFilterDate] = useState("");
   const [branchFilter, setBranchFilter] = useState("All");
+  const [page, setPage] = useState(1);
+  const [customerPage, setCustomerPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<SelloutForm>(emptyForm);
@@ -119,6 +124,9 @@ export default function SelloutPage() {
       ].some((value) => value.toLowerCase().includes(keyword));
     });
   }, [records, search, filterDate, branchFilter]);
+
+  const { page: currentPage, rows: pagedSellouts } = paginateRows(filtered, page, PAGE_SIZE);
+  const { page: currentCustomerPage, rows: pagedCustomerRows } = paginateRows(filtered, customerPage, PAGE_SIZE);
 
   const totalSellout = records.reduce((sum, row) => sum + row.total, 0);
   const waiting = records.filter(
@@ -318,7 +326,11 @@ export default function SelloutPage() {
                 <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   value={search}
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={(event) => {
+                    setSearch(event.target.value);
+                    setPage(1);
+                    setCustomerPage(1);
+                  }}
                   placeholder="Cari customer, nomor, mobil..."
                   className="w-full rounded-xl border border-border bg-background/70 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-primary/50"
                 />
@@ -326,13 +338,21 @@ export default function SelloutPage() {
               <input
                 type="date"
                 value={filterDate}
-                onChange={(event) => setFilterDate(event.target.value)}
+                onChange={(event) => {
+                  setFilterDate(event.target.value);
+                  setPage(1);
+                  setCustomerPage(1);
+                }}
                 className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48"
                 title="Filter tanggal sellout"
               />
               <select
                 value={branchFilter}
-                onChange={(event) => setBranchFilter(event.target.value)}
+                onChange={(event) => {
+                  setBranchFilter(event.target.value);
+                  setPage(1);
+                  setCustomerPage(1);
+                }}
                 className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48"
                 aria-label="Filter cabang"
               >
@@ -375,7 +395,7 @@ export default function SelloutPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => (
+                  pagedSellouts.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-mono font-semibold`}>
                         {row.number}
@@ -437,6 +457,7 @@ export default function SelloutPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
 
         <div className="surface overflow-hidden">
@@ -470,7 +491,7 @@ export default function SelloutPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => {
+                  pagedCustomerRows.map((row) => {
                     const contact = customers.find((c) => c.name === row.customer)?.phone ?? "-";
                     return (
                       <tr key={`cu-${row.id}`} className="hover:bg-muted/30">
@@ -489,6 +510,7 @@ export default function SelloutPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentCustomerPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setCustomerPage} />
         </div>
       </div>
 

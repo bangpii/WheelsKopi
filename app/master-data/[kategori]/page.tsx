@@ -17,6 +17,9 @@ import { useData, type Product } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
 import type { DistribusiFormValues } from "@/lib/distribusi-data";
 import { formToItem } from "@/lib/distribusi-data";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 // Fungsi Status Stok Statis
 function statusOf(stok: number) {
@@ -37,6 +40,7 @@ function MasterDataContent() {
   const can = useCan();
 
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [mounted, setMounted] = useState(false);
   const [editItem, setEditItem] = useState<Product | null>(null);
   const [notice, setNotice] = useState("");
@@ -83,6 +87,8 @@ function MasterDataContent() {
 
   const formatMoney = (val?: number) => val ? rupiah.format(val) : "-";
 
+  const { page: currentPage, rows: pagedItems } = paginateRows(filteredItems, page, PAGE_SIZE);
+
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -127,7 +133,7 @@ function MasterDataContent() {
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => { setSearch(e.target.value); setPage(1); }}
               placeholder={`Cari data ${categoryName.toLowerCase()}...`}
               className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
             />
@@ -191,7 +197,7 @@ function MasterDataContent() {
                 ) : filteredItems.length === 0 ? (
                   <tr><td colSpan={32} className="p-10 text-center text-muted-foreground">Belum ada data {categoryName}.</td></tr>
                 ) : (
-                  filteredItems.map((item) => {
+                  pagedItems.map((item) => {
                     const stockStatus = statusOf(item.stok);
                     const statusClass = stockStatus === "Wajib Pesan" ? "bg-danger-soft text-danger" : stockStatus === "Menipis" ? "bg-warning-soft text-warning" : "bg-success-soft text-success";
 
@@ -277,6 +283,7 @@ function MasterDataContent() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredItems.length} onPageChange={setPage} />
         </div>
       </div>
 

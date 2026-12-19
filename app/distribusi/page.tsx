@@ -21,6 +21,7 @@ import { useCurrentUser } from "@/lib/use-current-user";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { useTenant } from "@/lib/use-tenant";
 import { useClientMounted } from "@/lib/use-client-mounted";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { isApiMode, uploadMedia } from "@/lib/api";
 import {
   createBrand,
@@ -82,6 +83,7 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
+const PAGE_SIZE = 8;
 const INVENTORY_CATEGORIES: DistribusiCategory[] = ["Ban", "Others", "Sorted"];
 
 interface ReceiptSummaryRow {
@@ -111,6 +113,8 @@ function DistribusiContent() {
 
   const [category, setCategory] = useState<DistribusiCategory>(initialTab);
   const [showReceiptSummary, setShowReceiptSummary] = useState(false);
+  const [itemsPage, setItemsPage] = useState(1);
+  const [receiptPage, setReceiptPage] = useState(1);
   const [inventoryCategories, setInventoryCategories] = useState<DistribusiCategory[]>(INVENTORY_CATEGORIES);
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const categoryDropdownRef = useRef<HTMLDivElement>(null);
@@ -390,12 +394,14 @@ function DistribusiContent() {
 
   const toggleAllInventoryCategories = () => {
     setInventoryCategories(isAllInventorySelected ? [] : [...INVENTORY_CATEGORIES]);
+    setReceiptPage(1);
   };
 
   const toggleInventoryCategory = (cat: DistribusiCategory) => {
     setInventoryCategories((prev) =>
       prev.includes(cat) ? prev.filter((item) => item !== cat) : [...prev, cat],
     );
+    setReceiptPage(1);
   };
 
   const filteredReceiptRows = useMemo(() => {
@@ -412,6 +418,9 @@ function DistribusiContent() {
         .includes(keyword);
     });
   }, [inventoryCategories, receiptSummaryRows, search]);
+
+  const { page: currentItemsPage, rows: pagedItems } = paginateRows(filteredItems, itemsPage, PAGE_SIZE);
+  const { page: currentReceiptPage, rows: pagedReceiptRows } = paginateRows(filteredReceiptRows, receiptPage, PAGE_SIZE);
 
   const handleRegister = (values: DistribusiFormValues) => {
     const payload = branch === "All" ? values : { ...values, stockOwner: branch, branchScope: branch };
@@ -935,7 +944,7 @@ function DistribusiContent() {
                   const TabIcon = tab === "Ban" ? Disc3 : tab === "Others" ? Box : Layers;
                   const tabActive = !showReceiptSummary && category === tab;
                   return (
-                    <button key={tab} type="button" onClick={() => { setShowReceiptSummary(false); setCategory(tab); setSubCategory("Semua"); }} className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${tabActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><TabIcon className="size-3.5" /> {tab}</button>
+                    <button key={tab} type="button" onClick={() => { setShowReceiptSummary(false); setCategory(tab); setSubCategory("Semua"); setItemsPage(1); }} className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${tabActive ? "bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}><TabIcon className="size-3.5" /> {tab}</button>
                   );
                 })}
               </div>
@@ -953,9 +962,9 @@ function DistribusiContent() {
             {/* Sub-Kategori Dinamis (Others / Sorted) */}
             {mounted && !showReceiptSummary && (category === "Others" || category === "Sorted") && (
               <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/50 p-1">
-                <button type="button" onClick={() => setSubCategory("Semua")} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${subCategory === "Semua" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Semua</button>
+                <button type="button" onClick={() => { setSubCategory("Semua"); setItemsPage(1); }} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${subCategory === "Semua" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Semua</button>
                 {(category === "Others" ? otherCategories : sortedCategories).map((item) => (
-                  <button key={item} type="button" onClick={() => setSubCategory(item)} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${subCategory === item ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{item}</button>
+                  <button key={item} type="button" onClick={() => { setSubCategory(item); setItemsPage(1); }} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${subCategory === item ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{item}</button>
                 ))}
                 {isAddingCategory ? (
                   <input autoFocus value={newCategory} onChange={(e) => setNewCategory(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitCategory(); } if (e.key === "Escape") { setNewCategory(""); setIsAddingCategory(false); } }} onBlur={() => { if (!newCategory.trim()) setIsAddingCategory(false); }} placeholder="Kategori..." className="w-32 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary" />
@@ -969,9 +978,9 @@ function DistribusiContent() {
           <div className="grid grid-cols-1 gap-3 border-b border-border bg-muted/20 p-4 sm:p-5 lg:grid-cols-12 lg:items-center">
             <div className="relative lg:col-span-4">
               <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Cari..." className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30" />
+              <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setItemsPage(1); setReceiptPage(1); }} placeholder="Cari..." className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30" />
             </div>
-            <select value={branch} onChange={(e) => setBranch(e.target.value)} className="field-select lg:col-span-2">
+            <select value={branch} onChange={(e) => { setBranch(e.target.value); setItemsPage(1); }} className="field-select lg:col-span-2">
               <option value="All">Semua Cabang</option>
               {branchOptions.map((name) => <option key={name} value={name}>{name}</option>)}
             </select>
@@ -1017,7 +1026,7 @@ function DistribusiContent() {
                 )}
               </div>
             ) : (
-              <select value={status} onChange={(e) => setStatus(e.target.value)} className="field-select lg:col-span-2">
+              <select value={status} onChange={(e) => { setStatus(e.target.value); setItemsPage(1); }} className="field-select lg:col-span-2">
                 {statusOptions.map((option) => <option key={option} value={option}>{option}</option>)}
               </select>
             )}
@@ -1092,7 +1101,7 @@ function DistribusiContent() {
                       </td>
                     </tr>
                   ) : (
-                    filteredReceiptRows.map((row) => (
+                    pagedReceiptRows.map((row) => (
                       <tr key={row.id} className="transition-colors hover:bg-muted/40">
                         <td className="whitespace-nowrap px-4 py-3.5 text-xs">
                           <span className="rounded-full border border-border bg-muted/60 px-2.5 py-1 font-medium">
@@ -1147,7 +1156,7 @@ function DistribusiContent() {
                       </td>
                     </tr>
                   ) : (
-                    filteredItems.map((item) => {
+                    pagedItems.map((item) => {
                       const stockStatus = statusOf(item.stok);
                       const statusClass = stockStatus === "Wajib Pesan" ? "bg-danger-soft text-danger" : stockStatus === "Menipis" ? "bg-warning-soft text-warning" : "bg-success-soft text-success";
                       const initials = (item.merekBan || item.merekProduk || item.subKategori || "?").slice(0, 3).toUpperCase();
@@ -1183,15 +1192,17 @@ function DistribusiContent() {
               </table>
             )}
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-3xl border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-6">
-            <span>
-              {!mounted
-                ? "Memuat data…"
-                : showReceiptSummary
-                  ? `Menampilkan ${filteredReceiptRows.length} dari ${receiptSummaryRows.length} data Iventory`
-                  : `Menampilkan ${filteredItems.length} dari ${categoryItems.length} produk ${category}`}
-            </span>
-          </div>
+          {!mounted ? (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-b-3xl border-t border-border px-4 py-3 text-xs text-muted-foreground sm:px-6">
+              <span>Memuat data…</span>
+            </div>
+          ) : !(isApiMode() && !hydrated) && (
+            showReceiptSummary ? (
+              <TablePagination page={currentReceiptPage} pageSize={PAGE_SIZE} total={filteredReceiptRows.length} onPageChange={setReceiptPage} />
+            ) : (
+              <TablePagination page={currentItemsPage} pageSize={PAGE_SIZE} total={filteredItems.length} onPageChange={setItemsPage} />
+            )
+          )}
         </section>
       </div>
 

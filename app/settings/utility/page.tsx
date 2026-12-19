@@ -16,6 +16,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { fetchJson, isApiMode } from "@/lib/api";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useClientMounted } from "@/lib/use-client-mounted";
 import { hasFullAccessRole } from "@/lib/auth";
@@ -41,6 +42,8 @@ function actionLabel(action: PermissionAction) {
   return labels[action];
 }
 
+const PAGE_SIZE = 8;
+
 export default function UtilityPage() {
   const { roles, rolePermissions, setRolePermissions } = useData();
   const storedIsAdministrator = useIsAdministrator();
@@ -61,6 +64,7 @@ export default function UtilityPage() {
 
   const [editingRole, setEditingRole] = useState<RolePermission | null>(null);
   const [selectedTab, setSelectedTab] = useState(0);
+  const [page, setPage] = useState(1);
   const roleDraft = useRef<RolePermission | null>(null);
   const [resetConfirm, setResetConfirm] = useState("");
   const [resetting, setResetting] = useState(false);
@@ -70,6 +74,7 @@ export default function UtilityPage() {
   // backend (mode API) atau koleksi lokal (mode static), bukan gabungan
   // daftar default.
   const allRoles = activeRoles;
+  const { page: currentPage, rows: pagedRoles, start: pageStart } = paginateRows(allRoles, page, PAGE_SIZE);
 
   const getRolePermissions = (roleName: string) =>
     activeRolePermissions.find((entry) => entry.roleName === roleName) ?? {
@@ -305,7 +310,7 @@ export default function UtilityPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border">
-                {allRoles.map((roleName, index) => {
+                {pagedRoles.map((roleName, index) => {
                   const permissions = getRolePermissions(roleName);
                   const isFullAccess = hasFullAccessRole(roleName);
 
@@ -315,7 +320,7 @@ export default function UtilityPage() {
                       className="transition-colors hover:bg-muted/30"
                     >
                       <td className="px-5 py-4 text-center text-muted-foreground">
-                        {index + 1}
+                        {pageStart + index + 1}
                       </td>
                       <td className="px-5 py-4">
                         <div className="flex items-center gap-3">
@@ -369,6 +374,7 @@ export default function UtilityPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={allRoles.length} onPageChange={setPage} />
         </section>
       </div>
 

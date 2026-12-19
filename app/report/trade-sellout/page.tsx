@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import {
@@ -21,6 +22,8 @@ const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
 
 const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
+
+const PAGE_SIZE = 8;
 
 interface TradeForm {
   store: string;
@@ -53,6 +56,7 @@ export default function TradeSelloutPage() {
   const { form, setForm, startCreate, preserveDraft, discardDraft } =
     useModalDraft<TradeForm>(emptyForm);
   const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
 
 
   const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
@@ -91,6 +95,8 @@ export default function TradeSelloutPage() {
     );
     setRecords(next);
   };
+
+  const { page: currentPage, rows: pagedRecords } = paginateRows(records, page, PAGE_SIZE);
 
   return (
     <AppShell>
@@ -154,7 +160,7 @@ export default function TradeSelloutPage() {
                     </td>
                   </tr>
                 ) : (
-                  records.map((row) => (
+                  pagedRecords.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={tdClass}>{row.store}</td>
                       <td className={tdClass}>{row.date}</td>
@@ -196,6 +202,7 @@ export default function TradeSelloutPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={records.length} onPageChange={setPage} />
         </div>
       </div>
 

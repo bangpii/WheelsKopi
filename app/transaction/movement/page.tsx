@@ -13,6 +13,9 @@ import {
   type MovementRecord,
 } from "@/lib/transaction-data";
 import { useBranchOptions } from "@/lib/use-branch-options";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const fieldClass =
   "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50";
@@ -39,6 +42,7 @@ export default function MovementPage() {
   const can = useCan();
   const branchOptions = useBranchOptions();
   const [branchFilter, setBranchFilter] = useState("All");
+  const [page, setPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
   const [form, setForm] = useState<MovementForm>({
     number: "",
@@ -62,6 +66,8 @@ export default function MovementPage() {
       ),
     [records, branchFilter],
   );
+
+  const { page: currentPage, rows: pagedMovements } = paginateRows(filtered, page, PAGE_SIZE);
 
   const resetForm = () => {
     setForm({
@@ -168,7 +174,10 @@ export default function MovementPage() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={branchFilter}
-              onChange={(event) => setBranchFilter(event.target.value)}
+              onChange={(event) => {
+                setBranchFilter(event.target.value);
+                setPage(1);
+              }}
               className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none focus:border-primary/50"
               aria-label="Filter cabang"
             >
@@ -214,7 +223,7 @@ export default function MovementPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => (
+                  pagedMovements.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-mono font-semibold`}>
                         {row.number}
@@ -243,6 +252,7 @@ export default function MovementPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
 

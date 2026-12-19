@@ -6,8 +6,10 @@ import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { closeOnBackdrop } from "@/lib/modal";
 import { rupiah } from "@/lib/dashboard-data";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 type Category = "Ban" | "Others" | "Sorted";
+const PAGE_SIZE = 8;
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Ags", "Sep", "Okt", "Nov", "Des"];
 
 // Interface untuk baris tabel stok
@@ -33,6 +35,7 @@ export default function UpdateStockPage() {
 const sales: any[] = []; 
   const [activeTab, setActiveTab] = useState<Category>("Ban");
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [selectedDetail, setSelectedDetail] = useState<{ productId: string; name: string } | null>(null);
 
   // 1. FILTER PRODUK BERDASARKAN TAB
@@ -108,6 +111,8 @@ const sales: any[] = [];
     );
   }, [stockRows, query]);
 
+  const { page: currentPage, rows: pagedRows } = paginateRows(filteredRows, page, PAGE_SIZE);
+
   // 4. MOCK DATA UNTUK DETAIL (Karena integrasi histori belum ada, kita buat generatif)
   const detailMovements = useMemo(() => {
     if (!selectedDetail) return [];
@@ -157,7 +162,7 @@ const sales: any[] = [];
                 <button
                   key={tab}
                   type="button"
-                  onClick={() => setActiveTab(tab)}
+                  onClick={() => { setActiveTab(tab); setPage(1); }}
                   className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold transition ${
                     activeTab === tab ? "bg-accent text-accent-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                   }`}
@@ -175,7 +180,7 @@ const sales: any[] = [];
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setQuery(e.target.value); setPage(1); }}
               placeholder="Cari jenis atau nama barang..."
               className="h-10 w-full rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none focus:border-accent"
             />
@@ -212,7 +217,7 @@ const sales: any[] = [];
                     </td>
                   </tr>
                 ) : (
-                  filteredRows.map((row) => (
+                  pagedRows.map((row) => (
                     <tr key={row.id} className="transition hover:bg-muted/30">
                       <td className="sticky left-0 z-10 bg-card px-4 py-3 text-xs font-medium">{row.jenis}</td>
                       <td className="sticky left-32 z-10 bg-card px-4 py-3 text-xs font-semibold">{row.item}</td>
@@ -253,9 +258,7 @@ const sales: any[] = [];
               </tbody>
             </table>
           </div>
-          <div className="flex items-center justify-between border-t border-border bg-muted/20 px-4 py-3 text-xs text-muted-foreground">
-            <span>Menampilkan {filteredRows.length} barang.</span>
-          </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredRows.length} onPageChange={setPage} />
         </div>
       </div>
 

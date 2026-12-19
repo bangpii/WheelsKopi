@@ -7,6 +7,9 @@ import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
 import { useBranchOptions } from "@/lib/use-branch-options";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
@@ -21,6 +24,7 @@ export default function WorkPage() {
     "Menunggu Approval",
   );
   const [branchFilter, setBranchFilter] = useState("All");
+  const [page, setPage] = useState(1);
 
 
   const filtered = useMemo(
@@ -32,6 +36,8 @@ export default function WorkPage() {
       ),
     [records, tab, branchFilter],
   );
+
+  const { page: currentPage, rows: pagedRecords } = paginateRows(filtered, page, PAGE_SIZE);
 
   const approve = (id: string) => {
     const next = records.map((row) =>
@@ -62,7 +68,10 @@ export default function WorkPage() {
               <button
                 key={item}
                 type="button"
-                onClick={() => setTab(item)}
+                onClick={() => {
+                  setTab(item);
+                  setPage(1);
+                }}
                 className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
                   tab === item
                     ? "bg-primary text-primary-foreground shadow-sm"
@@ -76,7 +85,10 @@ export default function WorkPage() {
           </div>
           <select
             value={branchFilter}
-            onChange={(event) => setBranchFilter(event.target.value)}
+            onChange={(event) => {
+              setBranchFilter(event.target.value);
+              setPage(1);
+            }}
             className="rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary/50"
             aria-label="Filter cabang"
           >
@@ -115,7 +127,7 @@ export default function WorkPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => (
+                  pagedRecords.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-mono font-semibold`}>
                         {row.number}
@@ -177,6 +189,7 @@ export default function WorkPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
     </AppShell>

@@ -24,6 +24,7 @@ import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import type { UserRecord as User } from "@/lib/master-data";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 interface UserFormData {
   name: string;
@@ -104,6 +105,8 @@ async function compressImageToDataUrl(file: File) {
 
   return raw;
 }
+
+const PAGE_SIZE = 8;
 
 export default function UsersPage() {
   const { roles, setRoles, users, setUsers, stores, storeNames } = useData();
@@ -423,6 +426,8 @@ export default function UsersPage() {
     return matchStore && matchSearch;
   });
 
+  const { page: currentPage, rows: pagedUsers } = paginateRows(filteredUsers, page, PAGE_SIZE);
+
   const getRoleBadge = (role: string) => {
     switch (role) {
       case "Administrator":
@@ -480,7 +485,7 @@ export default function UsersPage() {
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => { setSearch(e.target.value); setPage(1); }}
                 className="field-input w-full sm:max-w-xs bg-background/70"
                 placeholder="Cari nama atau email..."
               />
@@ -524,7 +529,7 @@ export default function UsersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filteredUsers.map((user) => (
+                {pagedUsers.map((user) => (
                   <tr
                     key={user.id}
                     className="transition-colors hover:bg-muted/25"
@@ -658,6 +663,7 @@ export default function UsersPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredUsers.length} onPageChange={setPage} />
         </GlowCard>
       </div>
 

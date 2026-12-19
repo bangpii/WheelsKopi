@@ -8,6 +8,7 @@ import { useCan } from "@/lib/permissions";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 interface Service {
   id: string;
@@ -19,12 +20,15 @@ interface Service {
 
 const emptyForm = { name: "", serviceValue: "" };
 
+const PAGE_SIZE = 8;
+
 export default function ServicesPage() {
   // PERBAIKAN: Gunakan array kosong jika initialServices tidak ada
   const { services, setServices } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("All");
+  const [page, setPage] = useState(1);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingService, setEditingService] = useState<Service | null>(null);
@@ -93,6 +97,8 @@ export default function ServicesPage() {
     },
   );
 
+  const { page: currentPage, rows: pagedServices } = paginateRows(filteredServices, page, PAGE_SIZE);
+
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -116,11 +122,11 @@ export default function ServicesPage() {
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
             <div className="flex w-full items-center gap-2 text-sm sm:w-auto">
               <span className="text-muted-foreground">Search:</span>
-              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="field-input w-full sm:w-64" placeholder="Cari service..." />
+              <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="field-input w-full sm:w-64" placeholder="Cari service..." />
             </div>
             <select
               value={branch}
-              onChange={(e) => setBranch(e.target.value)}
+              onChange={(e) => { setBranch(e.target.value); setPage(1); }}
               className="field-select w-full sm:ml-auto sm:w-64"
             >
               <option value="All">Semua Cabang</option>
@@ -144,7 +150,7 @@ export default function ServicesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filteredServices.map((s) => (
+                {pagedServices.map((s) => (
                   <tr key={s.id} className="transition-colors hover:bg-muted/25">
                     <td className="px-5 py-4 font-medium text-foreground flex items-center gap-2">
                       <Wrench className="size-4 text-primary" /> {s.name}
@@ -178,6 +184,7 @@ export default function ServicesPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredServices.length} onPageChange={setPage} />
         </div>
       </div>
 

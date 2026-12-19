@@ -14,6 +14,9 @@ import {
   type SelloutRecord,
 } from "@/lib/transaction-data";
 import { useBranchOptions } from "@/lib/use-branch-options";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const thClass =
   "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
@@ -41,6 +44,7 @@ export default function SelloutGlobalPage() {
   const can = useCan();
   const branchOptions = useBranchOptions();
   const [branchFilter, setBranchFilter] = useState("All");
+  const [page, setPage] = useState(1);
   const { form, setForm, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
   const [editing, setEditing] = useState<SelloutRecord | null>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -49,6 +53,8 @@ export default function SelloutGlobalPage() {
     () => rows.filter((row) => branchFilter === "All" || row.store === branchFilter),
     [rows, branchFilter],
   );
+
+  const { page: currentPage, rows: pagedRows } = paginateRows(filteredRows, page, PAGE_SIZE);
 
   const openCreate = () => {
     setEditing(null);
@@ -140,7 +146,10 @@ export default function SelloutGlobalPage() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={branchFilter}
-              onChange={(event) => setBranchFilter(event.target.value)}
+              onChange={(event) => {
+                setBranchFilter(event.target.value);
+                setPage(1);
+              }}
               className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none focus:border-primary/50"
               aria-label="Filter cabang"
             >
@@ -174,7 +183,7 @@ export default function SelloutGlobalPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {filteredRows.map((row) => (
+                {pagedRows.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-muted/40">
                     <td className={tdClass}>
                       <div className="flex items-center gap-3">
@@ -216,6 +225,7 @@ export default function SelloutGlobalPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredRows.length} onPageChange={setPage} />
         </div>
       </div>
 

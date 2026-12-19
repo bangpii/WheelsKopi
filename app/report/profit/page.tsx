@@ -15,17 +15,21 @@ import { useData } from "@/lib/context/data-context";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 import { buildReportData } from "@/lib/report-data";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const thClass =
   "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
 
 const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 
+const PAGE_SIZE = 8;
+
 export default function ReportProfitPage() {
   const { sellouts, products, dailySpends } = useData();
   const branchOptions = useBranchOptions();
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
 
   const filteredSellouts = useMemo(
     () =>
@@ -58,6 +62,8 @@ export default function ReportProfitPage() {
       row.store.toLowerCase().includes(keyword),
   );
 
+  const { page: currentPage, rows: pagedProducts } = paginateRows(filtered, page, PAGE_SIZE);
+
   const { revenue, cogs, profit } = report;
   const netProfit = profit - totalSpend;
   const margin = revenue === 0 ? 0 : (profit / revenue) * 100;
@@ -86,7 +92,10 @@ export default function ReportProfitPage() {
             <span className="text-xs font-medium text-muted-foreground">Filter Toko</span>
             <select
               value={selectedStore}
-              onChange={(e) => setSelectedStore(e.target.value)}
+              onChange={(e) => {
+                setSelectedStore(e.target.value);
+                setPage(1);
+              }}
               className="field-select w-full sm:w-56"
             >
               <option value="Semua Toko">Semua Cabang</option>
@@ -241,7 +250,10 @@ export default function ReportProfitPage() {
               <input
                 type="text"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
                 placeholder="Cari produk, kategori, toko..."
                 className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
               />
@@ -272,7 +284,7 @@ export default function ReportProfitPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => {
+                  pagedProducts.map((row) => {
                     const rowMargin =
                       row.revenue === 0 ? 0 : (row.profit / row.revenue) * 100;
 
@@ -324,6 +336,7 @@ export default function ReportProfitPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
     </AppShell>

@@ -13,17 +13,21 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const thClass =
   "whitespace-nowrap px-5 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
 
 const tdClass = "whitespace-nowrap px-5 py-3.5 text-sm";
 
+const PAGE_SIZE = 8;
+
 export default function StockListPage() {
   const { products } = useData();
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("Semua Kategori");
   const [mounted, setMounted] = useState(false);
+  const [page, setPage] = useState(1);
 
   // Fix Hydration Error
   useEffect(() => {
@@ -46,6 +50,8 @@ export default function StockListPage() {
 
     return matchSearch && matchCategory;
   });
+
+  const { page: currentPage, rows: pagedProducts } = paginateRows(filtered, page, PAGE_SIZE);
 
   // Hitung Total Ringkasan
   const totalQty = filtered.reduce((sum, item) => sum + (item.stok || 0), 0);
@@ -135,7 +141,7 @@ export default function StockListPage() {
               <input
                 type="text"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 placeholder="Cari nama produk, merek, atau supplier..."
                 className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
               />
@@ -144,7 +150,7 @@ export default function StockListPage() {
               <MapPin className="size-4 text-muted-foreground" />
               <select
                 value={categoryFilter}
-                onChange={(event) => setCategoryFilter(event.target.value)}
+                onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }}
                 className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-xs font-medium outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
               >
                 <option value="Semua Kategori">Semua Kategori</option>
@@ -185,7 +191,7 @@ export default function StockListPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((item) => {
+                  pagedProducts.map((item) => {
                     // Format Spesifikasi
                     let spec = "-";
                     if (item.kategoriUtama === "Ban") {
@@ -242,6 +248,9 @@ export default function StockListPage() {
               </tbody>
             </table>
           </div>
+          {mounted && (
+            <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
+          )}
         </div>
       </div>
     </AppShell>

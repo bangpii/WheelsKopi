@@ -19,6 +19,9 @@ import { useBranchOptions } from "@/lib/use-branch-options";
 import { useCan } from "@/lib/permissions";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 import {
   LEDGER_TYPE_LABEL,
   createLedgerEntry,
@@ -101,6 +104,7 @@ export default function FinanceStorePage() {
   const [store, setStore] = useState("Semua Store");
   const branchOptions = useBranchOptions();
   const [date, setDate] = useState("");
+  const [page, setPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
   const [editing, setEditing] = useState<FinanceStoreDayRecord | null>(null);
   const [detail, setDetail] = useState<FinanceStoreDayRecord | null>(null);
@@ -287,6 +291,8 @@ export default function FinanceStorePage() {
 
   const detailLedger = detail ? ledgerFromRecord(detail) : [];
 
+  const { page: currentPage, rows: pagedRows } = paginateRows(filtered, page, PAGE_SIZE);
+
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -320,7 +326,7 @@ export default function FinanceStorePage() {
           <div className="flex flex-wrap gap-2">
             <select
               value={store}
-              onChange={(event) => setStore(event.target.value)}
+              onChange={(event) => { setStore(event.target.value); setPage(1); }}
               className="field-select"
             >
               <option value="Semua Store">Semua Cabang</option>
@@ -331,13 +337,13 @@ export default function FinanceStorePage() {
             <input
               type="date"
               value={date}
-              onChange={(event) => setDate(event.target.value)}
+              onChange={(event) => { setDate(event.target.value); setPage(1); }}
               className={fieldClass}
             />
             {date && (
               <button
                 type="button"
-                onClick={() => setDate("")}
+                onClick={() => { setDate(""); setPage(1); }}
                 className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
               >
                 Reset tanggal
@@ -437,7 +443,7 @@ export default function FinanceStorePage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => (
+                  pagedRows.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-medium`}>{row.store}</td>
                       <td className={`${tdClass} text-muted-foreground`}>
@@ -523,6 +529,7 @@ export default function FinanceStorePage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
           <div className="hidden border-t border-border p-8 print:block">
             <div className="flex justify-between text-sm">
               <div>

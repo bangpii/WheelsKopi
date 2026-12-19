@@ -19,6 +19,9 @@ import { useCan } from "@/lib/permissions";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData, type Product } from "@/lib/context/data-context";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 // FUNGSI BARU: Status Stok Statis (Pengganti getStockStatusInfo)
 function statusOf(stok: number) {
@@ -43,6 +46,7 @@ export default function ProductsPage() {
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("Semua");
   const [branch, setBranch] = useState("All");
+  const [page, setPage] = useState(1);
   const [viewProduct, setViewProduct] = useState<Product | null>(null);
   const [mounted, setMounted] = useState(false);
 
@@ -94,6 +98,8 @@ export default function ProductsPage() {
 
   const priceLabel = basePriceLabel(category);
 
+  const { page: currentPage, rows: pagedProducts } = paginateRows(filteredProducts, page, PAGE_SIZE);
+
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -143,7 +149,7 @@ export default function ProductsPage() {
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
             <select
               value={branch}
-              onChange={(event) => setBranch(event.target.value)}
+              onChange={(event) => { setBranch(event.target.value); setPage(1); }}
               className="field-select w-full sm:w-44"
             >
               <option value="All">Semua Cabang</option>
@@ -155,7 +161,7 @@ export default function ProductsPage() {
             </select>
             <select
               value={category}
-              onChange={(event) => setCategory(event.target.value as CategoryFilter)}
+              onChange={(event) => { setCategory(event.target.value as CategoryFilter); setPage(1); }}
               className="field-select w-full sm:w-44"
             >
               {CATEGORY_OPTIONS.map((option) => (
@@ -169,7 +175,7 @@ export default function ProductsPage() {
               <input
                 type="text"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
                 placeholder="Cari produk, merek, ukuran, supplier..."
               />
@@ -235,7 +241,7 @@ export default function ProductsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filteredProducts.map((product) => {
+                  pagedProducts.map((product) => {
                     // GUNAKAN FUNGSI BARU
                     const stockStatus = statusOf(product.stok);
 
@@ -335,6 +341,7 @@ export default function ProductsPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredProducts.length} onPageChange={setPage} />
         </div>
       </div>
 

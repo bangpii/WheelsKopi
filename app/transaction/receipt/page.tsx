@@ -23,6 +23,9 @@ import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { poColumns } from "@/app/purchase-orders/page";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const thClass =
   "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
@@ -200,6 +203,7 @@ export default function ReceiptPurchaseOrderPage() {
   const [search, setSearch] = useState("");
   const [branchFilter, setBranchFilter] = useState("All");
   const [categoryFilter, setCategoryFilter] = useState<"Semua" | "Ban" | "Others" | "Sorted">("Semua");
+  const [page, setPage] = useState(1);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const { form, setForm, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
@@ -258,6 +262,8 @@ export default function ReceiptPurchaseOrderPage() {
       return true;
     });
   }, [categoryFilter]);
+
+  const { page: currentPage, rows: pagedReceipts } = paginateRows(filteredReceipts, page, PAGE_SIZE);
 
   const openCreate = () => {
     setEditingId(null);
@@ -478,14 +484,20 @@ export default function ReceiptPurchaseOrderPage() {
             <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
             <input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
               placeholder="Cari nomor receipt, PO, supplier, atau barang..."
               className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none focus:border-primary/50"
             />
           </div>
           <select
             value={branchFilter}
-            onChange={(event) => setBranchFilter(event.target.value)}
+            onChange={(event) => {
+              setBranchFilter(event.target.value);
+              setPage(1);
+            }}
             className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50"
             aria-label="Filter cabang"
           >
@@ -499,7 +511,10 @@ export default function ReceiptPurchaseOrderPage() {
               <button
                 key={category}
                 type="button"
-                onClick={() => setCategoryFilter(category)}
+                onClick={() => {
+                  setCategoryFilter(category);
+                  setPage(1);
+                }}
                 className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${categoryFilter === category ? "bg-accent text-accent-foreground" : "text-muted-foreground hover:text-foreground"}`}
               >
                 {category}
@@ -547,7 +562,7 @@ export default function ReceiptPurchaseOrderPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {filteredReceipts.map((receipt) => {
+                {pagedReceipts.map((receipt) => {
                   const linkedOrder = findOrderForReceipt(purchaseOrders, receipt);
                   const payStatus = linkedOrder?.paymentStatus || (linkedOrder?.lunas === "Lunas" ? "Lunas" : "Belum Lunas");
                   const isPaid = payStatus === "Lunas";
@@ -619,6 +634,7 @@ export default function ReceiptPurchaseOrderPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredReceipts.length} onPageChange={setPage} />
         </div>
       </div>
 

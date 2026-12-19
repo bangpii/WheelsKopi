@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
 import { rupiah } from "@/lib/dashboard-data";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import {
@@ -22,6 +23,8 @@ const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 const fieldClass =
   "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary/50 focus:ring-2 focus:ring-ring/30";
 
+const PAGE_SIZE = 8;
+
 const emptyForm = { number: "", date: "", store: "", total: 0 };
 
 export default function DailySpendGlobalPage() {
@@ -29,6 +32,7 @@ export default function DailySpendGlobalPage() {
   const can = useCan();
   const branchOptions = useBranchOptions();
   const [branchFilter, setBranchFilter] = useState("All");
+  const [page, setPage] = useState(1);
   const [editing, setEditing] = useState<DailySpendItemRecord | null>(null);
   const { form, setForm, startEdit, preserveDraft, discardDraft } =
     useModalDraft(emptyForm);
@@ -38,6 +42,8 @@ export default function DailySpendGlobalPage() {
     () => rows.filter((row) => branchFilter === "All" || row.store === branchFilter),
     [rows, branchFilter],
   );
+
+  const { page: currentPage, rows: pagedRows } = paginateRows(filteredRows, page, PAGE_SIZE);
 
   const openEdit = (row: DailySpendItemRecord) => {
     setEditing(row);
@@ -114,7 +120,10 @@ export default function DailySpendGlobalPage() {
         <div className="flex items-center justify-end">
           <select
             value={branchFilter}
-            onChange={(event) => setBranchFilter(event.target.value)}
+            onChange={(event) => {
+              setBranchFilter(event.target.value);
+              setPage(1);
+            }}
             className="rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary/50"
             aria-label="Filter cabang"
           >
@@ -139,7 +148,7 @@ export default function DailySpendGlobalPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {filteredRows.map((row) => (
+                {pagedRows.map((row) => (
                   <tr key={row.id} className="transition-colors hover:bg-muted/40">
                     <td className={tdClass}>
                       <div className="flex items-center gap-3">
@@ -180,6 +189,7 @@ export default function DailySpendGlobalPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredRows.length} onPageChange={setPage} />
         </div>
       </div>
 

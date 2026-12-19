@@ -25,6 +25,7 @@ import { closeOnBackdrop } from "@/lib/modal";
 import { commitBonSequence, formatBonNumber, nextBonSequence } from "@/lib/po-number";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { useBranchOptions } from "@/lib/use-branch-options";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 export interface POColumn {
   key: string;
@@ -62,6 +63,7 @@ const fmt = (value: number) => {
 /** ID PO baru. Dipanggil dari handler simpan, bukan saat render. */
 const newPurchaseOrderId = (nomorBon: string) => `PO-${nomorBon}-${Date.now()}`;
 
+const PAGE_SIZE = 8;
 const PAYMENT_TIPE_OPTIONS = ["Cash", "Transfer"] as const;
 const STOCK_OWNER_OPTIONS = ["BCA", "CV.Koko Wheels", "Banpindo"] as const;
 
@@ -292,6 +294,7 @@ export default function PurchaseOrdersPage() {
   const [activeTab, setActiveTab] = useState<Category>("Ban");
   const [query, setQuery] = useState("");
   const [branchFilter, setBranchFilter] = useState("All");
+  const [page, setPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<PurchaseDetail | null>(null);
@@ -319,6 +322,8 @@ export default function PurchaseOrdersPage() {
       ].some((value) => value.toLowerCase().includes(normalized));
     });
   }, [activeTab, branchFilter, details, query]);
+
+  const { page: currentPage, rows: pagedRows } = paginateRows(filtered, page, PAGE_SIZE);
 
   const counts = useMemo(
     () => ({
@@ -568,6 +573,7 @@ export default function PurchaseOrdersPage() {
     });
 
     setActiveTab(record.category);
+    setPage(1);
 
     // Penerimaan barang/stok & finance diproses saat Selesai (Completed/received).
     // Saat Selesai, produk langsung otomatis masuk ke Menu Distribusi.
@@ -624,7 +630,7 @@ export default function PurchaseOrdersPage() {
               <button
                 key={tab}
                 type="button"
-                onClick={() => setActiveTab(tab)}
+                onClick={() => { setActiveTab(tab); setPage(1); }}
                 className={`rounded-lg px-4 py-2 text-sm font-semibold transition ${
                   activeTab === tab ? "bg-accent text-accent-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"
                 }`}
@@ -638,14 +644,14 @@ export default function PurchaseOrdersPage() {
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 value={query}
-                onChange={(event) => setQuery(event.target.value)}
+                onChange={(event) => { setQuery(event.target.value); setPage(1); }}
                 placeholder="Cari PO..."
                 className="h-10 w-56 rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none focus:border-accent"
               />
             </div>
             <select
               value={branchFilter}
-              onChange={(event) => setBranchFilter(event.target.value)}
+              onChange={(event) => { setBranchFilter(event.target.value); setPage(1); }}
               className="h-10 rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-accent"
               aria-label="Filter cabang"
             >
@@ -687,7 +693,7 @@ export default function PurchaseOrdersPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => (
+                  pagedRows.map((row) => (
                     <tr key={row.id} className="transition hover:bg-muted/30">
                       {visibleColumns.map((column) => {
                         const value = column.value(row);
@@ -730,6 +736,7 @@ export default function PurchaseOrdersPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
 

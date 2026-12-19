@@ -15,6 +15,9 @@ import { AppShell } from "@/components/app-shell";
 import { closeOnBackdrop } from "@/lib/modal";
 import { rupiah } from "@/lib/dashboard-data";
 import { othersRecords, type OthersRecord } from "@/lib/operations-data";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const monthOptions = ["Semua Bulan", "Januari", "Februari", "Maret", "April"];
 
@@ -70,6 +73,7 @@ export default function OthersPage() {
   const [search, setSearch] = useState("");
   const [month, setMonth] = useState("Semua Bulan");
   const [status, setStatus] = useState("Semua Status");
+  const [page, setPage] = useState(1);
   const [detail, setDetail] = useState<OthersRecord | null>(null);
 
   const keyword = search.trim().toLowerCase();
@@ -128,6 +132,8 @@ export default function OthersPage() {
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
   };
+
+  const { page: currentPage, rows: pagedRecords } = paginateRows(filtered, page, PAGE_SIZE);
 
   return (
     <AppShell>
@@ -217,7 +223,7 @@ export default function OthersPage() {
               <input
                 type="text"
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 placeholder="Cari kode barang, supplier, merek, bon..."
                 className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none transition-colors placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
               />
@@ -225,7 +231,7 @@ export default function OthersPage() {
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={month}
-                onChange={(event) => setMonth(event.target.value)}
+                onChange={(event) => { setMonth(event.target.value); setPage(1); }}
                 className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-xs font-medium outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
               >
                 {monthOptions.map((option) => (
@@ -234,7 +240,7 @@ export default function OthersPage() {
               </select>
               <select
                 value={status}
-                onChange={(event) => setStatus(event.target.value)}
+                onChange={(event) => { setStatus(event.target.value); setPage(1); }}
                 className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-xs font-medium outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30"
               >
                 {statusOptions.map((option) => (
@@ -273,7 +279,7 @@ export default function OthersPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((record) => (
+                  pagedRecords.map((record) => (
                     <tr
                       key={record.id}
                       className="transition-colors hover:bg-muted/40"
@@ -424,6 +430,7 @@ export default function OthersPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
 

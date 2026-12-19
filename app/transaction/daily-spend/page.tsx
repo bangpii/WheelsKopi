@@ -6,6 +6,7 @@ import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
 import { rupiah } from "@/lib/dashboard-data";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { dailySpendFinanceEntry, upsertFinanceLedger } from "@/lib/integration";
@@ -23,6 +24,8 @@ const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
 
 const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
+
+const PAGE_SIZE = 8;
 
 const categories = [
   "Operasional",
@@ -88,6 +91,7 @@ export default function DailySpendPage() {
   const can = useCan();
   const branchOptions = useBranchOptions();
   const [branchFilter, setBranchFilter] = useState("All");
+  const [page, setPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
   const { form, setForm, startCreate, preserveDraft, discardDraft } =
     useModalDraft<SpendForm>(emptyForm);
@@ -100,6 +104,8 @@ export default function DailySpendPage() {
       ),
     [records, branchFilter],
   );
+
+  const { page: currentPage, rows: pagedRecords } = paginateRows(filtered, page, PAGE_SIZE);
 
   const employees = users.filter(
     (user) => user.status === "Aktif" && user.store === form.store,
@@ -240,7 +246,10 @@ export default function DailySpendPage() {
           <div className="flex flex-wrap items-center gap-2">
             <select
               value={branchFilter}
-              onChange={(event) => setBranchFilter(event.target.value)}
+              onChange={(event) => {
+                setBranchFilter(event.target.value);
+                setPage(1);
+              }}
               className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm outline-none focus:border-primary/50"
               aria-label="Filter cabang"
             >
@@ -289,7 +298,7 @@ export default function DailySpendPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => (
+                  pagedRecords.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={tdClass}>{row.date}</td>
                       <td className={tdClass}>{row.store}</td>
@@ -332,6 +341,7 @@ export default function DailySpendPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
 

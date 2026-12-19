@@ -8,6 +8,7 @@ import { useCan } from "@/lib/permissions";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 interface Community {
   id: string;
@@ -24,6 +25,8 @@ interface CommunityFormData {
   status: "Aktif" | "Tidak Aktif";
 }
 
+const PAGE_SIZE = 8;
+
 const emptyForm: CommunityFormData = { name: "", leader: "", status: "Aktif" };
 
 export default function CommunitiesPage() {
@@ -31,6 +34,7 @@ export default function CommunitiesPage() {
   const can = useCan();
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("All");
+  const [page, setPage] = useState(1);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingCommunity, setEditingCommunity] = useState<Community | null>(null);
@@ -100,6 +104,8 @@ export default function CommunitiesPage() {
     },
   );
 
+  const { page: currentPage, rows: pagedCommunities } = paginateRows(filteredCommunities, page, PAGE_SIZE);
+
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -123,11 +129,11 @@ export default function CommunitiesPage() {
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
             <div className="flex w-full items-center gap-2 text-sm sm:w-auto">
               <span className="text-muted-foreground">Cari:</span>
-              <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="field-input w-full sm:w-64" placeholder="Cari komunitas..." />
+              <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="field-input w-full sm:w-64" placeholder="Cari komunitas..." />
             </div>
             <select
               value={branch}
-              onChange={(e) => setBranch(e.target.value)}
+              onChange={(e) => { setBranch(e.target.value); setPage(1); }}
               className="field-select w-full sm:ml-auto sm:w-64"
             >
               <option value="All">Semua Cabang</option>
@@ -152,7 +158,7 @@ export default function CommunitiesPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filteredCommunities.map((c) => (
+                {pagedCommunities.map((c) => (
                   <tr key={c.id} className="transition-colors hover:bg-muted/25">
                     <td className="px-5 py-4 font-medium text-foreground flex items-center gap-2">
                       <Users className="size-4 text-primary" /> {c.name}
@@ -189,6 +195,7 @@ export default function CommunitiesPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredCommunities.length} onPageChange={setPage} />
         </div>
       </div>
 

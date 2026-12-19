@@ -12,16 +12,21 @@ import { useData } from "@/lib/context/data-context";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 import { buildReportData } from "@/lib/report-data";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const thClass =
   "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
 
 const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 
+const PAGE_SIZE = 8;
+
 export default function ReportSelloutPage() {
   const { sellouts, products, dailySpends } = useData();
   const branchOptions = useBranchOptions();
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
+  const [storePage, setStorePage] = useState(1);
+  const [dailyPage, setDailyPage] = useState(1);
 
   const filteredSellouts = useMemo(
     () =>
@@ -70,6 +75,9 @@ export default function ReportSelloutPage() {
     return { ...day, gross, net: gross - spend, spend };
   });
 
+  const { page: currentStorePage, rows: pagedStores } = paginateRows(byStore, storePage, PAGE_SIZE);
+  const { page: currentDailyPage, rows: pagedDailyRows } = paginateRows(dailyRows, dailyPage, PAGE_SIZE);
+
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -89,7 +97,11 @@ export default function ReportSelloutPage() {
             <span className="text-xs font-medium text-muted-foreground">Filter Toko</span>
             <select
               value={selectedStore}
-              onChange={(e) => setSelectedStore(e.target.value)}
+              onChange={(e) => {
+                setSelectedStore(e.target.value);
+                setStorePage(1);
+                setDailyPage(1);
+              }}
               className="field-select w-full sm:w-56"
             >
               <option value="Semua Toko">Semua Cabang</option>
@@ -248,7 +260,7 @@ export default function ReportSelloutPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {byStore.map((row) => {
+                {pagedStores.map((row) => {
                   const share =
                     cityRevenue === 0
                       ? 0
@@ -294,6 +306,7 @@ export default function ReportSelloutPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentStorePage} pageSize={PAGE_SIZE} total={byStore.length} onPageChange={setStorePage} />
         </section>
 
         <section className="surface overflow-hidden">
@@ -318,7 +331,7 @@ export default function ReportSelloutPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {dailyRows.map((day) => (
+                {pagedDailyRows.map((day) => (
                   <tr key={day.key} className="transition-colors hover:bg-muted/40">
                     <td className={`${tdClass} font-medium`}>{day.label}</td>
                     <td className={`${tdClass} text-center font-mono tabular-nums`}>{day.orders}</td>
@@ -333,6 +346,7 @@ export default function ReportSelloutPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentDailyPage} pageSize={PAGE_SIZE} total={dailyRows.length} onPageChange={setDailyPage} />
         </section>
       </div>
     </AppShell>

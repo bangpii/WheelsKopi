@@ -15,6 +15,9 @@ import {
 } from "@/lib/integration";
 import { type SelloutRecord } from "@/lib/transaction-data";
 import { useBranchOptions } from "@/lib/use-branch-options";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
@@ -36,6 +39,7 @@ export default function InvoicePage() {
   const tenant = useTenant();
   const branchOptions = useBranchOptions();
   const [branchFilter, setBranchFilter] = useState("All");
+  const [page, setPage] = useState(1);
 
   const [selected, setSelected] = useState<SelloutRecord | null>(null);
   const [service, setService] = useState("0");
@@ -59,6 +63,8 @@ export default function InvoicePage() {
       ),
     [records, branchFilter],
   );
+
+  const { page: currentPage, rows: pagedInvoices } = paginateRows(invoices, page, PAGE_SIZE);
 
   const openPreview = (row: SelloutRecord) => {
     setSelected(row);
@@ -129,7 +135,10 @@ export default function InvoicePage() {
         <div className="flex items-center justify-end">
           <select
             value={branchFilter}
-            onChange={(event) => setBranchFilter(event.target.value)}
+            onChange={(event) => {
+              setBranchFilter(event.target.value);
+              setPage(1);
+            }}
             className="rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary/50"
             aria-label="Filter cabang"
           >
@@ -167,7 +176,7 @@ export default function InvoicePage() {
                     </td>
                   </tr>
                 ) : (
-                  invoices.map((row) => (
+                  pagedInvoices.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-mono font-semibold`}>
                         INV-{row.number}
@@ -214,6 +223,7 @@ export default function InvoicePage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={invoices.length} onPageChange={setPage} />
         </div>
       </div>
 

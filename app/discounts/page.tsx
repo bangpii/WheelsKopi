@@ -17,6 +17,9 @@ import { useBranchOptions } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import type { DiscountRecord } from "@/lib/warehouse-data";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const thClass =
   "whitespace-nowrap px-5 py-3.5 text-left text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase";
@@ -72,6 +75,7 @@ export default function DiscountsPage() {
   const can = useCan();
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("All");
+  const [page, setPage] = useState(1);
   const { form, setForm, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
   const [editing, setEditing] = useState<DiscountRecord | null>(null);
   const [isOpen, setIsOpen] = useState(false);
@@ -167,6 +171,8 @@ export default function DiscountsPage() {
     }
   };
 
+  const { page: currentPage, rows: pagedDiscounts } = paginateRows(filtered, page, PAGE_SIZE);
+
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -201,14 +207,14 @@ export default function DiscountsPage() {
               <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 placeholder="Cari kode atau toko..."
                 className={`${fieldClass} pl-9`}
               />
             </div>
             <select
               value={branch}
-              onChange={(e) => setBranch(e.target.value)}
+              onChange={(e) => { setBranch(e.target.value); setPage(1); }}
               className="field-select w-full sm:ml-auto sm:w-64"
             >
               <option value="All">Semua Cabang</option>
@@ -247,7 +253,7 @@ export default function DiscountsPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((discount) => {
+                  pagedDiscounts.map((discount) => {
                     const status = statusFor(discount, now);
 
                     return (
@@ -341,6 +347,7 @@ export default function DiscountsPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
 

@@ -6,6 +6,9 @@ import { AppShell } from "@/components/app-shell";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
 import { useBranchOptions } from "@/lib/use-branch-options";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
@@ -17,6 +20,7 @@ export default function SalesOrdersPage() {
   const branchOptions = useBranchOptions();
   const [search, setSearch] = useState("");
   const [store, setStore] = useState("Semua Store");
+  const [page, setPage] = useState(1);
 
 
   const filtered = useMemo(() => {
@@ -33,6 +37,8 @@ export default function SalesOrdersPage() {
       return matchStore && matchSearch;
     });
   }, [records, search, store]);
+
+  const { page: currentPage, rows: pagedOrders } = paginateRows(filtered, page, PAGE_SIZE);
 
   const total = filtered.reduce((sum, row) => sum + row.total, 0);
 
@@ -58,7 +64,10 @@ export default function SalesOrdersPage() {
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => {
+                  setSearch(event.target.value);
+                  setPage(1);
+                }}
                 placeholder="Cari customer, nomor, mobil..."
                 className="field-input w-full pl-9"
               />
@@ -66,7 +75,10 @@ export default function SalesOrdersPage() {
             <div className="flex flex-wrap items-center gap-2">
               <select
                 value={store}
-                onChange={(event) => setStore(event.target.value)}
+                onChange={(event) => {
+                  setStore(event.target.value);
+                  setPage(1);
+                }}
                 className="field-select"
               >
                 <option value="Semua Store">Semua Cabang</option>
@@ -106,7 +118,7 @@ export default function SalesOrdersPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((row) => (
+                  pagedOrders.map((row) => (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-mono font-semibold`}>
                         {row.number}
@@ -141,6 +153,7 @@ export default function SalesOrdersPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
     </AppShell>

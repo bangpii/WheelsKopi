@@ -29,6 +29,9 @@ import {
   type ServiceJob,
 } from "@/lib/live-service-ops";
 import { useLiveServiceOps } from "@/lib/use-live-service-ops";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const unlockListeners = new Set<() => void>();
 
@@ -127,6 +130,8 @@ export default function DailyOpsPage() {
   const [selectedStore, setSelectedStore] = useState("");
 
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("Semua");
+
+  const [page, setPage] = useState(1);
 
   const [nowMs, setNowMs] = useState(0);
 
@@ -255,6 +260,8 @@ export default function DailyOpsPage() {
   }
 
   const apiMode = isApiMode();
+
+  const { page: currentPage, rows: pagedJobs } = paginateRows(visibleJobs, page, PAGE_SIZE);
 
   return (
     <AppShell>
@@ -402,7 +409,7 @@ export default function DailyOpsPage() {
                   <button
                     key={store.name}
                     type="button"
-                    onClick={() => setSelectedStore(store.name)}
+                    onClick={() => { setSelectedStore(store.name); setPage(1); }}
                     aria-pressed={active}
                     className={`snap-start rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                       active
@@ -457,7 +464,7 @@ export default function DailyOpsPage() {
                 <button
                   key={filter}
                   type="button"
-                  onClick={() => setStatusFilter(filter)}
+                  onClick={() => { setStatusFilter(filter); setPage(1); }}
                   aria-pressed={statusFilter === filter}
                   className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
                     statusFilter === filter
@@ -496,7 +503,7 @@ export default function DailyOpsPage() {
                     </tr>
                   </thead>
                   <tbody>
-                    {visibleJobs.map((job) => (
+                    {pagedJobs.map((job) => (
                       <tr key={job.id} className="transition-colors hover:bg-muted/40">
                         <td className={`${tdClass} font-mono text-xs text-muted-foreground tabular-nums`}>
                           <p>{job.time || "-"}</p>
@@ -537,7 +544,7 @@ export default function DailyOpsPage() {
               </div>
 
               <div className="divide-y divide-border md:hidden">
-                {visibleJobs.map((job) => (
+                {pagedJobs.map((job) => (
                   <div key={job.id} className="p-4">
                     <div className="flex items-start justify-between gap-3">
                       <div className="min-w-0">
@@ -562,6 +569,8 @@ export default function DailyOpsPage() {
                   </div>
                 ))}
               </div>
+
+              <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={visibleJobs.length} onPageChange={setPage} />
             </>
           )}
         </section>

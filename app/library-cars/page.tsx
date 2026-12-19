@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Plus, Edit, Trash2, X, Search, Globe, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
+import { Plus, Edit, Trash2, X, Search, Globe, RefreshCw } from "lucide-react";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
@@ -154,10 +155,7 @@ export default function LibraryCarsPage() {
   );
 
   // Pagination tabel: halaman otomatis menyesuaikan bila data berkurang (mis. setelah hapus).
-  const totalPages = Math.max(1, Math.ceil(filteredCars.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const pageStart = (currentPage - 1) * PAGE_SIZE;
-  const pagedCars = filteredCars.slice(pageStart, pageStart + PAGE_SIZE);
+  const { page: currentPage, rows: pagedCars } = paginateRows(filteredCars, page, PAGE_SIZE);
 
   const filteredMakes = makeCatalog.filter((name) => {
     const q = search.trim().toLowerCase();
@@ -172,11 +170,12 @@ export default function LibraryCarsPage() {
   const addCarFromCatalog = (merk: string, type: string) => {
     const exists = cars.some((c) => c.merk.toLowerCase() === merk.toLowerCase() && c.type.toLowerCase() === type.toLowerCase());
     if (exists) return;
+    const stamp = new Date().toLocaleString();
     const newCar: CarData = {
-      id: Date.now().toString() + Math.random().toString(36).slice(2, 7),
+      id: `${Date.now()}-${stamp.replace(/[^0-9]/g, "").slice(-6)}`,
       merk, type, pcd: "", cb: "", et: "", sizeBan: "", sizeVelg: "",
-      createdAt: new Date().toLocaleString(),
-      history: ["Diimpor dari katalog API pada " + new Date().toLocaleString()],
+      createdAt: stamp,
+      history: ["Diimpor dari katalog API pada " + stamp],
     };
     setCars([...cars, newCar]);
   };
@@ -207,8 +206,8 @@ export default function LibraryCarsPage() {
     }
 
     const stamp = new Date().toLocaleString();
-    const newCars: CarData[] = modelsNotYetAdded.map((type) => ({
-      id: Date.now().toString() + Math.random().toString(36).slice(2, 7),
+    const newCars: CarData[] = modelsNotYetAdded.map((type, index) => ({
+      id: `${Date.now()}-${index}-${type.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 12)}`,
       merk,
       type,
       pcd: "",
@@ -327,37 +326,7 @@ export default function LibraryCarsPage() {
             </table>
           </div>
 
-          {/* PAGINATION */}
-          {filteredCars.length > 0 && (
-            <div className="flex flex-col gap-3 border-t border-border/60 bg-muted/25 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
-              <p className="text-xs text-muted-foreground">
-                Menampilkan {pageStart + 1}–{Math.min(pageStart + PAGE_SIZE, filteredCars.length)} dari {filteredCars.length} data
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => setPage(currentPage - 1)}
-                  disabled={currentPage <= 1}
-                  aria-label="Halaman sebelumnya"
-                  className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ChevronLeft className="size-4" />
-                </button>
-                <span className="min-w-20 text-center text-xs font-medium text-foreground">
-                  Halaman {currentPage} / {totalPages}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPage(currentPage + 1)}
-                  disabled={currentPage >= totalPages}
-                  aria-label="Halaman berikutnya"
-                  className="flex size-8 items-center justify-center rounded-lg border border-border bg-background text-foreground transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  <ChevronRight className="size-4" />
-                </button>
-              </div>
-            </div>
-          )}
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredCars.length} onPageChange={setPage} />
         </div>
 
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">

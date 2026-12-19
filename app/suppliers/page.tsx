@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Plus, Edit, Trash2, X, History, Upload, Building2, User, FileText, Download, ExternalLink } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -9,6 +9,9 @@ import { useCan } from "@/lib/permissions";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 interface SupplierData {
   id: string;
@@ -166,27 +169,21 @@ interface DocumentPreviewProps {
 }
 
 function DocumentPreview({ name, data, label }: DocumentPreviewProps) {
-  const [blobUrl, setBlobUrl] = useState("");
   const isImage = Boolean(data?.startsWith("data:image/"));
+  const blobUrl = useMemo(() => {
+    if (!data) return "";
+    try {
+      return dataUrlToBlobUrl(data);
+    } catch {
+      return "";
+    }
+  }, [data]);
 
   useEffect(() => {
-    if (!data) return;
-
-    let next = "";
-
-    try {
-      next = dataUrlToBlobUrl(data);
-    } catch {
-      return;
-    }
-
-    setBlobUrl(next);
-
     return () => {
-      URL.revokeObjectURL(next);
-      setBlobUrl("");
+      if (blobUrl) URL.revokeObjectURL(blobUrl);
     };
-  }, [data]);
+  }, [blobUrl]);
 
   if (!name) {
     return (
@@ -332,6 +329,7 @@ export default function SuppliersPage() {
     discardDraft();
   };
 
+  const [page, setPage] = useState(1);
   const branchOptions = useBranchOptions();
 
   const filteredSuppliers = suppliers.filter(
@@ -341,6 +339,7 @@ export default function SuppliersPage() {
       return matchSearch && matchBranch;
     },
   );
+  const { page: currentPage, rows: pagedSuppliers } = paginateRows(filteredSuppliers, page, PAGE_SIZE);
 
   return (
     <AppShell>
@@ -367,7 +366,7 @@ export default function SuppliersPage() {
             </div>
             <select
               value={branch}
-              onChange={(e) => setBranch(e.target.value)}
+              onChange={(e) => { setBranch(e.target.value); setPage(1); }}
               className="field-select w-full sm:ml-auto sm:w-64"
             >
               <option value="All">Semua Cabang</option>
@@ -393,7 +392,7 @@ export default function SuppliersPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filteredSuppliers.map((s: SupplierData) => (
+                {pagedSuppliers.map((s: SupplierData) => (
                   <tr key={s.id} className="transition-colors hover:bg-muted/25">
                     <td className="px-5 py-4">
                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${s.tipe === "Badan Usaha" ? "bg-primary-soft text-primary" : "bg-green-100 text-green-700"}`}>
@@ -429,6 +428,7 @@ export default function SuppliersPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredSuppliers.length} onPageChange={setPage} />
         </div>
       </div>
 

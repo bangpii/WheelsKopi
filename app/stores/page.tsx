@@ -18,6 +18,9 @@ import { useCan } from "@/lib/permissions";
 import { useAppStore } from "@/lib/store/app-store";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 import { saveTenantBrand } from "@/lib/tenant-brand";
 import {
   isGenericTenantHost,
@@ -142,6 +145,7 @@ export default function StoresPage() {
   const { stores, setStores } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
 
   const {
     currentTenant,
@@ -426,6 +430,8 @@ export default function StoresPage() {
     ].some((value) => value.toLowerCase().includes(keyword));
   });
 
+  const { page: currentPage, rows: pagedStores } = paginateRows(filteredStores, page, PAGE_SIZE);
+
   const handleStoreClick = (store: Store, event: MouseEvent<HTMLTableRowElement>) => {
     if (event.target instanceof Element && event.target.closest("button, a, input, select, textarea")) {
       return;
@@ -490,7 +496,7 @@ export default function StoresPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {filteredStores.map((s) => {
+                {pagedStores.map((s) => {
                   const tenant = tenantFromStore(s);
                   const isCurrent = tenant.id === currentTenant.id;
                   const isOpening = openingId === tenant.id;
@@ -576,6 +582,7 @@ export default function StoresPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredStores.length} onPageChange={setPage} />
         </div>
       </div>
 

@@ -4,16 +4,18 @@ import { useRef, useState } from "react";
 import {
   Check,
   Edit3,
+  Eraser,
   LockKeyhole,
   Save,
   ShieldCheck,
+  TriangleAlert,
   Users,
   Wrench,
   X,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
-import { isApiMode } from "@/lib/api";
+import { fetchJson, isApiMode } from "@/lib/api";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useClientMounted } from "@/lib/use-client-mounted";
 import { hasFullAccessRole } from "@/lib/auth";
@@ -60,6 +62,9 @@ export default function UtilityPage() {
   const [editingRole, setEditingRole] = useState<RolePermission | null>(null);
   const [selectedTab, setSelectedTab] = useState(0);
   const roleDraft = useRef<RolePermission | null>(null);
+  const [resetConfirm, setResetConfirm] = useState("");
+  const [resetting, setResetting] = useState(false);
+  const [resetMessage, setResetMessage] = useState<{ tone: "success" | "error"; text: string } | null>(null);
 
   // Satu sumber role dengan "Kelola Role" di Management User: data dari
   // backend (mode API) atau koleksi lokal (mode static), bukan gabungan
@@ -151,6 +156,25 @@ export default function UtilityPage() {
     setEditingRole({ ...editingRole, permissions });
   };
 
+  const handleResetData = async () => {
+    if (!isAdministrator || resetConfirm !== "HAPUS DATA" || resetting) return;
+    if (!confirm("Yakin hapus seluruh data kecuali user Administrator dan store WheelsKopi? Tindakan ini tidak bisa dibatalkan.")) return;
+    setResetting(true);
+    setResetMessage(null);
+    try {
+      await fetchJson<{ ok: boolean }>("/api/v1/admin/reset-data", {
+        method: "POST",
+        body: JSON.stringify({ confirm: resetConfirm }),
+      });
+      setResetConfirm("");
+      setResetMessage({ tone: "success", text: "Data berhasil direset. Sisa: user Administrator dan store WheelsKopi." });
+    } catch (err) {
+      setResetMessage({ tone: "error", text: err instanceof Error ? err.message : "Gagal reset data." });
+    } finally {
+      setResetting(false);
+    }
+  };
+
   const savePermissions = () => {
     if (!editingRole || !isAdministrator || hasFullAccessRole(editingRole.roleName)) {
       return;
@@ -219,6 +243,52 @@ export default function UtilityPage() {
             </div>
           </div>
         </section>
+
+        {isAdministrator && (
+          <section className="liquid-glass w-full rounded-2xl border border-red-200/70 p-5">
+            <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+              <div className="flex items-start gap-3">
+                <span className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-red-100 text-red-600">
+                  <Eraser className="size-5" />
+                </span>
+                <div>
+                  <h2 className="font-semibold text-foreground">Reset Data (Pusat)</h2>
+                  <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
+                    Hapus seluruh data kecuali user role <span className="font-semibold text-foreground">Administrator</span> dan store <span className="font-semibold text-foreground">WheelsKopi</span>. Data transaksi/master lain akan dihapus permanen.
+                  </p>
+                  <div className="mt-2 flex items-start gap-2 text-xs text-red-700">
+                    <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
+                    <span>Tindakan ini tidak bisa dibatalkan. Ketik <span className="font-semibold">HAPUS DATA</span> untuk konfirmasi.</span>
+                  </div>
+                  {resetMessage && (
+                    <p className={"mt-3 text-sm " + (resetMessage.tone === "success" ? "text-green-700" : "text-red-700")}>
+                      {resetMessage.text}
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex w-full max-w-sm flex-col gap-2">
+                <input
+                  type="text"
+                  value={resetConfirm}
+                  onChange={(e) => setResetConfirm(e.target.value)}
+                  placeholder='Ketik "HAPUS DATA"'
+                  className="w-full rounded-lg border border-red-200 bg-background px-3 py-2 text-sm outline-none transition-all focus:border-red-400 focus:ring-1 focus:ring-red-300"
+                />
+                <button
+                  type="button"
+                  onClick={() => void handleResetData()}
+                  disabled={resetConfirm !== "HAPUS DATA" || resetting}
+                  className="inline-flex items-center justify-center gap-2 rounded-lg bg-red-600 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  <Eraser className="size-4" />
+                  {resetting ? "Menghapus..." : "Hapus Semua Data (Kecuali Admin & WheelsKopi)"}
+                </button>
+              </div>
+            </div>
+          </section>
+        )}
 
         <section className="surface w-full overflow-hidden rounded-2xl">
           <div className="overflow-x-auto">

@@ -9,6 +9,9 @@ import { useCan } from "@/lib/permissions";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 const thClass =
   "whitespace-nowrap px-5 py-3.5 text-left text-[11px] font-semibold tracking-[0.08em] text-muted-foreground uppercase";
@@ -32,6 +35,7 @@ export default function CustomersPage() {
   const can = useCan();
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("All");
+  const [page, setPage] = useState(1);
   const { form, setForm, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
   const [editing, setEditing] = useState<CustomerRecord | null>(null);
   const [viewing, setViewing] = useState<CustomerRecord | null>(null);
@@ -51,6 +55,7 @@ export default function CustomersPage() {
       return matchSearch && matchBranch;
     },
   );
+  const { page: currentPage, rows: pagedCustomers } = paginateRows(filtered, page, PAGE_SIZE);
 
   const openCreate = () => {
     setEditing(null);
@@ -137,7 +142,7 @@ export default function CustomersPage() {
               <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <input
                 value={search}
-                onChange={(event) => setSearch(event.target.value)}
+                onChange={(event) => { setSearch(event.target.value); setPage(1); }}
                 placeholder="Cari nama, telepon, atau kota..."
                 className={`${fieldClass} pl-9`}
               />
@@ -177,7 +182,7 @@ export default function CustomersPage() {
                     </td>
                   </tr>
                 ) : (
-                  filtered.map((customer) => (
+                  pagedCustomers.map((customer) => (
                     <tr key={customer.id} className="transition-colors hover:bg-muted/40">
                       <td className={tdClass}>
                         <div className="flex items-center gap-3">

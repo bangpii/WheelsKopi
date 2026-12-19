@@ -7,6 +7,9 @@ import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+
+const PAGE_SIZE = 8;
 
 interface PaymentMethod {
   id: string;
@@ -27,6 +30,7 @@ export default function PaymentsPage() {
   const { payments, setPayments } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [catalog, setCatalog] = useState<string[]>([]);
   const [catalogLoading, setCatalogLoading] = useState(false);
   const [catalogError, setCatalogError] = useState("");
@@ -110,6 +114,7 @@ export default function PaymentsPage() {
   const filteredPayments = payments.filter(
     (p) => p.name.toLowerCase().includes(search.toLowerCase())
   );
+  const { rows: pagedPayments } = paginateRows(filteredPayments, page, PAGE_SIZE);
 
   const filteredCatalog = catalog.filter((name) => {
     const q = search.trim().toLowerCase();
@@ -119,12 +124,13 @@ export default function PaymentsPage() {
 
   const addFromCatalog = (name: string) => {
     if (payments.some((p) => p.name.toLowerCase() === name.toLowerCase())) return;
+    const stamp = new Date().toLocaleString();
     const newPayment: PaymentMethod = {
-      id: Date.now().toString() + Math.random().toString(36).slice(2, 7),
+      id: `${stamp.replace(/[^0-9]/g, "").slice(-10)}-${name.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 16)}`,
       name,
       status: "Aktif",
-      createdAt: new Date().toLocaleString(),
-      history: ["Diimpor dari katalog API pada " + new Date().toLocaleString()],
+      createdAt: stamp,
+      history: ["Diimpor dari katalog API pada " + stamp],
     };
     setPayments([...payments, newPayment]);
   };
@@ -172,7 +178,7 @@ export default function PaymentsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
-                {filteredPayments.map((p) => (
+                {pagedPayments.map((p) => (
                   <tr key={p.id} className="transition-colors hover:bg-muted/25">
                     <td className="px-5 py-4 font-medium text-foreground flex items-center gap-2">
                       <CreditCard className="size-4 text-primary" /> {p.name}

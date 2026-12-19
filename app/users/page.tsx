@@ -112,6 +112,7 @@ export default function UsersPage() {
   const tenant = useTenant();
   const [search, setSearch] = useState("");
   const [storeFilter, setStoreFilter] = useState("All");
+  const [page, setPage] = useState(1);
   const branchOptions = useBranchOptions();
 
   const tenantStoreName = stores.find(
@@ -486,7 +487,7 @@ export default function UsersPage() {
             </div>
             <select
               value={storeFilter}
-              onChange={(e) => setStoreFilter(e.target.value)}
+              onChange={(e) => { setStoreFilter(e.target.value); setPage(1); }}
               className="field-select w-full bg-background/70 sm:ml-auto sm:w-56"
               aria-label="Filter cabang"
             >

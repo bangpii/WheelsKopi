@@ -74,6 +74,7 @@ func (h *Handler) Mount(r chi.Router) {
 	protected.Post("/media/upload", h.handleUpload)
 
 	centralAdmin.Get("/branches", h.handleListBranches)
+	centralAdmin.Post("/admin/reset-data", h.handleResetData)
 
 	adminOnly.Route("/users", func(r chi.Router) {
 		r.Get("/", h.handleListUsers)

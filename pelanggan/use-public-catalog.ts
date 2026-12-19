@@ -67,8 +67,11 @@ export function usePublicCatalog(): {
 
   useEffect(() => {
     if (!apiMode) return;
-    void loadProducts();
-    void loadServices();
+    const t = setTimeout(() => {
+      void loadProducts();
+      void loadServices();
+    }, 0);
+    return () => clearTimeout(t);
   }, [apiMode, loadProducts, loadServices]);
 
   const refreshTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -239,7 +242,8 @@ export function usePublicCheckoutOptions(): {
 
   useEffect(() => {
     if (!apiMode) return;
-    void loadOptions();
+    const t = setTimeout(() => { void loadOptions(); }, 0);
+    return () => clearTimeout(t);
   }, [apiMode, loadOptions]);
 
   useEffect(() => {

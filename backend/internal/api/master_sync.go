@@ -151,6 +151,25 @@ func (h *Handler) syncMasterWrite(r *http.Request, table, id string, deleted boo
 	}
 }
 
+func (h *Handler) masterScopeTargets(ctx context.Context, pool *pgxpool.Pool, scope string) []uuid.UUID {
+	scope = strings.TrimSpace(scope)
+	if scope == "" || pool == nil {
+		return nil
+	}
+	if id, err := uuid.Parse(scope); err == nil {
+		return []uuid.UUID{id}
+	}
+	var id string
+	if err := pool.QueryRow(ctx, `SELECT id FROM stores WHERE lower(name) = lower($1) ORDER BY created_at ASC LIMIT 1`, scope).Scan(&id); err != nil {
+		return nil
+	}
+	parsed, err := uuid.Parse(id)
+	if err != nil {
+		return nil
+	}
+	return []uuid.UUID{parsed}
+}
+
 func childKeyColumn(table string) string {
 	switch table {
 	case "product_tire_details", "product_wheel_details":

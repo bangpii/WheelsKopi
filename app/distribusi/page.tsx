@@ -20,6 +20,7 @@ import { useCan } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { useTenant } from "@/lib/use-tenant";
+import { useClientMounted } from "@/lib/use-client-mounted";
 import { isApiMode, uploadMedia } from "@/lib/api";
 import {
   createBrand,
@@ -102,7 +103,7 @@ interface ReceiptSummaryRow {
 function DistribusiContent() {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "others" ? "Others" : searchParams.get("tab") === "sorted" ? "Sorted" : "Ban";
-  const { products, setProducts, suppliers, purchaseOrders, receipts, storeNames, users, setPurchaseOrders, setReceipts } = useData();
+  const { products, setProducts, suppliers, purchaseOrders, receipts, storeNames, users, setPurchaseOrders, setReceipts, hydrated } = useData();
   const can = useCan();
   const currentUser = useCurrentUser();
   const tenant = useTenant();
@@ -130,7 +131,7 @@ function DistribusiContent() {
   const [detailItem, setDetailItem] = useState<Product | null>(null);
   
   const [notice, setNotice] = useState("");
-  const [mounted, setMounted] = useState(false);
+  const mounted = useClientMounted();
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [banData, setBanData] = useState<Record<string, string[]>>({});
@@ -168,20 +169,16 @@ function DistribusiContent() {
   const [newSortedCategory, setNewSortedCategory] = useState("");
   const [editMasterCategoryData, setEditMasterCategoryData] = useState<{ type: "Others" | "Sorted"; index: number; value: string } | null>(null);
 
-  useEffect(() => { setMounted(true); }, []);
+  // mounted berasal dari useClientMounted()
 
-  const loadMaster = useCallback(async () => {
+  const lastMasterKeyRef = useRef("");
+
+  const loadMaster = useCallback(async (force = false) => {
     if (!isApiMode()) return;
+    const key = `${tenant.id}|${tenant.kind}|${typeof window !== "undefined" ? (localStorage.getItem("wheelskopi_branch_store") ?? "") : ""}`;
+    if (!force && lastMasterKeyRef.current === key) return;
+    lastMasterKeyRef.current = key;
     setMasterDataLoading(true);
-    setOtherCategories([]);
-    setSortedCategories([]);
-    setBanData({});
-    setRingData([]);
-    setBrandIds({});
-    setTypeIds({});
-    setRingIds({});
-    setOtherCategoryIds({});
-    setSortedCategoryIds({});
     try {
       const tenantId = await resolveMasterTenantId(tenant.id, tenant.kind);
       setMasterTenantId(tenantId);
@@ -197,6 +194,7 @@ function DistribusiContent() {
       setOtherCategoryIds(bundle.otherCategoryIds);
       setSortedCategoryIds(bundle.sortedCategoryIds);
     } catch (error) {
+      lastMasterKeyRef.current = "";
       setNotice(error instanceof Error ? error.message : "Gagal memuat master data.");
     } finally {
       setMasterDataLoading(false);
@@ -204,8 +202,9 @@ function DistribusiContent() {
   }, [tenant.id, tenant.kind]);
 
   useEffect(() => {
+    if (!mounted) return;
     void loadMaster();
-  }, [loadMaster]);
+  }, [loadMaster, mounted]);
 
   const runMaster = (task: (tenantId: string) => Promise<void>) => {
     void (async () => {
@@ -213,7 +212,7 @@ function DistribusiContent() {
         const tenantId = masterTenantId || (await resolveMasterTenantId(tenant.id, tenant.kind));
         if (!tenantId) throw new Error("Tenant master data tidak ditemukan.");
         await task(tenantId);
-        await loadMaster();
+        await loadMaster(true);
       } catch (error) {
         setNotice(error instanceof Error ? error.message : "Gagal menyimpan master data.");
       }
@@ -222,9 +221,10 @@ function DistribusiContent() {
 
   useEffect(() => {
     const tab = searchParams.get("tab");
-    if (tab === "others") setCategory("Others");
-    if (tab === "sorted") setCategory("Sorted");
-    if (tab === "ban") setCategory("Ban");
+    const next = tab === "others" ? "Others" : tab === "sorted" ? "Sorted" : tab === "ban" ? "Ban" : null;
+    if (!next) return;
+    const t = setTimeout(() => setCategory(next), 0);
+    return () => clearTimeout(t);
   }, [searchParams]);
 
   useEffect(() => {
@@ -1030,6 +1030,12 @@ function DistribusiContent() {
             </div>
           </div>
 
+          {isApiMode() && !hydrated && !notice && (
+            <div className="flex items-center gap-2 border-b border-border bg-muted/40 px-4 py-2.5 text-xs font-medium text-muted-foreground sm:px-6">
+              <span className="size-3.5 animate-spin rounded-full border-2 border-primary/30 border-t-primary" />
+              <span>Memuat data distribusi...</span>
+            </div>
+          )}
           {notice && (
             <div className="flex items-center justify-between gap-3 border-b border-border bg-primary-soft px-4 py-2.5 text-xs font-medium text-accent-foreground sm:px-6">
               <span>{notice}</span>
@@ -1051,7 +1057,7 @@ function DistribusiContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
-                  {!mounted ? (
+                  {!mounted || (isApiMode() && !hydrated) ? (
                     Array.from({ length: 4 }).map((_, i) => (
                       <tr key={i}>
                         <td colSpan={6} className="px-6 py-3">
@@ -1128,7 +1134,7 @@ function DistribusiContent() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/70">
-                  {!mounted ? (
+                  {!mounted || (isApiMode() && !hydrated) ? (
                     Array.from({ length: 4 }).map((_, i) => <tr key={i}><td colSpan={detailColumns.length + 1} className="px-6 py-3"><div className="h-10 animate-pulse rounded-lg bg-muted/60" /></td></tr>)
                   ) : filteredItems.length === 0 ? (
                     <tr>

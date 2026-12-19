@@ -380,7 +380,7 @@ func (s *Syncer) tableColumns(ctx context.Context, pool *pgxpool.Pool, schema st
 		FROM information_schema.columns c
 		JOIN information_schema.tables t
 		  ON t.table_schema = c.table_schema AND t.table_name = c.table_name
-		WHERE t.table_type = 'BASE TABLE' AND t.table_schema = $1
+		WHERE t.table_type IN ('BASE TABLE', 'FOREIGN', 'FOREIGN TABLE') AND t.table_schema = $1
 		ORDER BY c.table_name, c.ordinal_position`, schema)
 	if err != nil {
 		return nil, err

@@ -183,12 +183,20 @@ func (m *Manager) propagateCentralToBranch(
 		updates = append(updates, ident+" = EXCLUDED."+ident)
 	}
 
-	upsert := fmt.Sprintf(
-		`INSERT INTO %s (%s) VALUES (%s) ON CONFLICT (%s) DO UPDATE SET %s`,
-		target, quoteColumns(columns), strings.Join(placeholders, ", "), keyIdent, strings.Join(updates, ", "),
-	)
-	if _, err := pool.Exec(ctx, upsert, values...); err != nil {
-		return err
+	if isStockTable(table) {
+		// Tabel barang bisa berupa foreign table (database cabang dipecah),
+		// yang tidak mendukung ON CONFLICT DO UPDATE.
+		if err := upsertByKey(ctx, pool, target, keyColumn, columns, values); err != nil {
+			return err
+		}
+	} else {
+		upsert := fmt.Sprintf(
+			`INSERT INTO %s (%s) VALUES (%s) ON CONFLICT (%s) DO UPDATE SET %s`,
+			target, quoteColumns(columns), strings.Join(placeholders, ", "), keyIdent, strings.Join(updates, ", "),
+		)
+		if _, err := pool.Exec(ctx, upsert, values...); err != nil {
+			return err
+		}
 	}
 
 	_, err = m.central.Exec(ctx, `INSERT INTO branch_sync.rows (store_id, table_name, row_key, source)

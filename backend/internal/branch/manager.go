@@ -27,9 +27,11 @@ var nonSlug = regexp.MustCompile(`[^a-z0-9]+`)
 type Info struct {
 	StoreID      uuid.UUID `json:"storeId"`
 	DatabaseName string    `json:"databaseName"`
-	Mode         string    `json:"mode"`
-	Status       string    `json:"status"`
-	Error        string    `json:"error,omitempty"`
+	// StockDatabaseName terisi bila cabang dipecah jadi <toko>_penjualan + <toko>_barang.
+	StockDatabaseName string `json:"stockDatabaseName,omitempty"`
+	Mode              string `json:"mode"`
+	Status            string `json:"status"`
+	Error             string `json:"error,omitempty"`
 }
 
 // BranchInfo merangkum satu database cabang untuk ditampilkan di UI pusat.
@@ -38,9 +40,11 @@ type BranchInfo struct {
 	StoreName    string `json:"store_name"`
 	StoreCode    string `json:"store_code"`
 	DatabaseName string `json:"database_name"`
-	Mode         string `json:"mode"`
-	Status       string `json:"status"`
-	LastError    string `json:"last_error,omitempty"`
+	// StockDatabaseName terisi bila cabang dipecah (database barang terpisah).
+	StockDatabaseName string `json:"stock_database_name,omitempty"`
+	Mode              string `json:"mode"`
+	Status            string `json:"status"`
+	LastError         string `json:"last_error,omitempty"`
 }
 
 type Manager struct {
@@ -90,7 +94,18 @@ func (m *Manager) Provision(ctx context.Context, tenantID, storeID uuid.UUID, co
 	}
 	dbName := truncateIdentifier(m.cfg.Prefix + slug)
 
-	info := Info{StoreID: storeID, DatabaseName: dbName, Mode: m.cfg.Mode, Status: "provisioning"}
+	// Mode split: <toko>_penjualan (utama) + <toko>_barang.
+	stockName := ""
+	if m.splitEnabled() {
+		salesName, splitStock, nameErr := m.splitNames(ctx, storeID, code, name)
+		if nameErr != nil {
+			return Info{}, nameErr
+		}
+		dbName = salesName
+		stockName = splitStock
+	}
+
+	info := Info{StoreID: storeID, DatabaseName: dbName, StockDatabaseName: stockName, Mode: m.cfg.Mode, Status: "provisioning"}
 
 	if _, err := m.central.Exec(ctx, `
 		INSERT INTO branch_databases (tenant_id, store_id, database_name, database_mode, status)
@@ -115,12 +130,22 @@ func (m *Manager) Provision(ctx context.Context, tenantID, storeID uuid.UUID, co
 		return info, err
 	}
 
+	if stockName != "" {
+		if err := m.recordStockDatabase(ctx, storeID, stockName); err != nil {
+			return fail(err)
+		}
+	}
+
 	switch m.cfg.Mode {
 	case "database":
 		if strings.TrimSpace(m.cfg.ProvisionURL) == "" {
 			return fail(errors.New("PROVISION_DATABASE_URL belum diisi untuk mode database"))
 		}
-		if err := m.provisionDatabase(ctx, dbName); err != nil {
+		if stockName != "" {
+			if err := m.provisionSplitDatabases(ctx, dbName, stockName); err != nil {
+				return fail(err)
+			}
+		} else if err := m.provisionDatabase(ctx, dbName); err != nil {
 			return fail(err)
 		}
 	default:
@@ -143,7 +168,7 @@ func (m *Manager) Provision(ctx context.Context, tenantID, storeID uuid.UUID, co
 	}
 
 	info.Status = "active"
-	m.logger.Info("database cabang siap", "store_id", storeID, "database", dbName, "mode", m.cfg.Mode)
+	m.logger.Info("database cabang siap", "store_id", storeID, "database", dbName, "stock_database", stockName, "mode", m.cfg.Mode)
 	return info, nil
 }
 
@@ -174,6 +199,7 @@ func (m *Manager) Drop(ctx context.Context, storeID uuid.UUID) error {
 	m.mu.Unlock()
 
 	ident := pgx.Identifier{name}.Sanitize()
+	stockName := m.stockDatabaseOf(ctx, storeID)
 
 	switch mode {
 	case "database":
@@ -194,6 +220,13 @@ func (m *Manager) Drop(ctx context.Context, storeID uuid.UUID) error {
 		}
 		if _, err := admin.Exec(ctx, `DROP DATABASE IF EXISTS `+ident); err != nil {
 			return fmt.Errorf("hapus database %s: %w", name, err)
+		}
+		// Cabang yang dipecah: database barang ikut dihapus (setelah database
+		// penjualan, supaya koneksi foreign table ke database barang sudah putus).
+		if stockName != "" {
+			if err := dropDatabase(ctx, admin, stockName); err != nil {
+				return err
+			}
 		}
 	default:
 		if _, err := m.central.Exec(ctx, `DROP SCHEMA IF EXISTS `+ident+` CASCADE`); err != nil {
@@ -600,6 +633,7 @@ func (m *Manager) List(ctx context.Context) ([]BranchInfo, error) {
 		       COALESCE(s.store_name, ''),
 		       COALESCE(s.code, ''),
 		       b.database_name,
+		       COALESCE(to_jsonb(b)->>'stock_database_name', ''),
 		       b.database_mode,
 		       b.status,
 		       COALESCE(b.last_error, '')
@@ -615,7 +649,7 @@ func (m *Manager) List(ctx context.Context) ([]BranchInfo, error) {
 	for rows.Next() {
 		var info BranchInfo
 		if err := rows.Scan(&info.StoreID, &info.StoreName, &info.StoreCode,
-			&info.DatabaseName, &info.Mode, &info.Status, &info.LastError); err != nil {
+			&info.DatabaseName, &info.StockDatabaseName, &info.Mode, &info.Status, &info.LastError); err != nil {
 			return nil, err
 		}
 		out = append(out, info)

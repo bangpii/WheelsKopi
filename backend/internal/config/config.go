@@ -59,6 +59,11 @@ type BranchConfig struct {
 	Mode         string
 	ProvisionURL string
 	Prefix       string
+	// Split true: setiap cabang baru dibuat jadi dua database,
+	// <toko>_penjualan dan <toko>_barang (hanya berlaku di mode "database").
+	Split bool
+	// SplitPrefix opsional, ditaruh di depan nama database split. Default kosong.
+	SplitPrefix string
 }
 
 // BranchSyncConfig mengatur sinkronisasi data cabang ke database pusat.
@@ -122,6 +127,8 @@ func Load() Config {
 			Mode:         getenv("BRANCH_DB_MODE", "schema"),
 			ProvisionURL: getenv("PROVISION_DATABASE_URL", ""),
 			Prefix:       getenv("BRANCH_DB_PREFIX", "wheelskopi_branch_"),
+			Split:        getbool("BRANCH_DB_SPLIT", false),
+			SplitPrefix:  getenv("BRANCH_DB_SPLIT_PREFIX", ""),
 		},
 		BranchSync: BranchSyncConfig{
 			Interval: getduration("BRANCH_SYNC_INTERVAL", 30*time.Second),
@@ -151,6 +158,19 @@ func getenv(key, fallback string) string {
 	}
 
 	return fallback
+}
+
+func getbool(key string, fallback bool) bool {
+	raw := strings.ToLower(strings.TrimSpace(getenv(key, "")))
+
+	switch raw {
+	case "1", "true", "yes", "on":
+		return true
+	case "0", "false", "no", "off":
+		return false
+	default:
+		return fallback
+	}
 }
 
 func getduration(key string, fallback time.Duration) time.Duration {

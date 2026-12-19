@@ -826,21 +826,11 @@ func adjustStock(ctx context.Context, tx pgx.Tx, tenantID, storeID, productID st
 	}
 	var before int
 	_ = tx.QueryRow(ctx, `SELECT qty FROM inventory_stocks WHERE store_id = $1::uuid AND product_id = $2::uuid`, storeID, productID).Scan(&before)
-	var after int
-	err := tx.QueryRow(ctx, `
-		INSERT INTO inventory_stocks (tenant_id, store_id, product_id, qty, sold)
-		VALUES (NULLIF($1,'')::uuid, $2::uuid, $3::uuid, $4, $5)
-		ON CONFLICT (store_id, product_id) DO UPDATE
-		SET qty = inventory_stocks.qty + EXCLUDED.qty,
-			sold = inventory_stocks.sold + EXCLUDED.sold,
-			updated_at = now()
-		RETURNING qty`,
-		tenantID, storeID, productID, delta, func() int {
-			if markSold && delta < 0 {
-				return -delta
-			}
-			return 0
-		}()).Scan(&after)
+	soldDelta := 0
+	if markSold && delta < 0 {
+		soldDelta = -delta
+	}
+	after, err := applyStockDelta(ctx, tx, tenantID, storeID, productID, delta, soldDelta)
 	if err != nil {
 		return err
 	}

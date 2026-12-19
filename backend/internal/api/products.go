@@ -201,11 +201,7 @@ func (h *Handler) handleCreateProduct(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if storeID != "" && qty != 0 {
-		if _, err := tx.Exec(r.Context(), `
-			INSERT INTO inventory_stocks (tenant_id, store_id, product_id, qty)
-			VALUES (NULLIF($1,'')::uuid, $2::uuid, $3::uuid, $4)
-			ON CONFLICT (store_id, product_id) DO UPDATE SET qty = EXCLUDED.qty, updated_at = now()`,
-			tenantID, storeID, productID, qty); err != nil {
+		if err := setStockQty(r.Context(), tx, tenantID, storeID, productID, qty); err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 			return
 		}
@@ -316,32 +312,13 @@ func (h *Handler) handleUpdateProduct(w http.ResponseWriter, r *http.Request) {
 		_ = pool.QueryRow(r.Context(), `SELECT kind FROM products WHERE id = $1::uuid`, id).Scan(&kind)
 	}
 	if kind == "Ban" {
-		_, _ = pool.Exec(r.Context(), `
-			INSERT INTO product_tire_details (product_id, tire_brand, tire_type, tread_size, height_size, store_billing)
-			VALUES ($1::uuid, NULLIF($2,''), NULLIF($3,''), NULLIF($4,''), NULLIF($5,''), $6)
-			ON CONFLICT (product_id) DO UPDATE SET
-				tire_brand = COALESCE(NULLIF(EXCLUDED.tire_brand,''), product_tire_details.tire_brand),
-				tire_type = COALESCE(NULLIF(EXCLUDED.tire_type,''), product_tire_details.tire_type),
-				tread_size = COALESCE(NULLIF(EXCLUDED.tread_size,''), product_tire_details.tread_size),
-				height_size = COALESCE(NULLIF(EXCLUDED.height_size,''), product_tire_details.height_size),
-				store_billing = EXCLUDED.store_billing`,
-			id, pick(body, "merekBan", "tire_brand"), pick(body, "typeBan", "tire_type"),
+		_ = upsertTireDetails(r.Context(), pool, id,
+			pick(body, "merekBan", "tire_brand"), pick(body, "typeBan", "tire_type"),
 			pick(body, "ukuranTapak", "tread_size"), pick(body, "ukuranTinggi", "height_size"),
 			asFloat(firstAny(body, "hargaTagihanToko", "store_billing")))
 	} else if kind != "" {
-		_, _ = pool.Exec(r.Context(), `
-			INSERT INTO product_wheel_details (product_id, brand, wheel_type, wide, hole, et, colour, nobes, item_code)
-			VALUES ($1::uuid, NULLIF($2,''), NULLIF($3,''), NULLIF($4,''), NULLIF($5,''), NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), NULLIF($9,''))
-			ON CONFLICT (product_id) DO UPDATE SET
-				brand = COALESCE(NULLIF(EXCLUDED.brand,''), product_wheel_details.brand),
-				wheel_type = COALESCE(NULLIF(EXCLUDED.wheel_type,''), product_wheel_details.wheel_type),
-				wide = COALESCE(NULLIF(EXCLUDED.wide,''), product_wheel_details.wide),
-				hole = COALESCE(NULLIF(EXCLUDED.hole,''), product_wheel_details.hole),
-				et = COALESCE(NULLIF(EXCLUDED.et,''), product_wheel_details.et),
-				colour = COALESCE(NULLIF(EXCLUDED.colour,''), product_wheel_details.colour),
-				nobes = COALESCE(NULLIF(EXCLUDED.nobes,''), product_wheel_details.nobes),
-				item_code = COALESCE(NULLIF(EXCLUDED.item_code,''), product_wheel_details.item_code)`,
-			id, pick(body, "merekProduk", "brand"), pick(body, "typeVelg", "wheel_type"),
+		_ = upsertWheelDetails(r.Context(), pool, id,
+			pick(body, "merekProduk", "brand"), pick(body, "typeVelg", "wheel_type"),
 			asString(body["wide"]), asString(body["hole"]), asString(body["et"]), asString(body["colour"]),
 			asString(body["nobes"]), pick(body, "kodeBarang", "item_code"))
 	}
@@ -353,11 +330,7 @@ func (h *Handler) handleUpdateProduct(w http.ResponseWriter, r *http.Request) {
 	}
 	storeID := resolveStockStore(r.Context(), pool, asString(body["store_id"]), claimStoreID, tenantFor(claim, body))
 	if storeID != "" && hasAny(body, "stok", "qty") {
-		_, _ = pool.Exec(r.Context(), `
-			INSERT INTO inventory_stocks (tenant_id, store_id, product_id, qty)
-			VALUES (NULLIF($1,'')::uuid, $2::uuid, $3::uuid, $4)
-			ON CONFLICT (store_id, product_id) DO UPDATE SET qty = EXCLUDED.qty, updated_at = now()`,
-			tenantFor(claim, body), storeID, id, asInt(firstAny(body, "stok", "qty")))
+		_ = setStockQty(r.Context(), pool, tenantFor(claim, body), storeID, id, asInt(firstAny(body, "stok", "qty")))
 	}
 	var full []byte
 	_ = pool.QueryRow(r.Context(), `SELECT row_to_json(t) FROM (SELECT p.*,

@@ -136,6 +136,12 @@ func (m *Manager) Provision(ctx context.Context, tenantID, storeID uuid.UUID, co
 		return fail(err)
 	}
 
+	// Database cabang hanya boleh berisi user milik cabang itu; user lain
+	// (mis. Administrator pusat) ikut tersalin saat copy master dan dibuang di sini.
+	if trimErr := m.TrimBranchUsers(ctx, storeID); trimErr != nil {
+		m.logger.Warn("merapikan user database cabang gagal", "store_id", storeID, "err", trimErr)
+	}
+
 	info.Status = "active"
 	m.logger.Info("database cabang siap", "store_id", storeID, "database", dbName, "mode", m.cfg.Mode)
 	return info, nil

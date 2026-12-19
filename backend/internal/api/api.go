@@ -77,6 +77,7 @@ func (h *Handler) Mount(r chi.Router) {
 	centralAdmin.Post("/admin/reset-data", h.handleResetData)
 
 	adminOnly.Route("/users", func(r chi.Router) {
+		// r.Use(h.syncUsersToBranches)
 		r.Get("/", h.handleListUsers)
 		r.Post("/", h.handleCreateUser)
 		r.Get("/{id}", h.handleGetUser)
@@ -191,6 +192,12 @@ func (h *Handler) branchPool(next http.Handler) http.Handler {
 			if err != nil || !routed || pool == nil {
 				writeError(w, http.StatusBadRequest, "branch_unavailable", "Database cabang belum siap.")
 				return
+			}
+
+			// Admin pusat tidak disalin ke database cabang; tambahkan barisnya
+			// saat ia mulai bekerja di cabang agar foreign key created_by valid.
+			if err := h.deps.Branch.EnsureActor(r.Context(), storeID, pool, claim.UserID); err != nil {
+				h.deps.Logger.Warn("siapkan user admin di cabang gagal", "store_id", storeID, "err", err)
 			}
 
 			ctx := context.WithValue(r.Context(), poolContextKey{}, pool)

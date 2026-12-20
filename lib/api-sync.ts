@@ -1266,6 +1266,21 @@ function extractCreatedId(res: unknown): string {
   return "";
 }
 
+/**
+ * Sebelumnya semua error POST/PUT diabaikan, sehingga user "tampak" tersimpan
+ * di layar tetapi hilang setelah refresh. Untuk data user tampilkan pesan
+ * dari server (mis. "Email sudah digunakan.").
+ */
+function reportSyncFailure(slice: string, action: string, err: unknown): void {
+  const message = err instanceof Error ? err.message : String(err);
+
+  console.error(`[sync] gagal ${action} ${slice}:`, err);
+
+  if (slice === "users" && typeof window !== "undefined") {
+    window.alert(`Gagal ${action} user di server: ${message}`);
+  }
+}
+
 export async function syncSliceDiff<T extends IdRecord>(
   slice: SyncSliceName,
   prev: T[],
@@ -1289,8 +1304,9 @@ export async function syncSliceDiff<T extends IdRecord>(
         if (serverId && serverId !== item.id && onIdAssigned) {
           onIdAssigned(item.id, serverId);
         }
-      } catch {
+      } catch (err) {
         // Kegagalan sync tidak menjatuhkan UI; bisa dilihat di network tab.
+        reportSyncFailure(slice, "membuat", err);
       }
     }
   }
@@ -1318,8 +1334,8 @@ export async function syncSliceDiff<T extends IdRecord>(
               body: JSON.stringify(buildPayload(slice, item, stores)),
             });
           }
-        } catch {
-          // Abaikan error sync agar UI tetap responsif.
+        } catch (err) {
+          reportSyncFailure(slice, "memperbarui", err);
         }
       }
     }
@@ -1450,8 +1466,8 @@ export async function syncRolesDiff(prev: string[], next: string[]): Promise<voi
           method: "POST",
           body: JSON.stringify({ name }),
         });
-      } catch {
-        // Abaikan error.
+      } catch (err) {
+        console.error(`[sync] gagal membuat role "${name}":`, err);
       }
     }
   }

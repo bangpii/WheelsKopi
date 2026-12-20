@@ -130,6 +130,8 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation_error", "Nama, email, username wajib diisi dan password minimal 8 karakter.")
 		return
 	}
+	input.Email = strings.TrimSpace(input.Email)
+	input.Username = strings.TrimSpace(input.Username)
 	claim, _ := claims(r)
 	roleID, err := resolveRole(r.Context(), pool, firstNonEmpty(input.RoleID, input.Role))
 	if err != nil {
@@ -641,7 +643,23 @@ func resolveRole(ctx context.Context, pool *pgxpool.Pool, value string) (string,
 		return id.String(), nil
 	}
 	var id string
-	if err := pool.QueryRow(ctx, `SELECT id FROM roles WHERE lower(name) = lower($1) LIMIT 1`, value).Scan(&id); err != nil {
+	err := pool.QueryRow(ctx, `SELECT id FROM roles WHERE lower(name) = lower($1) LIMIT 1`, value).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", err
+	}
+	// Role dibuat dari UI (mis. "Admin") tetapi POST /roles bisa gagal diam-diam
+	// atau belum selesai saat user disimpan. Buat role-nya di sini agar user
+	// tidak ditolak. Role Administrator/Owner tidak pernah dibuat otomatis.
+	if isCentralRole(value) {
+		return "", errors.New("role " + value + " tidak ditemukan")
+	}
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO roles (name, is_system) VALUES ($1, false)
+		ON CONFLICT (name) DO UPDATE SET updated_at = now()
+		RETURNING id`, value).Scan(&id); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -655,12 +673,18 @@ func resolveStore(ctx context.Context, pool *pgxpool.Pool, value string) (string
 	if id, err := uuid.Parse(value); err == nil {
 		var tenantID string
 		if err := pool.QueryRow(ctx, `SELECT COALESCE(tenant_id::text,'') FROM stores WHERE id = $1`, id).Scan(&tenantID); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return "", "", errors.New("toko dengan id tersebut belum ada di database pusat")
+			}
 			return "", "", err
 		}
 		return id.String(), tenantID, nil
 	}
 	var id, tenantID string
-	if err := pool.QueryRow(ctx, `SELECT id, COALESCE(tenant_id::text,'') FROM stores WHERE lower(store_name) = lower($1) OR lower(code) = lower($1) LIMIT 1`, value).Scan(&id, &tenantID); err != nil {
+	if err := pool.QueryRow(ctx, `SELECT id, COALESCE(tenant_id::text,'') FROM stores WHERE lower(trim(store_name)) = lower(trim($1)) OR lower(code) = lower(trim($1)) LIMIT 1`, value).Scan(&id, &tenantID); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return "", "", errors.New("toko \"" + value + "\" belum ada di database pusat")
+		}
 		return "", "", err
 	}
 	return id, tenantID, nil
@@ -696,6 +720,9 @@ func friendlyPGError(err error) string {
 	}
 	if strings.Contains(message, "users_username_key") {
 		return "Username sudah digunakan."
+	}
+	if strings.Contains(message, "users_status_check") || strings.Contains(message, "users_salary_period_check") {
+		return "Status atau periode gaji tidak valid."
 	}
 	if strings.Contains(message, "duplicate key") {
 		return "Data sudah digunakan."

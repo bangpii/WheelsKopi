@@ -239,14 +239,27 @@ async function fetchJson<T>(
       headers: headersList,
     });
   } catch (error) {
-    // Backend/laptop mati atau tunnel putus: tampilkan halaman Server Error 500.
-    redirectToServerError();
+    // Fetch bisa gagal karena halaman berpindah/refresh atau request dibatalkan,
+    // padahal server hidup. Redirect hanya bila server benar-benar tidak menjawab.
+    const aborted = error instanceof DOMException && error.name === "AbortError";
+
+    if (!aborted && !(await pingApi(4000))) {
+      // Backend/laptop mati atau tunnel putus: tampilkan halaman Server Error 500.
+      redirectToServerError();
+    }
+
     throw error;
   }
 
-  // Ngrok mengembalikan 502/503/504 saat backend di baliknya tidak hidup.
+  // Ngrok/proxy mengembalikan 502/503/504 saat backend di baliknya tidak hidup.
+  // Respons JSON berarti backend kita sendiri yang menjawab (mis. database_unready),
+  // itu error aplikasi biasa, bukan server mati.
   if (res.status === 502 || res.status === 503 || res.status === 504) {
-    redirectToServerError();
+    const isAppJson = (res.headers.get("content-type") ?? "").includes("application/json");
+
+    if (!isAppJson && !(await pingApi(4000))) {
+      redirectToServerError();
+    }
   }
 
   if (

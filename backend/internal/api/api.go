@@ -77,7 +77,7 @@ func (h *Handler) Mount(r chi.Router) {
 	centralAdmin.Post("/admin/reset-data", h.handleResetData)
 
 	adminOnly.Route("/users", func(r chi.Router) {
-		// r.Use(h.syncUsersToBranches)
+		r.Use(h.syncUsersToBranches)
 		r.Get("/", h.handleListUsers)
 		r.Post("/", h.handleCreateUser)
 		r.Get("/{id}", h.handleGetUser)

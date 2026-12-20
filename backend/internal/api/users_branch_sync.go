@@ -78,6 +78,14 @@ func (h *Handler) syncUsersToBranches(next http.Handler) http.Handler {
 		deleted := r.Method == http.MethodDelete
 
 		go func() {
+			// Panic di goroutine tidak ditangkap middleware Recoverer dan akan
+			// mematikan seluruh backend, jadi tangkap di sini.
+			defer func() {
+				if rec := recover(); rec != nil {
+					h.deps.Logger.Error("panic sinkron user ke cabang", "user_id", id, "panic", rec)
+				}
+			}()
+
 			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 			defer cancel()
 

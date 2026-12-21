@@ -15,6 +15,7 @@ import {
   readTenantBrandRaw,
   subscribeTenantBrand,
 } from "@/lib/tenant-brand";
+import { useClientMounted } from "@/lib/use-client-mounted";
 import { normalizeThemeColor } from "@/lib/tenant-theme";
 
 const noopSubscribe = () => () => {};
@@ -59,6 +60,7 @@ export function useTenant() {
   );
 
   const { stores } = useData();
+  const mounted = useClientMounted();
   const apiMode = isApiMode();
 
   const [publicTenant, setPublicTenant] = useState<{
@@ -99,6 +101,9 @@ export function useTenant() {
   );
 
   return useMemo(() => {
+    // Samakan dengan server sampai halaman selesai dipasang di browser.
+    if (!mounted) return hostTenant;
+
     const store = stores.find(
       (entry) =>
         slugifyTenantId(entry.tenantId?.trim() || entry.storeName) ===
@@ -140,5 +145,5 @@ export function useTenant() {
             : normalizeThemeColor(brand.themeColor) ?? tenant.themeColor
           : undefined,
     };
-  }, [apiMode, brandRaw, hostTenant, publicTenant, stores]);
+  }, [apiMode, brandRaw, hostTenant, mounted, publicTenant, stores]);
 }

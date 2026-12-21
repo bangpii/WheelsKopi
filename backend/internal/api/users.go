@@ -28,6 +28,8 @@ type userPayload struct {
 	TenantID     string  `json:"tenant_id"`
 	KTPFile      string  `json:"fotoKtp"`
 	KTPFileAlt   string  `json:"ktp_file"`
+	// ProfilePhoto pointer: nil = tidak diubah, "" = hapus foto.
+	ProfilePhoto *string `json:"profile_photo"`
 	Status       string  `json:"status"`
 	BaseSalary   float64 `json:"gajiPokok"`
 	SalaryPeriod string  `json:"periodeGaji"`
@@ -37,7 +39,7 @@ type userPayload struct {
 const userListSelect = `
 	u.id AS id, u.tenant_id AS tenant_id, u.store_id AS store_id, u.role_id AS role_id,
 	u.name AS name, u.email AS email, u.username AS username,
-	COALESCE(u.phone, '') AS phone, COALESCE(u.ktp_file, '') AS ktp_file, u.status AS status,
+	COALESCE(u.phone, '') AS phone, COALESCE(u.ktp_file, '') AS ktp_file, COALESCE(u.profile_photo, '') AS profile_photo, u.status AS status,
 	COALESCE(u.base_salary, 0) AS base_salary, u.salary_period AS salary_period, COALESCE(u.payday, '') AS payday,
 	COALESCE(r.name, '') AS role, COALESCE(s.store_name, '') AS store, u.created_at AS created_at, u.updated_at AS updated_at`
 
@@ -166,8 +168,8 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	var raw []byte
 	sql := `
 		WITH inserted AS (
-			INSERT INTO users (tenant_id, store_id, role_id, name, email, username, password_hash, password_encrypted, phone, ktp_file, status, base_salary, salary_period, payday)
-			VALUES (NULLIF($1,'')::uuid, NULLIF($2,'')::uuid, NULLIF($3,'')::uuid, $4, lower($5), lower($6), $7, NULLIF($8,''), NULLIF($9,''), NULLIF($10,''), $11, $12, $13, NULLIF($14,''))
+			INSERT INTO users (tenant_id, store_id, role_id, name, email, username, password_hash, password_encrypted, phone, ktp_file, status, base_salary, salary_period, payday, profile_photo)
+			VALUES (NULLIF($1,'')::uuid, NULLIF($2,'')::uuid, NULLIF($3,'')::uuid, $4, lower($5), lower($6), $7, NULLIF($8,''), NULLIF($9,''), NULLIF($10,''), $11, $12, $13, NULLIF($14,''), NULLIF($15,''))
 			RETURNING *
 		)
 		SELECT row_to_json(t) FROM (
@@ -175,7 +177,7 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 			LEFT JOIN roles r ON r.id = u.role_id
 			LEFT JOIN stores s ON s.id = u.store_id
 		) t`
-	if err := pool.QueryRow(r.Context(), sql, tenantID, storeID, roleID, input.Name, input.Email, input.Username, string(hash), encrypted, input.Phone, ktp, status, input.BaseSalary, period, input.Payday).Scan(&raw); err != nil {
+	if err := pool.QueryRow(r.Context(), sql, tenantID, storeID, roleID, input.Name, input.Email, input.Username, string(hash), encrypted, input.Phone, ktp, status, input.BaseSalary, period, input.Payday, profilePhotoValue(input.ProfilePhoto)).Scan(&raw); err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return
 	}
@@ -218,6 +220,10 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 	if ktp := firstNonEmpty(input.KTPFile, input.KTPFileAlt); ktp != "" {
 		add("ktp_file", ktp)
+	}
+	if input.ProfilePhoto != nil {
+		args = append(args, strings.TrimSpace(*input.ProfilePhoto))
+		set = append(set, "profile_photo = NULLIF($"+itoa(len(args))+", '')")
 	}
 	if input.Status != "" {
 		add("status", input.Status)
@@ -688,6 +694,14 @@ func resolveStore(ctx context.Context, pool *pgxpool.Pool, value string) (string
 		return "", "", err
 	}
 	return id, tenantID, nil
+}
+
+func profilePhotoValue(value *string) string {
+	if value == nil {
+		return ""
+	}
+
+	return strings.TrimSpace(*value)
 }
 
 func firstNonEmpty(values ...string) string {

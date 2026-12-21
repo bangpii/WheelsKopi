@@ -157,20 +157,21 @@ func (s *Service) Login(ctx context.Context, input LoginInput, meta RequestMeta)
 		return AuthResult{}, ErrInactiveUser
 	}
 
-	if !isCentralRole(user.RoleName) {
-		tenant := strings.ToLower(strings.TrimSpace(input.Tenant))
-
-		if tenant == "" || tenant == "pusat" {
+	tenant := strings.ToLower(strings.TrimSpace(input.Tenant))
+	if tenant == "" {
+		tenant = "pusat"
+	}
+	if isCentralRole(user.RoleName) {
+		// Administrator/Owner boleh login ke pusat maupun halaman cabang.
+	} else {
+		if tenant == "pusat" {
 			return AuthResult{}, ErrNotAdministrator
 		}
-
 		if !strings.EqualFold(strings.TrimSpace(user.TenantSlug), tenant) {
 			branchName, nameErr := s.repo.TenantNameBySlug(ctx, tenant)
-
 			if nameErr != nil {
 				return AuthResult{}, nameErr
 			}
-
 			return AuthResult{}, &BranchAccessError{Branch: branchName}
 		}
 	}

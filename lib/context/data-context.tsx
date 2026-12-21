@@ -542,7 +542,7 @@ function migrateAdminRoleSplitOnce() {
             ...session,
             name: matched.name,
             role: matched.role,
-            photo: matched.fotoKtp,
+            photo: matched.fotoProfile ?? "",
           }),
         );
       }

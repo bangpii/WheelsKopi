@@ -58,6 +58,7 @@ export interface LibraryCarRecord {
   id: string;
   merk: string;
   type: string;
+  noPolisi?: string;
   pcd: string;
   cb: string;
   et: string;
@@ -86,6 +87,8 @@ export interface UserRecord {
   phone: string;
   store: string;
   fotoKtp: string;
+  /** Foto profil (opsional). Kosong = avatar huruf depan nama. */
+  fotoProfile?: string;
   status: "Aktif" | "Nonaktif";
   gajiPokok: number;
   periodeGaji: "Mingguan" | "Bulanan";

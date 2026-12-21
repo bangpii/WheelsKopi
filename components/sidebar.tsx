@@ -19,13 +19,12 @@ import {
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { useCan, useIsAdministrator } from "@/lib/permissions";
+import { UserAvatar } from "@/components/user-avatar";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useTenant } from "@/lib/use-tenant";
 
 // Nomor WhatsApp support (format internasional tanpa "+" dan tanpa 0 di depan).
-const SUPPORT_WHATSAPP_URL = `https://wa.me/6281536313056?text=${encodeURIComponent(
-  "Halo, saya butuh bantuan terkait aplikasi WheelsKopi.",
-)}`;
+const SUPPORT_WHATSAPP_NUMBER = "6281536313056";
 
 interface NavSubItem {
   label: string;
@@ -135,17 +134,6 @@ interface SidebarProps {
   onNavigate?: () => void;
 }
 
-function initialsOf(name: string): string {
-  const initials = name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-
-  return initials || "?";
-}
-
 /** Id grup menu (yang punya submenu) yang berisi halaman aktif, jika ada. */
 function findActiveGroupId(pathname: string): string | undefined {
   return NAV_ITEMS.find((item) =>
@@ -162,6 +150,9 @@ export function Sidebar({ onNavigate }: SidebarProps) {
   const isAdministrator = useIsAdministrator();
   const currentUser = useCurrentUser();
   const tenant = useTenant();
+  const supportUrl = `https://wa.me/${SUPPORT_WHATSAPP_NUMBER}?text=${encodeURIComponent(
+    `Halo, saya butuh bantuan terkait aplikasi ${tenant.name}.`,
+  )}`;
   const displayName = currentUser.name || "Pengguna";
   const displayRole = currentUser.role || "—";
 
@@ -408,7 +399,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
           Tim support siap membantu operasional toko Anda.
         </p>
         <a
-          href={SUPPORT_WHATSAPP_URL}
+          href={supportUrl}
           target="_blank"
           rel="noopener noreferrer"
           className="mt-3 block w-full rounded-xl bg-primary px-3 py-2 text-center text-xs font-semibold text-primary-foreground transition-transform hover:-translate-y-0.5 active:translate-y-0"
@@ -421,9 +412,11 @@ export function Sidebar({ onNavigate }: SidebarProps) {
         type="button"
         className="flex items-center gap-3 rounded-2xl border border-border bg-card p-2.5 text-left transition-colors hover:bg-muted/60"
       >
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-xl bg-primary/10 font-display text-xs font-semibold text-primary">
-          {initialsOf(displayName)}
-        </span>
+        <UserAvatar
+          name={currentUser.name}
+          photo={currentUser.photo}
+          className="size-9 text-xs"
+        />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-sm font-semibold">
             {displayName}

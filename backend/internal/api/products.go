@@ -391,7 +391,7 @@ func (h *Handler) handleListLibraryCars(w http.ResponseWriter, r *http.Request) 
 	}
 	var raw []byte
 	sql := `SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM (
-		SELECT c.*, COALESCE((
+		SELECT c.*, COALESCE(to_jsonb(c)->>'plate_number','') AS plate_number, COALESCE((
 			SELECT json_agg(row_to_json(s)) FROM library_car_sizes s WHERE s.car_id = c.id
 		), '[]'::json) AS sizes
 		FROM library_cars c ORDER BY c.brand ASC, c.model ASC
@@ -411,7 +411,7 @@ func (h *Handler) handleGetLibraryCar(w http.ResponseWriter, r *http.Request) {
 	}
 	var raw []byte
 	sql := `SELECT row_to_json(t) FROM (
-		SELECT c.*, COALESCE((SELECT json_agg(row_to_json(s)) FROM library_car_sizes s WHERE s.car_id = c.id), '[]'::json) AS sizes
+		SELECT c.*, COALESCE(to_jsonb(c)->>'plate_number','') AS plate_number, COALESCE((SELECT json_agg(row_to_json(s)) FROM library_car_sizes s WHERE s.car_id = c.id), '[]'::json) AS sizes
 		FROM library_cars c WHERE c.id = $1::uuid
 	) t`
 	if err := pool.QueryRow(r.Context(), sql, chi.URLParam(r, "id")).Scan(&raw); err != nil {
@@ -451,9 +451,9 @@ func (h *Handler) handleCreateLibraryCar(w http.ResponseWriter, r *http.Request)
 	defer tx.Rollback(r.Context())
 	var carID string
 	if err := tx.QueryRow(r.Context(), `
-		INSERT INTO library_cars (tenant_id, brand, model, pcd, cb, et)
-		VALUES (NULLIF($1,'')::uuid, $2, $3, NULLIF($4,''), NULLIF($5,''), NULLIF($6,''))
-		RETURNING id`, tenantFor(claim, body), brand, model, asString(body["pcd"]), asString(body["cb"]), asString(body["et"])).Scan(&carID); err != nil {
+		INSERT INTO library_cars (tenant_id, brand, model, pcd, cb, et, plate_number)
+		VALUES (NULLIF($1,'')::uuid, $2, $3, NULLIF($4,''), NULLIF($5,''), NULLIF($6,''), NULLIF($7,''))
+		RETURNING id`, tenantFor(claim, body), brand, model, asString(body["pcd"]), asString(body["cb"]), asString(body["et"]), pick(body, "plate_number", "noPolisi", "no_polisi")).Scan(&carID); err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 		return
 	}
@@ -489,7 +489,7 @@ func (h *Handler) handleUpdateLibraryCar(w http.ResponseWriter, r *http.Request)
 	for _, item := range []struct {
 		column string
 		keys   []string
-	}{{"brand", []string{"merk", "brand"}}, {"model", []string{"type", "model"}}, {"pcd", []string{"pcd"}}, {"cb", []string{"cb"}}, {"et", []string{"et"}}} {
+	}{{"brand", []string{"merk", "brand"}}, {"model", []string{"type", "model"}}, {"pcd", []string{"pcd"}}, {"cb", []string{"cb"}}, {"et", []string{"et"}}, {"plate_number", []string{"plate_number", "noPolisi", "no_polisi"}}} {
 		if value := pick(body, item.keys...); value != "" {
 			args = append(args, value)
 			set = append(set, item.column+" = $"+itoa(len(args)))

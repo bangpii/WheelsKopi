@@ -54,6 +54,7 @@ type User struct {
 	PasswordEncrypted string
 	Phone             string
 	KTPFile           string
+	ProfilePhoto      string
 	Status            string
 	RoleName          string
 	StoreName         string
@@ -87,7 +88,7 @@ func (u User) DTO() UserDTO {
 		StoreID:  u.StoreID,
 		Tenant:   u.TenantSlug,
 		TenantID: u.TenantID,
-		Photo:    u.KTPFile,
+		Photo:    u.ProfilePhoto,
 		Status:   u.Status,
 	}
 }

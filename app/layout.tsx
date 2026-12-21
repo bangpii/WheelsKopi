@@ -27,6 +27,11 @@ export const metadata: Metadata = {
   title: "WheelsKopi | ERP Dashboard",
   description:
     "Sistem ERP WheelsKopi untuk manajemen stok ban, penjualan, transaksi, pelanggan, dan supplier.",
+  icons: {
+    icon: "/logo.png",
+    shortcut: "/logo.png",
+    apple: "/logo.png",
+  },
 };
 
 const themeInitScript = `

@@ -140,21 +140,76 @@ func (h *Handler) syncMasterWrite(r *http.Request, table, id string, deleted boo
 
 	for _, ref := range refs {
 		if central {
-			if err := h.deps.Branch.PropagateCentralRowTo(ctx, ref.Table, ref.Key, deleted, targets); err != nil {
+			// Pusat mode "Semua Cabang" (tanpa target spesifik) => sebarkan ke semua cabang aktif.
+			// Ini memenuhi aturan: tambah/edit/hapus dari pusat semua-cabang berlaku ke semua cabang.
+			scopeTargets := targets
+			if len(scopeTargets) == 0 {
+				scopeTargets = h.allActiveBranchStoreIDs(ctx)
+			}
+			if err := h.deps.Branch.PropagateCentralRowTo(ctx, ref.Table, ref.Key, deleted, scopeTargets); err != nil {
 				h.deps.Logger.Warn("propagasi pusat gagal", "table", ref.Table, "id", ref.Key, "err", err)
 			}
 		} else if storeID != uuid.Nil {
-			if err := h.deps.Branch.PropagateBranchRow(ctx, storeID, ref.Table, ref.Key, deleted); err != nil {
-				h.deps.Logger.Warn("propagasi cabang gagal", "table", ref.Table, "id", ref.Key, "err", err)
+			// Cabang tidak mengirim master write langsung ke pusat; pusat memantau lewat branchsync pull.
+			_ = storeID
+		}
+	}
+}
+
+func (h *Handler) allActiveBranchStoreIDs(ctx context.Context) []uuid.UUID {
+	if h == nil || h.deps.DB == nil {
+		return nil
+	}
+	rows, err := h.deps.DB.Pool().Query(ctx, `
+		SELECT s.id
+		FROM stores s
+		LEFT JOIN tenants t ON t.id = s.tenant_id
+		WHERE COALESCE(t.slug, '') <> 'pusat' AND COALESCE(s.status, 'ACTIVE') = 'ACTIVE'
+		ORDER BY s.created_at ASC`)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	out := make([]uuid.UUID, 0)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err == nil {
+			if parsed, pErr := uuid.Parse(id); pErr == nil {
+				out = append(out, parsed)
 			}
 		}
 	}
+	return out
 }
 
 func (h *Handler) masterScopeTargets(ctx context.Context, pool *pgxpool.Pool, scope string) []uuid.UUID {
 	scope = strings.TrimSpace(scope)
 	if scope == "" || pool == nil {
 		return nil
+	}
+	// "all"/"semua" dari pusat = propagate ke semua cabang aktif.
+	lower := strings.ToLower(scope)
+	if lower == "all" || lower == "semua" || lower == "semua cabang" || lower == "pusat" || lower == "all branches" {
+		rows, err := pool.Query(ctx, `
+			SELECT s.id
+			FROM stores s
+			LEFT JOIN tenants t ON t.id = s.tenant_id
+			WHERE COALESCE(t.slug, '') <> 'pusat' AND COALESCE(s.status, 'ACTIVE') = 'ACTIVE'
+			ORDER BY s.created_at ASC`)
+		if err != nil {
+			return nil
+		}
+		defer rows.Close()
+		out := make([]uuid.UUID, 0)
+		for rows.Next() {
+			var id string
+			if err := rows.Scan(&id); err == nil {
+				if parsed, pErr := uuid.Parse(id); pErr == nil {
+					out = append(out, parsed)
+				}
+			}
+		}
+		return out
 	}
 	if id, err := uuid.Parse(scope); err == nil {
 		return []uuid.UUID{id}

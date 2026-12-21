@@ -10,6 +10,8 @@ export const news: NewsItem[] = [];
 
 export interface CustomerRecord {
   id: string;
+  storeId?: string;
+  store?: string;
   name: string;
   phone: string;
   email: string;

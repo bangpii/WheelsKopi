@@ -100,6 +100,7 @@ export function mapUserFromApi(row: RawRecord): UserRecord {
     phone: str(row.phone),
     store: str(row.store_name ?? row.store),
     fotoKtp: str(row.ktp_file ?? row.fotoKtp),
+    fotoProfile: str(row.profile_photo ?? row.fotoProfile),
     status: status === "Nonaktif" ? "Nonaktif" : "Aktif",
     gajiPokok: num(row.base_salary ?? row.gajiPokok),
     periodeGaji: period === "Mingguan" ? "Mingguan" : "Bulanan",
@@ -123,15 +124,20 @@ export function mapSupplierFromApi(row: RawRecord): SupplierRecord {
   };
 }
 
-export function mapCustomerFromApi(row: RawRecord): CustomerRecord {
+export function mapCustomerFromApi(row: RawRecord, storeNameById: Map<string, string> = new Map()): CustomerRecord {
+  const storeId = str(row.store_id);
+  const rawType = str(row.customer_type_name ?? row.customer_type ?? row.type ?? "");
+  const type = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawType) ? "" : (rawType || "Reguler");
   return {
     id: str(row.id),
+    storeId,
+    store: str(row.store_name ?? row.store ?? row.tenant_name) || storeNameById.get(storeId) || "",
     name: str(row.name),
     phone: str(row.phone),
     email: str(row.email),
     address: str(row.address),
     city: str(row.city),
-    type: str(row.customer_type_name ?? row.type ?? "Reguler"),
+    type,
     createdAt: dateSlice(row.created_at),
     history: [],
   };
@@ -165,6 +171,7 @@ export function mapLibraryCarFromApi(row: RawRecord): LibraryCarRecord {
     id: str(row.id),
     merk: str(row.brand ?? row.merk),
     type: str(row.model ?? row.type),
+    noPolisi: str(row.plate_number ?? row.no_polisi ?? row.noPolisi),
     pcd: str(row.pcd),
     cb: str(row.cb),
     et: str(row.et),
@@ -402,31 +409,51 @@ export function mapSelloutFromApi(row: RawRecord): SelloutRecord {
     statusRaw === "Siap Invoice" || statusRaw === "Sudah Invoice"
       ? statusRaw
       : "Menunggu Approval";
-  const items: SelloutItem[] = arr(row.items).map((it) => ({
-    productId: str(it.product_id ?? it.productId),
-    name: str(it.name ?? it.product_name),
-    qty: num(it.qty, 1),
-    price: num(it.price),
-  }));
+  const section = (row.section && typeof row.section === "object" ? (row.section as RawRecord) : {}) as RawRecord;
+  const items: SelloutItem[] = [
+    ...arr(row.items).map((it) => ({
+      productId: str(it.product_id ?? it.productId),
+      name: str(it.name ?? it.product_name),
+      qty: num(it.qty, 1),
+      price: num(it.price),
+      kind: (str(it.item_kind) === "jasa" ? "jasa" : "barang") as "jasa" | "barang",
+      note: str(it.note) || undefined,
+    })),
+    ...arr(row.services).map((it) => ({
+      productId: str(it.service_id ?? it.productId),
+      name: str(it.name ?? it.service_name),
+      qty: num(it.qty, 1),
+      price: num(it.price),
+      kind: "jasa" as const,
+      note: str(it.note) || undefined,
+    })),
+  ];
 
   return {
     id: str(row.id),
-    number: str(row.number),
+    number: str(row.number ?? row.bon_number),
     date: dateSlice(row.sellout_date ?? row.created_at),
     dateISO: dateSlice(row.sellout_date ?? row.created_at),
     paymentMethod: str(row.payment_name ?? row.payment_method) || undefined,
+    paymentKind: (str(row.payment_kind) as SelloutRecord["paymentKind"]) || undefined,
     customer: str(row.customer_name ?? row.customer),
+    phone: str(row.customer_phone ?? section.phone ?? row.phone) || undefined,
     description: str(row.description),
-    car: str(row.car),
-    licensePlate: str(row.license_plate),
+    workDescription: str(row.work_description) || undefined,
+    car: str(row.car_text ?? row.car ?? row.merek),
+    licensePlate: str(row.license_plate ?? row.platNomor),
+    unit: str(row.unit_text ?? row.unit) || undefined,
     store: str(row.store_name ?? row.store),
     items,
     total: num(row.total),
-    discount: num(row.discount) || undefined,
+    discount: num(row.discount_amount ?? row.discount) || undefined,
+    debitAmount: num(row.debit_amount) || undefined,
+    kreditAmount: num(row.kredit_amount) || undefined,
     status,
     mechanicStatus: mapMechanicStatus(row.mechanic_status),
     mechanicStartedAt: str(row.mechanic_started_at) || undefined,
     mechanicFinishedAt: str(row.mechanic_finished_at) || undefined,
+    isValidated: bool(row.is_validated),
     createdAt: dateSlice(row.created_at),
     history: [],
   };
@@ -601,7 +628,7 @@ export async function fetchAllApiData(): Promise<ApiHydratedPayload> {
     rolePermissions,
     users: rawUsers.map(mapUserFromApi),
     suppliers: rawSuppliers.map(mapSupplierFromApi),
-    customers: rawCustomers.map(mapCustomerFromApi),
+    customers: rawCustomers.map((row) => mapCustomerFromApi(row, storeNameById)),
     payments: rawPayments.map(mapPaymentFromApi),
     services: rawServices.map(mapServiceFromApi),
     libraryCars: rawCars.map(mapLibraryCarFromApi),
@@ -771,9 +798,11 @@ export async function loadApiSlices(
       case "suppliers":
         onPart({ suppliers: rows.map(mapSupplierFromApi) });
         return;
-      case "customers":
-        onPart({ customers: rows.map(mapCustomerFromApi) });
+      case "customers": {
+        const storeNames = await storeNameById();
+        onPart({ customers: rows.map((row) => mapCustomerFromApi(row, storeNames)) });
         return;
+      }
       case "payments":
         onPart({ payments: rows.map(mapPaymentFromApi) });
         return;
@@ -959,6 +988,8 @@ function buildPayload(
         store: u.store,
         store_id: storeIdByName(stores, u.store),
         ktp_file: u.fotoKtp,
+        // Hanya kirim bila datanya ada, agar update lain tidak menghapus foto.
+        ...(u.fotoProfile !== undefined ? { profile_photo: u.fotoProfile } : {}),
         status: u.status,
         // Nama key harus sama dengan json tag backend (userPayload di users.go).
         gajiPokok: u.gajiPokok,
@@ -1003,6 +1034,8 @@ function buildPayload(
       return {
         merk: lc.merk,
         type: lc.type,
+        noPolisi: lc.noPolisi ?? "",
+        plate_number: lc.noPolisi ?? "",
         pcd: lc.pcd,
         cb: lc.cb,
         et: lc.et,
@@ -1123,19 +1156,33 @@ function buildPayload(
       const s = item as SelloutRecord;
       return {
         number: s.number,
+        sellout_kind: (s.number || "").startsWith("K") || s.number === "" ? "umum" : "others-velg",
         customer_name: s.customer,
+        customer_phone: s.phone ?? "",
         description: s.description,
-        car: s.car,
+        work_description: s.workDescription ?? "",
+        car_text: s.car,
         license_plate: s.licensePlate,
+        unit_text: s.unit ?? "",
         store_id: storeIdByName(stores, s.store),
+        sellout_date: s.dateISO ?? "",
+        // id-ID menulis jam sebagai "09.21", database butuh "09:21".
+        sellout_time: (s.time ?? "").replace(".", ":"),
+        mechanic_status: s.mechanicStatus ?? "",
         payment_method: s.paymentMethod ?? "",
-        discount: s.discount ?? 0,
+        payment_kind: s.paymentKind ?? "",
+        discount_amount: s.discount ?? 0,
+        debit_amount: s.debitAmount ?? 0,
+        kredit_amount: s.kreditAmount ?? 0,
         status: s.status,
+        is_validated: Boolean(s.isValidated),
         items: s.items.map((it) => ({
           product_id: isUuid(it.productId) ? it.productId : undefined,
           name: it.name,
           qty: it.qty,
           price: it.price,
+          item_kind: it.kind ?? "barang",
+          note: it.note ?? "",
         })),
       };
     }
@@ -1224,7 +1271,7 @@ const SUPPORTS_PUT: Record<SyncSliceName, boolean> = {
   products: true,
   purchaseOrders: true,
   receipts: true,
-  sellouts: false,
+  sellouts: true,
   movements: false,
   trades: false,
   dailySpends: true,
@@ -1244,7 +1291,7 @@ const SUPPORTS_DELETE: Record<SyncSliceName, boolean> = {
   products: true,
   purchaseOrders: true,
   receipts: true,
-  sellouts: false,
+  sellouts: true,
   movements: false,
   trades: false,
   dailySpends: true,
@@ -1276,8 +1323,10 @@ function reportSyncFailure(slice: string, action: string, err: unknown): void {
 
   console.error(`[sync] gagal ${action} ${slice}:`, err);
 
-  if (slice === "users" && typeof window !== "undefined") {
-    window.alert(`Gagal ${action} user di server: ${message}`);
+  if ((slice === "users" || slice === "sellouts") && typeof window !== "undefined") {
+    const label = slice === "users" ? "user" : "sellout";
+
+    window.alert(`Gagal ${action} ${label} di server: ${message}`);
   }
 }
 
@@ -1349,8 +1398,9 @@ export async function syncSliceDiff<T extends IdRecord>(
           const branchScope = "branchScope" in old ? String((old as { branchScope?: string }).branchScope ?? "") : "";
           const suffix = branchScope ? `?branch_scope=${encodeURIComponent(branchScope)}` : "";
           await fetchJson<unknown>(`${endpoint}/${old.id}${suffix}`, { method: "DELETE" });
-        } catch {
-          // Abaikan error sync agar UI tetap responsif.
+        } catch (err) {
+          // UI tetap responsif; untuk sellout user diberi tahu bila gagal.
+          reportSyncFailure(slice, "menghapus", err);
         }
       }
     }

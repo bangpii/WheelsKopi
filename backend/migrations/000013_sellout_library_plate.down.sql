@@ -1,0 +1,14 @@
+DROP INDEX IF EXISTS idx_sellouts_store_date;
+DROP INDEX IF EXISTS idx_sellouts_bon_number;
+ALTER TABLE sellout_items DROP COLUMN IF EXISTS note;
+ALTER TABLE sellout_items DROP COLUMN IF EXISTS item_kind;
+ALTER TABLE sellouts DROP COLUMN IF EXISTS validated_by;
+ALTER TABLE sellouts DROP COLUMN IF EXISTS validated_at;
+ALTER TABLE sellouts DROP COLUMN IF EXISTS is_validated;
+ALTER TABLE sellouts DROP COLUMN IF EXISTS payment_kind;
+ALTER TABLE sellouts DROP COLUMN IF EXISTS kredit_amount;
+ALTER TABLE sellouts DROP COLUMN IF EXISTS debit_amount;
+ALTER TABLE sellouts DROP COLUMN IF EXISTS unit_text;
+ALTER TABLE sellouts DROP COLUMN IF EXISTS work_description;
+ALTER TABLE sellouts DROP COLUMN IF EXISTS bon_number;
+ALTER TABLE library_cars DROP COLUMN IF EXISTS plate_number;

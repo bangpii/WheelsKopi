@@ -32,6 +32,8 @@ func (h *Handler) mountTransactions(r chi.Router) {
 		r.Post("/sellouts", h.handleCreateSellout)
 		r.Get("/sellouts", h.handleListSellouts)
 		r.Get("/sellouts/{id}", h.handleGetSellout)
+		r.Put("/sellouts/{id}", h.handleUpdateSellout)
+		r.Delete("/sellouts/{id}", h.handleDeleteSellout)
 		r.Post("/movements", h.handleCreateMovement)
 		r.Get("/movements", h.handleListMovements)
 		r.Post("/trades", h.handleCreateTrade)
@@ -373,12 +375,20 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(r.Context())
 
-	number := firstNonEmpty(asString(body["number"]), asString(body["sellout_number"]))
+	number := firstNonEmpty(asString(body["number"]), asString(body["sellout_number"]), asString(body["bon_number"]), asString(body["codeBon"]))
 	if number == "" {
-		number, err = documentNumber(r.Context(), tx, tenantFor(claim, body), "sellout", "SL")
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "number_failed", err.Error())
-			return
+		prefix := "K"
+		if strings.EqualFold(strings.TrimSpace(pick(body, "sellout_kind", "kind", "kategori")), "others-velg") {
+			prefix = ""
+		}
+		// Cari nomor terakhir sederhana.
+		var maxNum int
+		_ = tx.QueryRow(r.Context(), `SELECT COALESCE(MAX((regexp_replace(number,'[^0-9]','','g'))::int),0) FROM sellouts WHERE number LIKE $1`, prefix+"%").Scan(&maxNum)
+		next := maxNum + 1
+		if prefix == "" {
+			number = fmt.Sprintf("%05d", next)
+		} else {
+			number = fmt.Sprintf("%s%04d", prefix, next)
 		}
 	}
 	customerID, err := ensureCustomer(r.Context(), tx, tenantFor(claim, body), body)
@@ -387,12 +397,21 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	vehicleID, _ := resolveVehicle(r.Context(), tx, tenantFor(claim, body), body)
+	// Frontend mengirim nama metode bayar, bukan id.
+	paymentID := asString(body["payment_id"])
+	if paymentID == "" {
+		paymentID, err = paymentIDByName(r.Context(), tx, asString(body["payment_method"]))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+			return
+		}
+	}
 	var sectionID string
 	if err := tx.QueryRow(r.Context(), `
 		INSERT INTO sellout_sections (store_id, customer_id, payment_id, discount_id, mechanic_id, vehicle_id, community_id, created_by)
 		VALUES (NULLIF($1,'')::uuid, NULLIF($2,'')::uuid, NULLIF($3,'')::uuid, NULLIF($4,'')::uuid, NULLIF($5,'')::uuid, NULLIF($6,'')::uuid, NULLIF($7,'')::uuid, NULLIF($8,'')::uuid)
 		RETURNING id`,
-		storeID, customerID, asString(body["payment_id"]), asString(body["discount_id"]), asString(body["mechanic_id"]),
+		storeID, customerID, paymentID, asString(body["discount_id"]), asString(body["mechanic_id"]),
 		vehicleID, asString(body["community_id"]), claim.UserID).Scan(&sectionID); err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 		return
@@ -406,6 +425,8 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		price     float64
 		discount  float64
 		subtotal  float64
+		kind      string
+		note      string
 	}
 	lines := make([]line, 0, len(items))
 	for index, item := range items {
@@ -425,7 +446,8 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 			total = price*float64(qty) - discount
 		}
 		subtotal += total
-		lines = append(lines, line{productID, name, qty, price, discount, total})
+		kind := firstNonEmpty(asString(item["item_kind"]), "barang")
+		lines = append(lines, line{productID, name, qty, price, discount, total, kind, asString(item["note"])})
 	}
 	serviceSubtotal := 0.0
 	for _, item := range services {
@@ -441,27 +463,38 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 	if total < 0 {
 		total = 0
 	}
+	paymentKind := strings.ToLower(firstNonEmpty(asString(body["payment_kind"]), asString(body["paymentKind"])))
+	debitAmount := asFloat(firstAny(body, "debit_amount", "debitAmount"))
+	kreditAmount := asFloat(firstAny(body, "kredit_amount", "kreditAmount"))
+	if paymentKind == "debit" || paymentKind == "tf" {
+		if debitAmount == 0 { debitAmount = total }
+		kreditAmount = 0
+	} else if paymentKind == "kredit" || paymentKind == "cash" {
+		if kreditAmount == 0 { kreditAmount = total }
+		debitAmount = 0
+	}
 	var selloutID string
 	if err := tx.QueryRow(r.Context(), `
-		INSERT INTO sellouts (tenant_id, section_id, number, sellout_date, sellout_time, description, car_text, license_plate,
-			subtotal, discount_amount, total, status, mechanic_status, notes)
-		VALUES (NULLIF($1,'')::uuid, $2::uuid, $3, COALESCE(NULLIF($4,'')::date, CURRENT_DATE), NULLIF($5,'')::time,
-			NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), $9, $10, $11, $12, $13, NULLIF($14,''))
+		INSERT INTO sellouts (tenant_id, section_id, number, bon_number, sellout_date, sellout_time, description, work_description, car_text, license_plate, unit_text,
+			subtotal, discount_amount, total, debit_amount, kredit_amount, payment_kind, status, mechanic_status, notes, is_validated, validated_at)
+		VALUES (NULLIF($1,'')::uuid, $2::uuid, $3, $3, COALESCE(NULLIF($4,'')::date, CURRENT_DATE), NULLIF($5,'')::time,
+			NULLIF($6,''), NULLIF($7,''), NULLIF($8,''), NULLIF($9,''), NULLIF($10,''), $11, $12, $13, $14, $15, NULLIF($16,''), $17, $18, NULLIF($19,''), $20, CASE WHEN $20 THEN now() ELSE NULL END)
 		RETURNING id`,
 		tenantFor(claim, body), sectionID, number, asString(body["sellout_date"]), asString(body["sellout_time"]),
-		asString(body["description"]), pick(body, "car_text", "mobil"), pick(body, "license_plate", "platNomor"),
-		subtotal, discountAmount, total, firstNonEmpty(asString(body["status"]), "Menunggu Approval"),
-		firstNonEmpty(asString(body["mechanic_status"]), "Menunggu"), asString(body["notes"])).Scan(&selloutID); err != nil {
+		asString(body["description"]), pick(body, "work_description", "workDescription", "keterangan"), pick(body, "car_text", "mobil", "merek"), pick(body, "license_plate", "platNomor", "noPolisi"), pick(body, "unit_text", "unit"),
+		subtotal, discountAmount, total, debitAmount, kreditAmount, paymentKind,
+		firstNonEmpty(asString(body["status"]), "Menunggu Approval"),
+		firstNonEmpty(asString(body["mechanic_status"]), "Menunggu"), asString(body["notes"]), asBool(body["is_validated"])).Scan(&selloutID); err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return
 	}
 	for _, item := range lines {
-		if _, err := tx.Exec(r.Context(), `INSERT INTO sellout_items (sellout_id, product_id, name, qty, price, discount, subtotal) VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, $6, $7)`,
-			selloutID, item.productID, item.name, item.qty, item.price, item.discount, item.subtotal); err != nil {
+		if _, err := tx.Exec(r.Context(), `INSERT INTO sellout_items (sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note) VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, $6, $7, $8, NULLIF($9,''))`,
+			selloutID, item.productID, item.name, item.qty, item.price, item.discount, item.subtotal, item.kind, item.note); err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 			return
 		}
-		if item.productID != "" {
+		if item.productID != "" && item.kind != "jasa" {
 			if err := adjustStock(r.Context(), tx, tenantFor(claim, body), storeID, item.productID, -item.qty, number, claim.UserID, "Penjualan sellout", true); err != nil {
 				writeError(w, http.StatusInternalServerError, "stock_failed", err.Error())
 				return
@@ -474,8 +507,9 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 			qty = 1
 		}
 		price := asFloat(firstAny(item, "price", "harga"))
-		_, err := tx.Exec(r.Context(), `INSERT INTO sellout_services (sellout_id, service_id, name, qty, price, subtotal) VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, $6)`,
-			selloutID, asString(item["service_id"]), firstNonEmpty(pick(item, "name", "namaJasa"), "Jasa"), qty, price, price*float64(qty))
+		name := firstNonEmpty(pick(item, "name", "namaJasa"), "Jasa")
+		_, err := tx.Exec(r.Context(), `INSERT INTO sellout_items (sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note) VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 0, $6, 'jasa', NULLIF($7,''))`,
+			selloutID, asString(item["product_id"]), name, qty, price, price*float64(qty), asString(item["note"]))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 			return
@@ -487,10 +521,6 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 	}
 	h.broadcast("transactions.sellout.created", map[string]string{"id": selloutID})
 	writeJSON(w, http.StatusCreated, map[string]any{"id": selloutID, "number": number})
-}
-
-func (h *Handler) handleListSellouts(w http.ResponseWriter, r *http.Request) {
-	h.listTransactionTable(w, r, "sellouts", "sellout_date")
 }
 
 func (h *Handler) handleGetSellout(w http.ResponseWriter, r *http.Request) {

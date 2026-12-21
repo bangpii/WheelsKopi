@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Eye, Pencil, Plus, Search, Trash2, UserRound, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { customerTypes, type CustomerRecord } from "@/lib/warehouse-data";
@@ -10,6 +10,7 @@ import { useBranchOptions } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
+
 
 const PAGE_SIZE = 8;
 
@@ -43,18 +44,26 @@ export default function CustomersPage() {
 
   const branchOptions = useBranchOptions();
 
-  const keyword = search.trim().toLowerCase();
+  const typeOptions = useMemo(() => {
+    const values = new Set(customerTypes);
+    for (const c of customers) {
+      const t = (c.type || "").trim();
+      if (t && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t)) values.add(t);
+    }
+    return Array.from(values);
+  }, [customers]);
 
-  const filtered = customers.filter(
-    (customer) => {
-      const matchSearch = keyword.length === 0 ||
-        customer.name.toLowerCase().includes(keyword) ||
-        customer.phone.toLowerCase().includes(keyword) ||
-        customer.city.toLowerCase().includes(keyword);
-      const matchBranch = branch === "All";
-      return matchSearch && matchBranch;
-    },
-  );
+  const keyword = search.trim().toLowerCase();
+  const filtered = customers.filter((customer) => {
+    const matchSearch = keyword.length === 0 ||
+      customer.name.toLowerCase().includes(keyword) ||
+      customer.phone.toLowerCase().includes(keyword) ||
+      customer.city.toLowerCase().includes(keyword);
+    const storeValue = (customer.store || "").trim();
+    // "Semua Cabang" tampilkan semua; filter cabang spesifik hanya yang cocok.
+    const matchBranch = branch === "All" ? true : storeValue === branch;
+    return matchSearch && matchBranch;
+  });
   const { page: currentPage, rows: pagedCustomers } = paginateRows(filtered, page, PAGE_SIZE);
 
   const openCreate = () => {
@@ -166,6 +175,7 @@ export default function CustomersPage() {
               <thead className="border-b border-border bg-muted/40">
                 <tr>
                   <th className={thClass}>Customer</th>
+                  <th className={thClass}>Cabang</th>
                   <th className={thClass}>Tipe</th>
                   <th className={thClass}>Kontak</th>
                   <th className={thClass}>Kota</th>
@@ -177,7 +187,7 @@ export default function CustomersPage() {
               <tbody className="divide-y divide-border/70">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="px-6 py-16 text-center text-sm text-muted-foreground">
+                    <td colSpan={8} className="px-6 py-16 text-center text-sm text-muted-foreground">
                       Belum ada customer yang cocok.
                     </td>
                   </tr>
@@ -191,13 +201,14 @@ export default function CustomersPage() {
                           </span>
                           <div>
                             <p className="font-medium">{customer.name}</p>
-                            <p className="mt-0.5 font-mono text-[11px] text-muted-foreground">{customer.id}</p>
+                            <p className="mt-0.5 text-[11px] text-muted-foreground">{customer.phone || "-"}</p>
                           </div>
                         </div>
                       </td>
+                      <td className={`${tdClass} text-muted-foreground`}>{customer.store || "-"}</td>
                       <td className={tdClass}>
                         <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-[10px] font-medium">
-                          {customer.type}
+                          {customer.type || "-"}
                         </span>
                       </td>
                       <td className={tdClass}>
@@ -266,8 +277,8 @@ export default function CustomersPage() {
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Tipe</span>
                   <select value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })} className={fieldClass}>
-                    {customerTypes.map((type) => (
-                      <option key={type}>{type}</option>
+                    {typeOptions.map((type) => (
+                      <option key={type} value={type}>{type}</option>
                     ))}
                   </select>
                 </label>

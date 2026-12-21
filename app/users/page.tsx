@@ -17,6 +17,7 @@ import { AppShell } from "@/components/app-shell";
 import { GlowCard } from "@/components/glow-card";
 import { useData } from "@/lib/context/data-context";
 import { useCan, useIsAdministrator } from "@/lib/permissions";
+import { UserAvatar } from "@/components/user-avatar";
 import { ADMIN_ROLE, OWNER_ROLE, hasFullAccessRole } from "@/lib/auth";
 import { isBackdropClick } from "@/lib/modal";
 import { ApiError, isApiMode, revealUserPassword, uploadMedia } from "@/lib/api";
@@ -35,6 +36,7 @@ interface UserFormData {
   phone: string;
   store: string;
   fotoKtp: string;
+  fotoProfile: string;
   status: "Aktif" | "Nonaktif";
   gajiPokok: string;
   periodeGaji: "Mingguan" | "Bulanan";
@@ -59,10 +61,10 @@ function fileToDataUrl(file: File) {
   });
 }
 
-async function compressImageToDataUrl(file: File) {
+async function compressImageToDataUrl(file: File, startMaxSide = 1200, label = "KTP") {
   try {
     const bitmap = await createImageBitmap(file);
-    let maxSide = 1200;
+    let maxSide = startMaxSide;
     let quality = 0.75;
 
     for (let attempt = 0; attempt < 6; attempt += 1) {
@@ -100,7 +102,7 @@ async function compressImageToDataUrl(file: File) {
   const raw = await fileToDataUrl(file);
 
   if (raw.length > 1_000_000) {
-    throw new Error("Ukuran foto KTP terlalu besar. Gunakan foto di bawah 1 MB.");
+    throw new Error(`Ukuran foto ${label} terlalu besar. Gunakan foto di bawah 1 MB.`);
   }
 
   return raw;
@@ -141,7 +143,7 @@ export default function UsersPage() {
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
-  const [ktpFile, setKtpFile] = useState<File | null>(null);
+  const [profileFile, setProfileFile] = useState<File | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [pwModalUser, setPwModalUser] = useState<User | null>(null);
   const [adminPw, setAdminPw] = useState("");
@@ -158,6 +160,7 @@ export default function UsersPage() {
     phone: "",
     store: defaultStore,
     fotoKtp: "",
+    fotoProfile: "",
     status: "Aktif",
     gajiPokok: "0",
     periodeGaji: "Bulanan",
@@ -187,7 +190,7 @@ export default function UsersPage() {
       : assignableStoreNames;
 
   const resetUserForm = () => {
-    setKtpFile(null);
+    setProfileFile(null);
     setFormData({
       name: "",
       email: "",
@@ -197,6 +200,7 @@ export default function UsersPage() {
       phone: "",
       store: defaultStore,
       fotoKtp: "",
+    fotoProfile: "",
       status: "Aktif",
       gajiPokok: "0",
       periodeGaji: "Bulanan",
@@ -223,7 +227,7 @@ export default function UsersPage() {
   const handleEditClick = (user: User) => {
     keepDraft.current = false;
     setEditingUser(user);
-    setKtpFile(null);
+    setProfileFile(null);
     setFormData({
       name: user.name,
       email: user.email,
@@ -233,6 +237,7 @@ export default function UsersPage() {
       phone: user.phone,
       store: user.store ?? defaultStore,
       fotoKtp: user.fotoKtp,
+      fotoProfile: user.fotoProfile ?? "",
       status: user.status,
       gajiPokok: String(user.gajiPokok ?? 0),
       periodeGaji: user.periodeGaji ?? "Bulanan",
@@ -302,30 +307,30 @@ export default function UsersPage() {
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    let fotoKtp = formData.fotoKtp;
+    // Foto KTP tidak lagi diinput di form; data KTP lama tetap dibawa apa adanya.
+    const fotoKtp = formData.fotoKtp;
 
-    if (ktpFile) {
+    let fotoProfile = formData.fotoProfile;
+
+    if (profileFile) {
       setIsSaving(true);
 
       try {
         if (isApiMode()) {
           try {
-            fotoKtp = await uploadMedia(ktpFile);
+            fotoProfile = await uploadMedia(profileFile);
           } catch (err) {
-            console.warn(
-              "Upload Cloudinary gagal, memakai data URL sementara.",
-              err,
-            );
-            fotoKtp = await compressImageToDataUrl(ktpFile);
+            console.warn("Upload foto profil gagal, memakai data URL sementara.", err);
+            fotoProfile = await compressImageToDataUrl(profileFile, 480, "profil");
           }
         } else {
-          fotoKtp = await compressImageToDataUrl(ktpFile);
+          fotoProfile = await compressImageToDataUrl(profileFile, 480, "profil");
         }
       } catch (err) {
         alert(
           err instanceof Error
-            ? `Gagal upload foto KTP: ${err.message}`
-            : "Gagal upload foto KTP.",
+            ? `Gagal upload foto profil: ${err.message}`
+            : "Gagal upload foto profil.",
         );
         setIsSaving(false);
 
@@ -333,8 +338,8 @@ export default function UsersPage() {
       } finally {
         setIsSaving(false);
       }
-    } else if (!isStoredKtpUrl(fotoKtp)) {
-      fotoKtp = "";
+    } else if (!isStoredKtpUrl(fotoProfile)) {
+      fotoProfile = "";
     }
 
     const salary = {
@@ -355,6 +360,7 @@ export default function UsersPage() {
         ...editingUser,
         ...formData,
         fotoKtp,
+        fotoProfile,
         role,
         store: hasFullAccessRole(role) ? pusatStoreName : formData.store,
         ...salary,
@@ -367,6 +373,7 @@ export default function UsersPage() {
         id: `USR-${Date.now()}`,
         ...formData,
         fotoKtp,
+        fotoProfile,
         role,
         store: hasFullAccessRole(role) ? pusatStoreName : formData.store,
         ...salary,
@@ -376,7 +383,7 @@ export default function UsersPage() {
     }
 
     keepDraft.current = false;
-    setKtpFile(null);
+    setProfileFile(null);
     setIsModalOpen(false);
   };
 
@@ -518,9 +525,6 @@ export default function UsersPage() {
                   <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Password</th>
                   <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground">Gaji</th>
                   <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground text-center">
-                    Foto KTP
-                  </th>
-                  <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground text-center">
                     Status
                   </th>
                   <th className="whitespace-nowrap px-5 py-4 text-[11px] font-semibold uppercase tracking-[0.1em] text-muted-foreground text-center">
@@ -535,11 +539,20 @@ export default function UsersPage() {
                     className="transition-colors hover:bg-muted/25"
                   >
                     <td className="px-5 py-4">
-                      <div className="font-medium text-foreground">
-                        {user.name}
-                      </div>
-                      <div className="text-xs text-muted-foreground">
-                        @{user.username}
+                      <div className="flex items-center gap-3">
+                        <UserAvatar
+                          name={user.name}
+                          photo={user.fotoProfile}
+                          className="size-9 text-xs"
+                        />
+                        <div>
+                          <div className="font-medium text-foreground">
+                            {user.name}
+                          </div>
+                          <div className="text-xs text-muted-foreground">
+                            @{user.username}
+                          </div>
+                        </div>
                       </div>
                     </td>
                     <td className="px-5 py-4">
@@ -588,21 +601,6 @@ export default function UsersPage() {
                         {user.periodeGaji ?? "Bulanan"} ·{" "}
                         {user.hariGajian ?? "-"}
                       </div>
-                    </td>
-                    <td className="px-5 py-4 text-center">
-                      {user.fotoKtp && isStoredKtpUrl(user.fotoKtp) ? (
-                        <div className="mx-auto h-10 w-16 overflow-hidden rounded-lg border border-border/60 bg-muted/40">
-                          <img
-                            src={user.fotoKtp}
-                            alt="KTP"
-                            className="h-full w-full object-cover"
-                          />
-                        </div>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">
-                          {user.fotoKtp ? "KTP perlu upload ulang" : "-"}
-                        </span>
-                      )}
                     </td>
                     <td className="px-5 py-4 text-center">
                       <button
@@ -818,29 +816,45 @@ export default function UsersPage() {
                     </label>
                   </div>
                   <div>
-                    <span className="mb-1.5 block text-sm font-medium text-foreground">Foto KTP</span>
-                    <label className="flex w-full cursor-pointer items-center gap-3 rounded-xl border border-dashed border-border bg-muted/20 px-4 py-3.5 transition-colors hover:border-primary/50 hover:bg-muted/40">
-                      <span className="flex size-10 items-center justify-center rounded-lg bg-primary-soft text-primary">
-                        <Upload className="size-4" />
-                      </span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-medium text-foreground">Upload foto KTP</span>
-                        <span className="block truncate text-xs text-muted-foreground">{ktpFile?.name || formData.fotoKtp || "PNG/JPG, klik untuk memilih file"}</span>
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-
-                          if (!file) return;
-
-                          setKtpFile(file);
-                          setFormData({ ...formData, fotoKtp: file.name });
-                        }}
+                    <span className="mb-1.5 block text-sm font-medium text-foreground">
+                      Foto Profil <span className="font-normal text-muted-foreground">(opsional)</span>
+                    </span>
+                    <div className="flex items-center gap-3 rounded-xl border border-dashed border-border bg-muted/20 px-4 py-3.5">
+                      <UserAvatar
+                        name={formData.name}
+                        photo={isStoredKtpUrl(formData.fotoProfile) ? formData.fotoProfile : ""}
+                        className="size-12 text-base"
                       />
-                    </label>
+                      <label className="min-w-0 flex-1 cursor-pointer">
+                        <span className="flex items-center gap-1.5 text-sm font-medium text-foreground"><Upload className="size-3.5" /> Upload foto profil</span>
+                        <span className="block truncate text-xs text-muted-foreground">{profileFile?.name || (formData.fotoProfile && !isStoredKtpUrl(formData.fotoProfile) ? formData.fotoProfile : "Kosong = huruf depan nama")}</span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => {
+                            const file = e.target.files?.[0];
+
+                            if (!file) return;
+
+                            setProfileFile(file);
+                            setFormData({ ...formData, fotoProfile: file.name });
+                          }}
+                        />
+                      </label>
+                      {(profileFile || formData.fotoProfile) && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setProfileFile(null);
+                            setFormData({ ...formData, fotoProfile: "" });
+                          }}
+                          className="rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+                        >
+                          Hapus
+                        </button>
+                      )}
+                    </div>
                   </div>
                 </section>
               </div>

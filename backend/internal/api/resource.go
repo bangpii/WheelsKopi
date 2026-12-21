@@ -144,12 +144,11 @@ func (h *Handler) handleResourceList(resource Resource) http.HandlerFunc {
 		if claim != nil && resource.StoreColumn != "" && claim.StoreID != "" && !isCentralRole(claim.Role) {
 			add(sqlIdent(resource.StoreColumn)+" = $%d::uuid", claim.StoreID)
 		}
-
-		if claim != nil && resource.TenantColumn != "" && claim.TenantID != "" && !isCentralRole(claim.Role) {
-			add(sqlIdent(resource.TenantColumn)+" = $%d::uuid", claim.TenantID)
-		}
-		if claim != nil && resource.StoreColumn != "" && claim.StoreID != "" && !isCentralRole(claim.Role) {
-			add(sqlIdent(resource.StoreColumn)+" = $%d::uuid", claim.StoreID)
+		// Pusat bisa memfilter eksplisit store_id (untuk mode "all"/monitoring).
+		if claim != nil && isCentralRole(claim.Role) && resource.StoreColumn != "" {
+			if storeID := strings.TrimSpace(r.URL.Query().Get("store_id")); storeID != "" {
+				add(sqlIdent(resource.StoreColumn)+" = $%d::uuid", storeID)
+			}
 		}
 		for _, field := range resource.Fields {
 			if value := r.URL.Query().Get(field.JSON); value != "" {

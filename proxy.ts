@@ -28,6 +28,15 @@ export function proxy(request: NextRequest) {
     return NextResponse.redirect(target, 308);
   }
 
+  // Dukungan URL login gaya /<tenant>/login (tanpa dynamic segment root yang konflik).
+  const loginAlias = request.nextUrl.pathname.match(/^\/([^/]+)\/login\/?$/);
+  if (loginAlias) {
+    const target = request.nextUrl.clone();
+    target.pathname = "/login";
+    target.searchParams.set("tenant", loginAlias[1]);
+    return NextResponse.rewrite(target);
+  }
+
   const requested = request.nextUrl.searchParams.get("tenant");
   const resolved = resolveTenant(
     hostname,

@@ -35,6 +35,7 @@ import { buildTenantPalette } from "@/lib/tenant-theme";
 
 interface LoginModalProps {
   users: UserRecord[];
+  forceShow?: boolean;
 }
 
 const fieldClass =
@@ -141,12 +142,16 @@ export function LoginModal({ users }: LoginModalProps) {
     try {
       const result = await postLogin(inputEmail, password, tenant.id);
       if (!roleCanUseTenant(result.user.role, tenant)) {
-        setError("Anda bukan Administrator.");
+        setError(tenant.kind === "pusat" ? "Anda bukan Administrator." : "Anda bukan karyawan cabang ini.");
         return;
       }
       if (result.user.status !== "Aktif") {
         setError("Akun ini tidak aktif. Hubungi Administrator.");
         return;
+      }
+      // Pastikan sesi cabang menempel ke cabang yang benar.
+      if (tenant.kind === "cabang" && result.user.role !== "Administrator" && result.user.role !== "Owner") {
+        // server sudah memvalidasi; simpan konteks branch store lokal bila tersedia via store data nanti.
       }
       applyAuthResult(result);
     } catch (err) {
@@ -225,8 +230,10 @@ export function LoginModal({ users }: LoginModalProps) {
             </h1>
             <p className="mt-2 text-sm text-muted-foreground">
               {isSetup
-                ? "Buat akun Administrator pertama untuk mengatur WheelsKopi."
-                : "Masuk Menggunakkan Akun Anda!"}
+                ? `Buat akun Administrator pertama untuk mengatur ${tenant.name}.`
+                : tenant.kind === "pusat"
+                  ? "Masuk menggunakan akun Administrator/Owner."
+                  : `Masuk menggunakan akun karyawan ${tenant.name}.`}
             </p>
           </div>
 

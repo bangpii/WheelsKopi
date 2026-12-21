@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { useRouter } from "next/navigation";
 import { Bell, CheckCheck, LogOut, Search } from "lucide-react";
 import { LogoutConfirmModal } from "@/components/logout-confirm-modal";
+import { UserAvatar } from "@/components/user-avatar";
 import { clearSession } from "@/lib/auth";
 import { useData } from "@/lib/context/data-context";
 import { moduleForPath, useCan } from "@/lib/permissions";
@@ -451,28 +452,8 @@ export function NotificationBell() {
 /* Profil                                                              */
 /* ------------------------------------------------------------------ */
 
-function initialsOf(name: string): string {
-  return name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? "")
-    .join("");
-}
-
 function Avatar({ user, size }: { user: CurrentUser; size: string }) {
-  return (
-    <span
-      className={`flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-primary/10 font-display font-semibold text-primary ${size}`}
-    >
-      {user.photo ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={user.photo} alt={user.name} className="size-full object-cover" />
-      ) : (
-        initialsOf(user.name)
-      )}
-    </span>
-  );
+  return <UserAvatar name={user.name} photo={user.photo} className={size} />;
 }
 
 export function ProfileMenu() {

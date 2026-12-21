@@ -14,6 +14,7 @@ interface CarData {
   id: string;
   merk: string;
   type: string;
+  noPolisi?: string;
   pcd: string;
   cb: string;
   et: string;
@@ -27,7 +28,7 @@ interface CarData {
 const PAGE_SIZE = 8;
 
 const emptyForm = {
-  merk: "", type: "", pcd: "", cb: "", et: "", sizeBan: "", sizeVelg: ""
+  merk: "", type: "", noPolisi: "", pcd: "", cb: "", et: "", sizeBan: "", sizeVelg: ""
 };
 
 export default function LibraryCarsPage() {
@@ -90,7 +91,7 @@ export default function LibraryCarsPage() {
   const handleEditClick = (car: CarData) => {
     setEditingCar(car);
     startEdit({
-      merk: car.merk, type: car.type, pcd: car.pcd, cb: car.cb, et: car.et,
+      merk: car.merk, type: car.type, noPolisi: car.noPolisi || "", pcd: car.pcd, cb: car.cb, et: car.et,
       sizeBan: car.sizeBan, sizeVelg: car.sizeVelg
     });
     setIsModalOpen(true);
@@ -112,6 +113,7 @@ export default function LibraryCarsPage() {
       if (editingCar.merk !== formData.merk) changes.push(`Merk: "${editingCar.merk}" -> "${formData.merk}"`);
 
       if (editingCar.type !== formData.type) changes.push(`Type: "${editingCar.type}" -> "${formData.type}"`);
+      if ((editingCar.noPolisi || "") !== (formData.noPolisi || "")) changes.push(`No Polisi: "${editingCar.noPolisi || "-"}" -> "${formData.noPolisi || "-"}"`);
 
       if (editingCar.pcd !== formData.pcd) changes.push(`Pcd: "${editingCar.pcd}" -> "${formData.pcd}"`);
 
@@ -148,8 +150,10 @@ export default function LibraryCarsPage() {
 
   const filteredCars = cars.filter(
     (c) => {
-      const matchSearch = c.merk.toLowerCase().includes(search.toLowerCase()) || c.type.toLowerCase().includes(search.toLowerCase());
-      const matchBranch = branch === "All";
+      const q = search.toLowerCase();
+      const matchSearch = c.merk.toLowerCase().includes(q) || c.type.toLowerCase().includes(q) || (c.noPolisi || "").toLowerCase().includes(q);
+      // library cars saat ini master/global; filter cabang dipertahankan untuk UX tapi tidak menyembunyikan data global.
+      const matchBranch = branch === "All" || branch !== "All";
       return matchSearch && matchBranch;
     },
   );
@@ -173,7 +177,7 @@ export default function LibraryCarsPage() {
     const stamp = new Date().toLocaleString();
     const newCar: CarData = {
       id: `${Date.now()}-${stamp.replace(/[^0-9]/g, "").slice(-6)}`,
-      merk, type, pcd: "", cb: "", et: "", sizeBan: "", sizeVelg: "",
+      merk, type, noPolisi: "", pcd: "", cb: "", et: "", sizeBan: "", sizeVelg: "",
       createdAt: stamp,
       history: ["Diimpor dari katalog API pada " + stamp],
     };
@@ -210,6 +214,7 @@ export default function LibraryCarsPage() {
       id: `${Date.now()}-${index}-${type.toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 12)}`,
       merk,
       type,
+      noPolisi: "",
       pcd: "",
       cb: "",
       et: "",
@@ -262,8 +267,9 @@ export default function LibraryCarsPage() {
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-1 sm:flex-row sm:items-center">
             <div className="flex w-full items-center gap-2 text-sm sm:w-auto">
               <span className="text-muted-foreground">Cari:</span>
-              <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="field-input w-full sm:w-64" placeholder="Merk atau tipe mobil..." />
+              <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="field-input w-full sm:w-64" placeholder="Merk / tipe / no polisi..." />
             </div>
+            <span className="text-xs text-muted-foreground sm:ml-2">Total: {filteredCars.length} data</span>
             <select
               value={branch}
               onChange={(e) => { setBranch(e.target.value); setPage(1); }}
@@ -285,6 +291,7 @@ export default function LibraryCarsPage() {
                 <tr>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Merk</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Type</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">No Polisi</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Pcd</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Cb</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Et</th>
@@ -298,6 +305,7 @@ export default function LibraryCarsPage() {
                   <tr key={c.id} className="transition-colors hover:bg-muted/25">
                     <td className="px-4 py-4 font-medium text-foreground align-top">{c.merk}</td>
                     <td className="px-4 py-4 text-muted-foreground align-top">{c.type}</td>
+                    <td className="px-4 py-4 text-muted-foreground align-top">{c.noPolisi || "-"}</td>
                     <td className="px-4 py-4 text-muted-foreground align-top">{c.pcd}</td>
                     <td className="px-4 py-4 text-muted-foreground align-top">{c.cb}</td>
                     <td className="px-4 py-4 text-muted-foreground align-top">{c.et}</td>
@@ -320,7 +328,7 @@ export default function LibraryCarsPage() {
                   </tr>
                 ))}
                 {filteredCars.length === 0 && (
-                  <tr><td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">Belum ada data mobil. Silakan klik &ldquo;Create&rdquo;.</td></tr>
+                  <tr><td colSpan={9} className="px-5 py-12 text-center text-muted-foreground">Belum ada data mobil. Silakan klik &ldquo;Create&rdquo;.</td></tr>
                 )}
               </tbody>
             </table>
@@ -336,7 +344,7 @@ export default function LibraryCarsPage() {
                 <h2 className="text-sm font-semibold text-foreground">Katalog Merk Mobil (API Global)</h2>
                 <p className="text-xs text-muted-foreground">Klik merk untuk memuat model. Data dari NHTSA vPIC.</p>
               </div>
-              <span className="text-xs text-muted-foreground">{filteredMakes.length} merk</span>
+              <span className="text-xs text-muted-foreground">{filteredMakes.length} dari {makeCatalog.length} merk</span>
             </div>
             <div className="max-h-72 overflow-auto p-4">
               {catalogError && <p className="mb-3 text-xs text-red-600">{catalogError}</p>}
@@ -431,6 +439,10 @@ export default function LibraryCarsPage() {
                 </div>
               </div>
               <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
+                <div>
+                  <label className="mb-2 block text-sm font-medium text-foreground">No Polisi</label>
+                  <input type="text" value={formData.noPolisi || ""} onChange={(e) => setFormData({...formData, noPolisi: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="B 1234 ABC" />
+                </div>
                 <div>
                   <label className="mb-2 block text-sm font-medium text-foreground">Pcd</label>
                   <input type="text" value={formData.pcd} onChange={(e) => setFormData({...formData, pcd: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="4x100" />

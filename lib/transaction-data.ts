@@ -3,6 +3,8 @@ export interface SelloutItem {
   name: string;
   qty: number;
   price: number;
+  kind?: "barang" | "jasa";
+  note?: string;
 }
 
 export type SelloutStatus =
@@ -18,18 +20,25 @@ export interface SelloutRecord {
   time?: string;
   /** Nama metode pembayaran, mengikuti master Payments. */
   paymentMethod?: string;
+  paymentKind?: "debit" | "kredit" | "cash" | "tf";
   customer: string;
+  phone?: string;
   description: string;
+  workDescription?: string;
   car: string;
   licensePlate: string;
+  unit?: string;
   store: string;
   items: SelloutItem[];
   total: number;
   discount?: number;
+  debitAmount?: number;
+  kreditAmount?: number;
   status: SelloutStatus;
   mechanicStatus?: "Menunggu" | "Dikerjakan" | "Selesai";
   mechanicStartedAt?: string;
   mechanicFinishedAt?: string;
+  isValidated?: boolean;
   createdAt: string;
   history?: string[];
 }

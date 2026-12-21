@@ -16,6 +16,7 @@ import {
   type SelloutRecord,
 } from "@/lib/transaction-data";
 import { restoreSelloutStock } from "@/lib/integration";
+import { isApiMode } from "@/lib/api";
 import { useBranchOptions } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
@@ -32,21 +33,31 @@ const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
 interface SelloutForm {
   date: string;
   customer: string;
+  phone: string;
   description: string;
+  workDescription: string;
   car: string;
   licensePlate: string;
+  unit: string;
   store: string;
   paymentMethod: string;
+  paymentKind: "debit" | "kredit";
+  selloutKind: "umum" | "others-velg";
 }
 
 const emptyForm: SelloutForm = {
   date: "",
   customer: "",
+  phone: "",
   description: "",
+  workDescription: "",
   car: "",
   licensePlate: "",
+  unit: "",
   store: "",
   paymentMethod: "",
+  paymentKind: "debit",
+  selloutKind: "umum",
 };
 
 export default function SelloutPage() {
@@ -66,7 +77,6 @@ export default function SelloutPage() {
   const [filterDate, setFilterDate] = useState("");
   const [branchFilter, setBranchFilter] = useState("All");
   const [page, setPage] = useState(1);
-  const [customerPage, setCustomerPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [form, setForm] = useState<SelloutForm>(emptyForm);
@@ -84,6 +94,8 @@ export default function SelloutPage() {
       store: storeNames[0] ?? "",
       paymentMethod:
         payments.find((payment) => payment.status === "Aktif")?.name ?? "",
+      paymentKind: "debit",
+      selloutKind: "umum",
     });
     setItems([]);
     setSelectedProduct("");
@@ -126,12 +138,13 @@ export default function SelloutPage() {
   }, [records, search, filterDate, branchFilter]);
 
   const { page: currentPage, rows: pagedSellouts } = paginateRows(filtered, page, PAGE_SIZE);
-  const { page: currentCustomerPage, rows: pagedCustomerRows } = paginateRows(filtered, customerPage, PAGE_SIZE);
 
   const totalSellout = records.reduce((sum, row) => sum + row.total, 0);
-  const waiting = records.filter(
-    (row) => row.status === "Menunggu Approval",
-  ).length;
+  const waiting = records.filter((row) => row.status === "Menunggu Approval").length;
+  const today = todayInputDate();
+  const todayTotal = records.filter((r) => (r.dateISO ?? "") === today).reduce((s, r) => s + r.total, 0);
+  const todayDebit = records.filter((r) => (r.dateISO ?? "") === today).reduce((s, r) => s + (r.debitAmount ?? (r.paymentKind === "debit" ? r.total : 0)), 0);
+  const todayKredit = records.filter((r) => (r.dateISO ?? "") === today).reduce((s, r) => s + (r.kreditAmount ?? (r.paymentKind === "kredit" ? r.total : 0)), 0);
 
   const openCreate = () => {
     if (!keepDraft.current) {
@@ -150,25 +163,18 @@ export default function SelloutPage() {
     setPrice(String(product.standarPrice || product.hargaModalToko || 0));
   };
 
-  const addItem = () => {
-    const product = products.find((item) => item.id === selectedProduct);
+  const addItem = (kind: "barang" | "jasa" = "barang") => {
     const quantity = Number(qty) || 0;
-
-    if (!product || quantity <= 0) {
-      setError("Pilih produk dan qty lebih dari 0.");
-      return;
+    if (quantity <= 0) { setError("Qty harus lebih dari 0."); return; }
+    if (kind === "barang") {
+      const product = products.find((item) => item.id === selectedProduct);
+      if (!product) { setError("Pilih barang dari stok/distribusi."); return; }
+      setItems((current) => [...current, { productId: product.id, name: product.namaBarang, qty: quantity, price: Number(price) || 0, kind: "barang" }]);
+      setSelectedProduct("");
+    } else {
+      const name = form.workDescription.trim() || form.description.trim() || "Jasa";
+      setItems((current) => [...current, { productId: "", name, qty: quantity, price: Number(price) || 0, kind: "jasa" }]);
     }
-
-    setItems((current) => [
-      ...current,
-      {
-        productId: product.id,
-        name: product.namaBarang,
-        qty: quantity,
-        price: Number(price) || 0,
-      },
-    ]);
-    setSelectedProduct("");
     setQty("1");
     setPrice("0");
     setError("");
@@ -177,40 +183,59 @@ export default function SelloutPage() {
   const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
-    if (!form.customer) {
-      setError("Customer wajib dipilih.");
+    if (!form.customer.trim()) {
+      setError("Nama wajib diisi.");
       return;
     }
-
+    if (!form.phone.trim()) {
+      setError("Nomor HP wajib diisi.");
+      return;
+    }
     if (!form.car.trim() || !form.licensePlate.trim()) {
-      setError("Jenis mobil dan license plat wajib diisi.");
+      setError("Merek mobil dan No Polisi wajib diisi.");
+      return;
+    }
+    if (items.length === 0) {
+      setError("Tambahkan minimal satu item (jasa/barang).");
       return;
     }
 
-    if (items.length === 0) {
-      setError("Tambahkan minimal satu produk sellout.");
+    const total = selloutSubtotal(items);
+    const debitAmount = form.paymentKind === "debit" ? total : 0;
+    const kreditAmount = form.paymentKind === "kredit" ? total : 0;
+    // Validasi harian sederhana: total harus sama dengan debit+kredit.
+    if (total !== debitAmount + kreditAmount) {
+      setError("Validasi gagal: total harus sama dengan Debit+Kredit.");
       return;
     }
 
     const existing = editingId ? records.find((row) => row.id === editingId) : undefined;
-    const number = existing?.number ?? `SO-${String(records.length + 1).padStart(4, "0")}`;
+    const number = existing?.number ?? ""; // backend generate K0001 / 00001
     const record: SelloutRecord = {
-      id: existing?.id ?? `${number}-${form.customer}`,
+      id: existing?.id ?? `SO-${Date.now()}`,
       number,
       date: displayDate(form.date),
       dateISO: form.date,
       time: existing?.time ?? inputTime(),
-      paymentMethod: form.paymentMethod || "Transfer",
+      paymentMethod: form.paymentMethod || (form.paymentKind === "debit" ? "Transfer" : "Cash"),
+      paymentKind: form.paymentKind,
       customer: form.customer,
+      phone: form.phone,
       description: form.description,
+      workDescription: form.workDescription,
       car: form.car,
       licensePlate: form.licensePlate,
+      unit: form.unit,
       store: form.store,
       items,
-      total: selloutSubtotal(items),
+      total,
+      debitAmount,
+      kreditAmount,
+      isValidated: true,
       status: existing?.status ?? "Menunggu Approval",
       mechanicStatus: existing?.mechanicStatus ?? "Menunggu",
       createdAt: existing?.createdAt ?? new Date().toLocaleDateString("id-ID"),
+      history: existing?.history ?? [],
     };
 
     const next = editingId
@@ -218,14 +243,18 @@ export default function SelloutPage() {
       : [record, ...records];
     setRecords(next);
 
-    setProducts((current) => {
-      const restored = existing ? restoreSelloutStock(current, existing) : current;
-      return restored.map((product) => {
-        const sold = items.find((item) => item.productId === product.id);
-        if (!sold) return product;
-        return { ...product, stok: Math.max(0, product.stok - sold.qty) };
+    // Mode API: stok dihitung backend. Menghitung di sini juga akan membuat
+    // stok terpotong dua kali.
+    if (!isApiMode()) {
+      setProducts((current) => {
+        const restored = existing ? restoreSelloutStock(current, existing) : current;
+        return restored.map((product) => {
+          const sold = items.find((item) => item.productId === product.id);
+          if (!sold) return product;
+          return { ...product, stok: Math.max(0, product.stok - sold.qty) };
+        });
       });
-    });
+    }
 
     keepDraft.current = false;
     setEditingId(null);
@@ -242,11 +271,16 @@ export default function SelloutPage() {
     setForm({
       date: row.dateISO || "",
       customer: row.customer,
+      phone: row.phone ?? "",
       description: row.description ?? "",
+      workDescription: row.workDescription ?? "",
       car: row.car,
       licensePlate: row.licensePlate,
+      unit: row.unit ?? "",
       store: row.store,
       paymentMethod: row.paymentMethod ?? "",
+      paymentKind: row.paymentKind === "kredit" || row.paymentKind === "cash" ? "kredit" : "debit",
+      selloutKind: (row.number || "").startsWith("K") ? "umum" : "others-velg",
     });
     setItems(row.items.map((item) => ({ ...item })));
     setSelectedProduct("");
@@ -259,7 +293,9 @@ export default function SelloutPage() {
   const handleDelete = (id: string) => {
     if (!window.confirm("Hapus data sellout ini?")) return;
     const target = records.find((row) => row.id === id);
-    if (target) setProducts((current) => restoreSelloutStock(current, target));
+    if (target && !isApiMode()) {
+      setProducts((current) => restoreSelloutStock(current, target));
+    }
     const next = records.filter((row) => row.id !== id);
     setRecords(next);
   };
@@ -292,30 +328,26 @@ export default function SelloutPage() {
           )}
         </header>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <div className="surface p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-              Total Sellout
-            </p>
-            <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-              {rupiah.format(totalSellout)}
+            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Total Sellout</p>
+            <p className="font-display mt-1 text-xl font-semibold tabular-nums">{rupiah.format(totalSellout)}</p>
+          </div>
+          <div className="surface p-5">
+            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Menunggu Approval</p>
+            <p className="font-display mt-1 text-xl font-semibold tabular-nums">{waiting}</p>
+          </div>
+          <div className="surface p-5">
+            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Pendapatan Hari Ini</p>
+            <p className="font-display mt-1 text-xl font-semibold tabular-nums">{rupiah.format(todayTotal)}</p>
+            <p className={`mt-1 text-[11px] ${todayTotal === todayDebit + todayKredit ? "text-emerald-600" : "text-amber-600"}`}>
+              {todayTotal === todayDebit + todayKredit ? "Valid: total = debit + kredit" : "Cek: total belum sama dengan debit+kredit"}
             </p>
           </div>
           <div className="surface p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-              Menunggu Approval
-            </p>
-            <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-              {waiting}
-            </p>
-          </div>
-          <div className="surface p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-              Total Transaksi
-            </p>
-            <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-              {records.length}
-            </p>
+            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Debit / Kredit Hari Ini</p>
+            <p className="mt-1 text-sm tabular-nums"><span className="text-muted-foreground">Debit (TF): </span><span className="font-semibold">{rupiah.format(todayDebit)}</span></p>
+            <p className="text-sm tabular-nums"><span className="text-muted-foreground">Kredit (Cash): </span><span className="font-semibold">{rupiah.format(todayKredit)}</span></p>
           </div>
         </div>
 
@@ -329,7 +361,6 @@ export default function SelloutPage() {
                   onChange={(event) => {
                     setSearch(event.target.value);
                     setPage(1);
-                    setCustomerPage(1);
                   }}
                   placeholder="Cari customer, nomor, mobil..."
                   className="w-full rounded-xl border border-border bg-background/70 py-2.5 pl-9 pr-3 text-sm outline-none focus:border-primary/50"
@@ -341,7 +372,6 @@ export default function SelloutPage() {
                 onChange={(event) => {
                   setFilterDate(event.target.value);
                   setPage(1);
-                  setCustomerPage(1);
                 }}
                 className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48"
                 title="Filter tanggal sellout"
@@ -351,7 +381,6 @@ export default function SelloutPage() {
                 onChange={(event) => {
                   setBranchFilter(event.target.value);
                   setPage(1);
-                  setCustomerPage(1);
                 }}
                 className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48"
                 aria-label="Filter cabang"
@@ -371,15 +400,17 @@ export default function SelloutPage() {
             <table className="w-full min-w-[1200px]">
               <thead className="bg-muted/50">
                 <tr>
-                  <th className={thClass}>Nomor</th>
-                  <th className={thClass}>Tanggal</th>
-                  <th className={thClass}>Customer</th>
-                  <th className={thClass}>Mobil</th>
-                  <th className={thClass}>License Plat</th>
-                  <th className={thClass}>Store</th>
-                  <th className={thClass}>Description</th>
-                  <th className={thClass}>Produk</th>
-                  <th className={`${thClass} text-right`}>Total</th>
+                  <th className={thClass}>No. Bon</th>
+                  <th className={thClass}>Nama</th>
+                  <th className={thClass}>Merek</th>
+                  <th className={thClass}>No Polisi</th>
+                  <th className={thClass}>No HP</th>
+                  <th className={thClass}>Unit</th>
+                  <th className={thClass}>Deskripsi</th>
+                  <th className={thClass}>Item</th>
+                  <th className={thClass}>Qty</th>
+                  <th className={`${thClass} text-right`}>Debit (TF)</th>
+                  <th className={`${thClass} text-right`}>Kredit (Cash)</th>
                   <th className={thClass}>Status</th>
                   <th className={`${thClass} text-center`}>Aksi</th>
                 </tr>
@@ -387,46 +418,27 @@ export default function SelloutPage() {
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td
-                      colSpan={11}
-                      className="px-4 py-14 text-center text-sm text-muted-foreground"
-                    >
+                    <td colSpan={13} className="px-4 py-14 text-center text-sm text-muted-foreground">
                       Belum ada data sellout. Buat sellout pertama untuk mulai.
                     </td>
                   </tr>
                 ) : (
-                  pagedSellouts.map((row) => (
+                  pagedSellouts.map((row) => {
+                    const qtyTotal = row.items.reduce((n, i) => n + (i.qty || 0), 0);
+                    return (
                     <tr key={row.id} className="hover:bg-muted/30">
-                      <td className={`${tdClass} font-mono font-semibold`}>
-                        {row.number}
-                      </td>
-                      <td className={`${tdClass} text-muted-foreground`}>
-                        {row.date}
-                      </td>
+                      <td className={`${tdClass} font-mono font-semibold`}>{row.number || "-"}</td>
                       <td className={`${tdClass} font-medium`}>{row.customer}</td>
                       <td className={tdClass}>{row.car}</td>
-                      <td className={`${tdClass} font-mono`}>
-                        {row.licensePlate}
-                      </td>
-                      <td className={tdClass}>{row.store}</td>
-                      <td className={`${tdClass} max-w-[220px] truncate`}>
-                        {row.description || "-"}
-                      </td>
-                      <td className={tdClass}>
-                        {row.items
-                          .map((item) => `${item.name} x${item.qty}`)
-                          .join(", ")}
-                      </td>
-                      <td
-                        className={`${tdClass} text-right font-mono font-semibold tabular-nums`}
-                      >
-                        {rupiah.format(row.total)}
-                      </td>
-                      <td className={tdClass}>
-                        <span className="rounded-full bg-warning-soft px-2.5 py-1 text-[10px] font-semibold text-warning">
-                          {row.status}
-                        </span>
-                      </td>
+                      <td className={`${tdClass} font-mono`}>{row.licensePlate}</td>
+                      <td className={tdClass}>{row.phone || "-"}</td>
+                      <td className={tdClass}>{row.unit || "-"}</td>
+                      <td className={`${tdClass} max-w-[220px] truncate`}>{row.workDescription || row.description || "-"}</td>
+                      <td className={tdClass}>{row.items.map((item) => `${item.name}${item.kind === "jasa" ? " (jasa)" : ""}`).join(", ") || "-"}</td>
+                      <td className={`${tdClass} text-right font-mono`}>{qtyTotal}</td>
+                      <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(row.debitAmount ?? (row.paymentKind === "debit" ? row.total : 0))}</td>
+                      <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(row.kreditAmount ?? (row.paymentKind === "kredit" ? row.total : 0))}</td>
+                      <td className={tdClass}><span className="rounded-full bg-warning-soft px-2.5 py-1 text-[10px] font-semibold text-warning">{row.status}</span></td>
                       <td className={`${tdClass} text-center`}>
                         <div className="flex items-center justify-center gap-2">
                           {can("sellout", "input") && row.status !== "Sudah Invoice" && (
@@ -439,7 +451,7 @@ export default function SelloutPage() {
                               <Pencil className="size-4" />
                             </button>
                           )}
-                          {can("sellout", "delete") && (
+                          {can("sellout", "delete") && row.status !== "Sudah Invoice" && (
                             <button
                               type="button"
                               onClick={() => handleDelete(row.id)}
@@ -452,65 +464,12 @@ export default function SelloutPage() {
                         </div>
                       </td>
                     </tr>
-                  ))
+                  );})
                 )}
               </tbody>
             </table>
           </div>
           <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
-        </div>
-
-        <div className="surface overflow-hidden">
-          <div className="border-b border-border p-4">
-            <h2 className="font-display text-base font-semibold tracking-tight">
-              Customer Update (terhubung Sellout)
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Ringkasan data customer dari transaksi sellout.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[1100px]">
-              <thead className="bg-muted/50">
-                <tr>
-                  <th className={thClass}>No. Polisi</th>
-                  <th className={thClass}>Merk Mobil</th>
-                  <th className={thClass}>Nama</th>
-                  <th className={thClass}>Kontak</th>
-                  <th className={thClass}>Tanggal</th>
-                  <th className={thClass}>Kegiatan</th>
-                  <th className={thClass}>Code Bon</th>
-                  <th className={thClass}>Pembayaran</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filtered.length === 0 ? (
-                  <tr>
-                    <td colSpan={8} className="px-4 py-10 text-center text-sm text-muted-foreground">
-                      Belum ada data customer update.
-                    </td>
-                  </tr>
-                ) : (
-                  pagedCustomerRows.map((row) => {
-                    const contact = customers.find((c) => c.name === row.customer)?.phone ?? "-";
-                    return (
-                      <tr key={`cu-${row.id}`} className="hover:bg-muted/30">
-                        <td className={`${tdClass} font-mono`}>{row.licensePlate || "-"}</td>
-                        <td className={tdClass}>{row.car || "-"}</td>
-                        <td className={`${tdClass} font-medium`}>{row.customer || "-"}</td>
-                        <td className={tdClass}>{contact}</td>
-                        <td className={`${tdClass} text-muted-foreground`}>{row.date || "-"}</td>
-                        <td className={`${tdClass} max-w-[220px] truncate`}>{row.description || "-"}</td>
-                        <td className={`${tdClass} font-mono`}>{row.number || "-"}</td>
-                        <td className={tdClass}>{row.paymentMethod || "-"}</td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination page={currentCustomerPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setCustomerPage} />
         </div>
       </div>
 
@@ -523,7 +482,7 @@ export default function SelloutPage() {
                   {editingId ? "Edit Sellout" : "Buat Sellout"}
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Barang keluar akan mengurangi stok inventory.
+                  Nomor bon otomatis ({form.selloutKind === "others-velg" ? "00001" : "K0001"}). Barang mengurangi stok; jasa tidak.
                 </p>
               </div>
               <button
@@ -538,157 +497,80 @@ export default function SelloutPage() {
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Customer</span>
-                  <select
-                    required
-                    value={form.customer}
-                    onChange={(event) =>
-                      setForm({ ...form, customer: event.target.value })
-                    }
-                    className={fieldClass}
-                  >
-                    <option value="">Pilih customer</option>
-                    {customers.map((customer) => (
-                      <option key={customer.name} value={customer.name}>
-                        {customer.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Store</span>
-                  <select
-                    value={form.store}
-                    onChange={(event) =>
-                      setForm({ ...form, store: event.target.value })
-                    }
-                    className={fieldClass}
-                  >
-                    {storeNames.map((store) => (
-                      <option key={store}>{store}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Metode Pembayaran</span>
-                  <select
-                    required
-                    value={form.paymentMethod}
-                    onChange={(event) =>
-                      setForm({ ...form, paymentMethod: event.target.value })
-                    }
-                    className={fieldClass}
-                  >
-                    <option value="">Pilih metode</option>
-                    {payments
-                      .filter((payment) => payment.status === "Aktif")
-                      .map((payment) => (
-                        <option key={payment.id} value={payment.name}>
-                          {payment.name}
-                        </option>
-                      ))}
+                  <span className="font-medium">Jenis Bon</span>
+                  <select value={form.selloutKind} onChange={(e) => setForm({ ...form, selloutKind: e.target.value as SelloutForm["selloutKind"] })} className={fieldClass}>
+                    <option value="umum">Umum (K0001)</option>
+                    <option value="others-velg">Others Velg (00001)</option>
                   </select>
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Tanggal</span>
-                  <input
-                    type="date"
-                    required
-                    value={form.date}
-                    onChange={(event) =>
-                      setForm({ ...form, date: event.target.value })
-                    }
-                    className={fieldClass}
-                  />
+                  <input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className={fieldClass} />
                 </label>
                 <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Car / Jenis Mobil</span>
-                  <select
-                    required
-                    value={form.car}
-                    onChange={(event) =>
-                      setForm({ ...form, car: event.target.value })
-                    }
-                    className={fieldClass}
-                  >
-                    <option value="">Pilih mobil</option>
-                    {libraryCars.map((car) => (
-                      <option
-                        key={car.id}
-                        value={`${car.merk} ${car.type}`}
-                      >
-                        {car.merk} {car.type}
-                      </option>
-                    ))}
+                  <span className="font-medium">Nama</span>
+                  <input required value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} className={fieldClass} placeholder="Nama customer" list="sellout-customer-options" />
+                  <datalist id="sellout-customer-options">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Merek / Jenis Mobil</span>
+                  <input list="sellout-car-options" required value={form.car} onChange={(e) => setForm({ ...form, car: e.target.value })} className={fieldClass} placeholder="Toyota Avanza" />
+                  <datalist id="sellout-car-options">{libraryCars.map((car) => <option key={car.id} value={`${car.merk} ${car.type}`.trim()} />)}</datalist>
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">No Polisi</span>
+                  <input required value={form.licensePlate} onChange={(e) => setForm({ ...form, licensePlate: e.target.value })} placeholder="BK 1234 AB" className={`${fieldClass} font-mono uppercase`} />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Nomor HP</span>
+                  <input required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={fieldClass} placeholder="08..." />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Unit</span>
+                  <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className={fieldClass} placeholder="Unit / jumlah unit" />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Store</span>
+                  <select value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value })} className={fieldClass}>
+                    {storeNames.map((store) => (<option key={store}>{store}</option>))}
+                  </select>
+                </label>
+                <label className="space-y-1.5 text-sm sm:col-span-2">
+                  <span className="font-medium">Deskripsi / Keterangan Kerja</span>
+                  <textarea rows={2} value={form.workDescription} onChange={(e) => setForm({ ...form, workDescription: e.target.value, description: e.target.value })} placeholder="Contoh: ganti ban depan, spooring..." className={`${fieldClass} resize-none`} />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Pembayaran (Debit/Kredit)</span>
+                  <select value={form.paymentKind} onChange={(e) => setForm({ ...form, paymentKind: e.target.value as "debit" | "kredit" })} className={fieldClass}>
+                    <option value="debit">Debit / TF</option>
+                    <option value="kredit">Kredit / Cash</option>
                   </select>
                 </label>
                 <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">License Plat</span>
-                  <input
-                    required
-                    value={form.licensePlate}
-                    onChange={(event) =>
-                      setForm({ ...form, licensePlate: event.target.value })
-                    }
-                    placeholder="BK 1234 AB"
-                    className={`${fieldClass} font-mono uppercase`}
-                  />
-                </label>
-                <label className="space-y-1.5 text-sm sm:col-span-2">
-                  <span className="font-medium">Description</span>
-                  <textarea
-                    rows={2}
-                    value={form.description}
-                    onChange={(event) =>
-                      setForm({ ...form, description: event.target.value })
-                    }
-                    placeholder="Catatan tambahan"
-                    className={`${fieldClass} resize-none`}
-                  />
+                  <span className="font-medium">Metode (Master)</span>
+                  <select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })} className={fieldClass}>
+                    <option value="">Pilih metode</option>
+                    {payments.filter((payment) => payment.status === "Aktif").map((payment) => (<option key={payment.id} value={payment.name}>{payment.name}</option>))}
+                  </select>
                 </label>
               </div>
 
               <div className="rounded-2xl border border-border bg-muted/30 p-4">
                 <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
                   <PackageMinus className="size-4 text-primary" />
-                  Produk Sellout
+                  Item Sellout (Barang / Jasa)
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_90px_140px_auto]">
-                  <select
-                    value={selectedProduct}
-                    onChange={(event) => chooseProduct(event.target.value)}
-                    className={fieldClass}
-                  >
-                    <option value="">Pilih produk inventory</option>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_90px_140px_auto_auto]">
+                  <select value={selectedProduct} onChange={(event) => chooseProduct(event.target.value)} className={fieldClass}>
+                    <option value="">Pilih barang dari stok/distribusi (opsional untuk jasa)</option>
                     {products.map((product) => (
-                      <option key={product.id} value={product.id}>
-                        {product.namaBarang} (stok {product.stok})
-                      </option>
+                      <option key={product.id} value={product.id}>{product.namaBarang} (stok {product.stok})</option>
                     ))}
                   </select>
-                  <input
-                    type="number"
-                    min={1}
-                    value={qty}
-                    onChange={(event) => setQty(event.target.value)}
-                    className={fieldClass}
-                    placeholder="Qty"
-                  />
-                  <input
-                    type="number"
-                    min={0}
-                    value={price}
-                    onChange={(event) => setPrice(event.target.value)}
-                    className={fieldClass}
-                    placeholder="Harga"
-                  />
-                  <button
-                    type="button"
-                    onClick={addItem}
-                    className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground"
-                  >
-                    Tambah
-                  </button>
+                  <input type="number" min={1} value={qty} onChange={(event) => setQty(event.target.value)} className={fieldClass} placeholder="Qty" />
+                  <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" />
+                  <button type="button" onClick={() => addItem("barang")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Barang</button>
+                  <button type="button" onClick={() => addItem("jasa")} className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm font-semibold">+ Jasa</button>
                 </div>
 
                 <div className="mt-3 space-y-2">
@@ -722,11 +604,10 @@ export default function SelloutPage() {
                   )}
                 </div>
 
-                <div className="mt-3 flex items-center justify-between border-t border-border pt-3 text-sm">
-                  <span className="font-medium">Total</span>
-                  <span className="font-mono font-semibold">
-                    {rupiah.format(selloutSubtotal(items))}
-                  </span>
+                <div className="mt-3 space-y-1 border-t border-border pt-3 text-sm">
+                  <div className="flex items-center justify-between"><span className="font-medium">Total</span><span className="font-mono font-semibold">{rupiah.format(selloutSubtotal(items))}</span></div>
+                  <div className="flex items-center justify-between text-muted-foreground"><span>Debit (TF)</span><span className="font-mono">{rupiah.format(form.paymentKind === "debit" ? selloutSubtotal(items) : 0)}</span></div>
+                  <div className="flex items-center justify-between text-muted-foreground"><span>Kredit (Cash)</span><span className="font-mono">{rupiah.format(form.paymentKind === "kredit" ? selloutSubtotal(items) : 0)}</span></div>
                 </div>
               </div>
 

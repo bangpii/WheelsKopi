@@ -20,9 +20,8 @@ interface AuthGateProps {
   children: ReactNode;
 }
 
-/** Halaman yang boleh dibuka tanpa login (menerima sesi Administrator dari website lain). */
-// const PUBLIC_PATHS = ["/handoff"];
-const PUBLIC_PATHS = ["/handoff", "/pelanggan", "/server-error"];
+/** Halaman yang boleh dibuka tanpa login. */
+const PUBLIC_PATHS = ["/handoff", "/pelanggan", "/server-error", "/login"];
 
 
 
@@ -72,39 +71,25 @@ export function AuthGate({ children }: AuthGateProps) {
 
   const isGuest = status === "guest" && !isPublicPath;
 
-  // Belum login: semua halaman diarahkan ke dashboard ("/") yang menampilkan form login.
+  // Belum login: arahkan ke /login (login per tenant). /login sendiri public.
   useEffect(() => {
-    if (isGuest && pathname !== "/") {
-      router.replace("/");
+    if (isGuest && pathname !== "/login") {
+      const target = typeof window !== "undefined"
+        ? `/login${window.location.search || ""}`
+        : "/login";
+      router.replace(target);
     }
   }, [isGuest, pathname, router]);
 
-  // Kunci scroll halaman di belakang modal login.
-  useEffect(() => {
-    if (!isGuest) {
-      return;
-    }
-
-    document.body.style.overflow = "hidden";
-
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [isGuest]);
-
-  const showLogin = isGuest && pathname === "/";
-  const hideContent = isGuest && pathname !== "/";
+  const showLogin = false;
+  const hideContent = isGuest && pathname !== "/login";
 
   let wrapperClass: string | undefined;
 
-  if (showLogin) {
-    wrapperClass = "pointer-events-none max-h-screen overflow-hidden select-none";
-  } else if (hideContent) {
+  if (hideContent) {
     wrapperClass = "invisible";
   }
 
-  // children selalu dirender (termasuk saat server/hydration) agar halaman tetap
-  // ikut prerender; saat belum login, isinya dikunci (inert) sebagai latar modal.
   return (
     <>
       <div
@@ -114,7 +99,6 @@ export function AuthGate({ children }: AuthGateProps) {
       >
         {children}
       </div>
-      {showLogin && <LoginModal users={users} />}
       {status === "authed" && <DataLoadingOverlay />}
     </>
   );

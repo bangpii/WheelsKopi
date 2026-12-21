@@ -193,42 +193,74 @@ func (m *Manager) copyUserRow(ctx context.Context, pool *pgxpool.Pool, userID st
 }
 
 // ensureRole menyalin role beserta izinnya agar users.role_id valid di cabang.
+//
+// Izin dicocokkan lewat kolom "key" (mis. "dashboard_view"), bukan lewat id.
+// Tabel permissions tidak ikut disinkronkan otomatis dan barisnya dibuat
+// dengan UUID acak di pusat, sehingga id yang sama belum tentu ada di cabang.
 func (m *Manager) ensureRole(ctx context.Context, pool *pgxpool.Pool, roleID string) error {
 	if err := m.copyRow(ctx, pool, "roles", roleID); err != nil {
 		return err
 	}
 
-	rows, err := m.central.Query(ctx, `SELECT permission_id::text FROM role_permissions WHERE role_id = $1::uuid`, roleID)
+	rows, err := m.central.Query(ctx, `
+		SELECT p.key, COALESCE(p.module, ''), COALESCE(p.action, ''), COALESCE(p.label, '')
+		FROM role_permissions rp
+		JOIN permissions p ON p.id = rp.permission_id
+		WHERE rp.role_id = $1::uuid`, roleID)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 
-	permissionIDs := make([]string, 0)
+	keys := make([]string, 0)
+	modules := make([]string, 0)
+	actions := make([]string, 0)
+	labels := make([]string, 0)
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		var key, module, action, label string
+		if err := rows.Scan(&key, &module, &action, &label); err != nil {
 			return err
 		}
-		permissionIDs = append(permissionIDs, id)
+		keys = append(keys, key)
+		modules = append(modules, module)
+		actions = append(actions, action)
+		labels = append(labels, label)
 	}
 	if err := rows.Err(); err != nil {
 		return err
 	}
 	rows.Close()
 
-	if _, err := pool.Exec(ctx, `
-		DELETE FROM role_permissions
-		WHERE role_id = $1::uuid AND NOT (permission_id::text = ANY($2::text[]))`, roleID, permissionIDs); err != nil {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback(ctx)
+
+	if len(keys) > 0 {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO permissions (key, module, action, label)
+			SELECT k, mo, ac, la
+			FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) AS t(k, mo, ac, la)
+			ON CONFLICT (key) DO NOTHING`, keys, modules, actions, labels); err != nil {
+			return err
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `DELETE FROM role_permissions WHERE role_id = $1::uuid`, roleID); err != nil {
 		return err
 	}
 
-	_, err = pool.Exec(ctx, `
-		INSERT INTO role_permissions (role_id, permission_id)
-		SELECT $1::uuid, p.id FROM permissions p WHERE p.id::text = ANY($2::text[])
-		ON CONFLICT DO NOTHING`, roleID, permissionIDs)
+	if len(keys) > 0 {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO role_permissions (role_id, permission_id)
+			SELECT $1::uuid, p.id FROM permissions p WHERE p.key = ANY($2::text[])
+			ON CONFLICT DO NOTHING`, roleID, keys); err != nil {
+			return err
+		}
+	}
 
-	return err
+	return tx.Commit(ctx)
 }
 
 // copyRow meng-upsert satu baris (kunci kolom "id") dari pusat ke cabang,

@@ -76,7 +76,7 @@ export function authenticate(
   }
 
   if (!roleCanUseTenant(user.role, tenant)) {
-    return { ok: false, message: "Anda bukan Administrator." };
+    return { ok: false, message: tenant.kind === "pusat" ? "Anda bukan Administrator." : `Anda bukan Karyawan ${tenant.name}.` };
   }
 
   if (
@@ -98,7 +98,7 @@ export function authenticate(
       name: user.name,
       email: user.email,
       role: user.role,
-      photo: user.fotoKtp,
+      photo: user.fotoProfile ?? "",
     },
   };
 }

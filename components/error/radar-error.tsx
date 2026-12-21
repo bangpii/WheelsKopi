@@ -264,7 +264,7 @@ export function RadarErrorPage({
         </div>
 
         <div className="mt-12 flex flex-wrap items-center justify-between gap-3 border-t border-border/70 pt-5 font-mono text-[10px] tracking-[0.16em] text-muted-foreground uppercase">
-          <span>WheelsKopi ERP</span>
+          <span>ERP</span>
           <span>Error handler / {code}</span>
         </div>
       </div>

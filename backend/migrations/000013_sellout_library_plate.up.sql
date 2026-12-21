@@ -1,0 +1,14 @@
+ALTER TABLE library_cars ADD COLUMN IF NOT EXISTS plate_number text;
+ALTER TABLE sellouts ADD COLUMN IF NOT EXISTS bon_number text;
+ALTER TABLE sellouts ADD COLUMN IF NOT EXISTS work_description text;
+ALTER TABLE sellouts ADD COLUMN IF NOT EXISTS unit_text text;
+ALTER TABLE sellouts ADD COLUMN IF NOT EXISTS debit_amount numeric(18,2) NOT NULL DEFAULT 0;
+ALTER TABLE sellouts ADD COLUMN IF NOT EXISTS kredit_amount numeric(18,2) NOT NULL DEFAULT 0;
+ALTER TABLE sellouts ADD COLUMN IF NOT EXISTS payment_kind text;
+ALTER TABLE sellouts ADD COLUMN IF NOT EXISTS is_validated boolean NOT NULL DEFAULT false;
+ALTER TABLE sellouts ADD COLUMN IF NOT EXISTS validated_at timestamptz;
+ALTER TABLE sellouts ADD COLUMN IF NOT EXISTS validated_by uuid REFERENCES users(id) ON DELETE SET NULL;
+ALTER TABLE sellout_items ADD COLUMN IF NOT EXISTS item_kind text NOT NULL DEFAULT 'barang';
+ALTER TABLE sellout_items ADD COLUMN IF NOT EXISTS note text;
+CREATE INDEX IF NOT EXISTS idx_sellouts_bon_number ON sellouts(bon_number);
+CREATE INDEX IF NOT EXISTS idx_sellouts_store_date ON sellouts(sellout_date);

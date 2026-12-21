@@ -10,6 +10,11 @@ export const metadata: Metadata = {
   title: "WheelsKopi | Ban, Velg & Perlengkapan Kendaraan",
   description:
     "Informasi dan pembelian ban, velg, suspensi, serta perlengkapan kendaraan di WheelsKopi.",
+  icons: {
+    icon: "/logo.png",
+    shortcut: "/logo.png",
+    apple: "/logo.png",
+  },
 };
 
 export default function PelangganLayout({ children }: { children: ReactNode }) {

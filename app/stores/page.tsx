@@ -479,6 +479,7 @@ export default function StoresPage() {
               className="field-input w-full pl-9"
             />
           </div>
+          <p className="text-xs text-muted-foreground sm:ml-auto">Pusat memantau data cabang lewat sinkronisasi; URL login cabang: <span className="font-mono">/&lt;nama-cabang&gt;/login</span>.</p>
           </div>
 
         {/* TABEL */}
@@ -556,6 +557,10 @@ export default function StoresPage() {
                     </td>
                     <td className="px-5 py-4">
                       <div className="flex justify-center gap-2">
+                        {(() => {
+                          const slug = s.tenantId || slugifyTenantId(s.storeName);
+                          return <a href={`/${encodeURIComponent(slug)}/login`} onClick={(e)=>e.stopPropagation()} className="rounded-lg border border-border bg-background px-2 py-2 text-[10px] font-semibold text-foreground hover:bg-muted transition-colors" title="URL login cabang">/{slug}/login</a>;
+                        })()}
                         {can("store", "edit") && (
                           <button onClick={() => handleEditClick(s)} className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90 transition-colors" title="Edit"><Edit className="size-4" /></button>
                         )}

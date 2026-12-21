@@ -279,12 +279,6 @@ export default function SuppliersPage() {
   const handleSave = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (!formData.fileDokumen) {
-      alert(`Mohon upload dokumen ${formData.tipe === "Perorangan" ? "KTP" : "NPWP"} terlebih dahulu.`);
-
-      return;
-    }
-
     const supplierData: SupplierData = {
       id: editingSupplier ? editingSupplier.id : Date.now().toString(),
       tipe: formData.tipe,
@@ -487,7 +481,7 @@ export default function SuppliersPage() {
               {/* UPLOAD DOKUMEN (KTP / NPWP) */}
               <div className="border-t border-border pt-4">
                 <label className="mb-2 block text-sm font-medium text-foreground">
-                  Upload {formData.tipe === "Perorangan" ? "No. KTP" : "NPWP Perusahaan"} (Wajib)
+                  Upload {formData.tipe === "Perorangan" ? "No. KTP" : "NPWP Perusahaan"} <span className="font-normal text-muted-foreground">(Opsional)</span>
                 </label>
                 <div className="flex items-center gap-4">
                   <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted transition-colors">

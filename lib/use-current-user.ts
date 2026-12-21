@@ -65,7 +65,9 @@ export function useCurrentUser(): CurrentUser {
       name: matched?.name || session.name || "",
       email: matched?.email || session.email || "",
       role: matched?.role || session.role || "",
-      photo: matched?.fotoKtp || session.photo || "",
+      // Hanya foto profil (bukan foto KTP). Bila user ditemukan di daftar,
+      // ikuti datanya; bila tidak (mis. role non-admin), pakai foto dari sesi login.
+      photo: matched ? matched.fotoProfile || "" : session.photo || "",
     };
   }, [rawSession, users]);
 }

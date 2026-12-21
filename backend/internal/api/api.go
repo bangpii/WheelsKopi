@@ -89,13 +89,16 @@ func (h *Handler) Mount(r chi.Router) {
 
 	// Role milik user yang sedang login (nama + izin). Semua role boleh membaca
 	// miliknya sendiri agar menu & tombol mengikuti izin dari Utility.
-	protected.Get("/roles/mine", h.handleMyRole)
+	// Dibaca dari database pusat (sumber kebenaran Utility), bukan salinan cabang.
+	protected.Get("/roles/mine", h.handleMyRoleFromCentral)
 	adminOnly.Get("/roles", h.handleListRoles)
-	adminOnly.Post("/roles", h.handleCreateRole)
-	adminOnly.Put("/roles/{id}", h.handleUpdateRole)
-	adminOnly.Delete("/roles/{id}", h.handleDeleteRole)
+	// Perubahan role/izin di pusat diteruskan ke database cabang.
+	rolesSync := adminOnly.With(h.syncRolesToBranches)
+	rolesSync.Post("/roles", h.handleCreateRole)
+	rolesSync.Put("/roles/{id}", h.handleUpdateRole)
+	rolesSync.Delete("/roles/{id}", h.handleDeleteRole)
 	adminOnly.Get("/permissions", h.handleListPermissions)
-	adminOnly.Put("/roles/{id}/permissions", h.handleUpdateRolePermissions)
+	rolesSync.Put("/roles/{id}/permissions", h.handleUpdateRolePermissions)
 
 	protected.Post("/daily-ops/unlock/request", h.handleDailyOpsRequestOTP)
 	protected.Post("/daily-ops/unlock/verify", h.handleDailyOpsVerifyOTP)

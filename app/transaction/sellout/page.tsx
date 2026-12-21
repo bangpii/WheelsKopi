@@ -17,7 +17,7 @@ import {
 } from "@/lib/transaction-data";
 import { restoreSelloutStock } from "@/lib/integration";
 import { isApiMode } from "@/lib/api";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { useAppStore } from "@/lib/store/app-store";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
@@ -86,6 +86,7 @@ export default function SelloutPage() {
   } = useData();
   const can = useCan();
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   const [search, setSearch] = useState("");
   const [filterDate, setFilterDate] = useState("");
   const [branchFilter, setBranchFilter] = useState("All");
@@ -478,20 +479,22 @@ export default function SelloutPage() {
                 className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48"
                 title="Filter tanggal sellout"
               />
-              <select
-                value={branchFilter}
-                onChange={(event) => {
-                  setBranchFilter(event.target.value);
-                  setPage(1);
-                }}
-                className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48"
-                aria-label="Filter cabang"
-              >
-                <option value="All">Semua Cabang</option>
-                {branchOptions.map((name) => (
-                  <option key={name} value={name}>{name}</option>
-                ))}
-              </select>
+              {showBranchFilter && (
+                <select
+                  value={branchFilter}
+                  onChange={(event) => {
+                    setBranchFilter(event.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48"
+                  aria-label="Filter cabang"
+                >
+                  <option value="All">Semua Cabang</option>
+                  {branchOptions.map((name) => (
+                    <option key={name} value={name}>{name}</option>
+                  ))}
+                </select>
+              )}
             </div>
             <span className="rounded-full border border-border bg-muted/60 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
               {filtered.length} sellout

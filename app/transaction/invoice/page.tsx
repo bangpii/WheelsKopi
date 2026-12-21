@@ -14,7 +14,7 @@ import {
   upsertFinanceLedger,
 } from "@/lib/integration";
 import { type SelloutRecord } from "@/lib/transaction-data";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const PAGE_SIZE = 8;
@@ -38,6 +38,7 @@ export default function InvoicePage() {
   const can = useCan();
   const tenant = useTenant();
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   const [branchFilter, setBranchFilter] = useState("All");
   const [page, setPage] = useState(1);
 
@@ -133,20 +134,22 @@ export default function InvoicePage() {
         </header>
 
         <div className="flex items-center justify-end">
-          <select
-            value={branchFilter}
-            onChange={(event) => {
-              setBranchFilter(event.target.value);
-              setPage(1);
-            }}
-            className="rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary/50"
-            aria-label="Filter cabang"
-          >
-            <option value="All">Semua Cabang</option>
-            {branchOptions.map((name) => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
+          {showBranchFilter && (
+            <select
+              value={branchFilter}
+              onChange={(event) => {
+                setBranchFilter(event.target.value);
+                setPage(1);
+              }}
+              className="rounded-xl border border-border bg-card px-3 py-2 text-sm outline-none focus:border-primary/50"
+              aria-label="Filter cabang"
+            >
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          )}
         </div>
 
         <div className="surface overflow-hidden">

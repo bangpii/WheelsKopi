@@ -54,20 +54,8 @@ func (s *Service) ensureOwner(ctx context.Context, st *Store, input OwnerInput) 
 		return nil, fmt.Errorf("buat role owner: %w", err)
 	}
 
-	// Salin izin dari role Admin (akses penuh di aplikasi). Bila tidak ada,
-	// pakai role Owner, lalu role dengan izin terbanyak.
-	if _, err := pool.Exec(ctx, `
-		INSERT INTO role_permissions (role_id, permission_id)
-		SELECT $1, rp.permission_id
-		FROM role_permissions rp
-		WHERE rp.role_id = COALESCE(
-			(SELECT id FROM roles WHERE name = 'Admin' LIMIT 1),
-			(SELECT id FROM roles WHERE name = 'Owner' LIMIT 1),
-			(SELECT role_id FROM role_permissions GROUP BY role_id ORDER BY count(*) DESC LIMIT 1)
-		)
-		ON CONFLICT DO NOTHING`, roleID); err != nil {
-		return nil, fmt.Errorf("salin izin owner: %w", err)
-	}
+	// Akses owner cabang sengaja dikosongkan; Administrator yang mengatur lewat Utility.
+
 
 	var existingID uuid.UUID
 	var existingName, existingEmail, existingUsername string

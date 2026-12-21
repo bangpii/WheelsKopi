@@ -14,13 +14,14 @@ import { ADMIN_ROLE } from "@/lib/auth";
 import { useCan } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useTenant } from "@/lib/use-tenant";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 
 export default function DashboardPage() {
   const can = useCan();
   const currentUser = useCurrentUser();
   const tenant = useTenant();
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
 
   const canResetData =
     currentUser.role === ADMIN_ROLE && tenant.kind === "pusat";
@@ -124,16 +125,18 @@ export default function DashboardPage() {
               </button>
             )}
 
-            <select
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-              className="field-select ml-2 text-xs sm:w-64"
-            >
-              <option value="All">Semua Cabang</option>
-              {branchOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
+            {showBranchFilter && (
+              <select
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+                className="field-select ml-2 text-xs sm:w-64"
+              >
+                <option value="All">Semua Cabang</option>
+                {branchOptions.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            )}
           </div>
         </section>
 

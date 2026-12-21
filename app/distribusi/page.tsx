@@ -18,7 +18,7 @@ import { formToItem } from "@/lib/distribusi-data";
 import { computeReceiptTagihan, findOrderForReceipt, syncPurchaseOrderCodes } from "@/lib/integration";
 import { useCan } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { useTenant } from "@/lib/use-tenant";
 import { useClientMounted } from "@/lib/use-client-mounted";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -258,6 +258,7 @@ function DistribusiContent() {
 
   const supplierOptions = suppliers.map((s) => ({ name: s.name }));
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   const categoryItems = products.filter((item) => item.kategoriUtama === category);
 
   const filteredItems = categoryItems.filter((item) => {
@@ -980,10 +981,12 @@ function DistribusiContent() {
               <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setItemsPage(1); setReceiptPage(1); }} placeholder="Cari..." className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none focus:border-primary/50 focus:ring-2 focus:ring-ring/30" />
             </div>
-            <select value={branch} onChange={(e) => { setBranch(e.target.value); setItemsPage(1); }} className="field-select lg:col-span-2">
-              <option value="All">Semua Cabang</option>
-              {branchOptions.map((name) => <option key={name} value={name}>{name}</option>)}
-            </select>
+            {showBranchFilter && (
+              <select value={branch} onChange={(e) => { setBranch(e.target.value); setItemsPage(1); }} className="field-select lg:col-span-2">
+                <option value="All">Semua Cabang</option>
+                {branchOptions.map((name) => <option key={name} value={name}>{name}</option>)}
+              </select>
+            )}
             {showReceiptSummary ? (
               <div ref={categoryDropdownRef} className="relative lg:col-span-2">
                 <button

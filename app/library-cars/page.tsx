@@ -6,7 +6,7 @@ import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 
@@ -147,6 +147,7 @@ export default function LibraryCarsPage() {
   };
 
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
 
   const filteredCars = cars.filter(
     (c) => {
@@ -270,16 +271,18 @@ export default function LibraryCarsPage() {
               <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="field-input w-full sm:w-64" placeholder="Merk / tipe / no polisi..." />
             </div>
             <span className="text-xs text-muted-foreground sm:ml-2">Total: {filteredCars.length} data</span>
-            <select
-              value={branch}
-              onChange={(e) => { setBranch(e.target.value); setPage(1); }}
-              className="field-select w-full sm:ml-auto sm:w-64"
-            >
-              <option value="All">Semua Cabang</option>
-              {branchOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
+            {showBranchFilter && (
+              <select
+                value={branch}
+                onChange={(e) => { setBranch(e.target.value); setPage(1); }}
+                className="field-select w-full sm:ml-auto sm:w-64"
+              >
+                <option value="All">Semua Cabang</option>
+                {branchOptions.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            )}
           </div>
           </div>
 

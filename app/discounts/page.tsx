@@ -13,7 +13,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import type { DiscountRecord } from "@/lib/warehouse-data";
@@ -87,6 +87,7 @@ export default function DiscountsPage() {
 
   const keyword = search.trim().toLowerCase();
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
 
   const filtered = discounts.filter(
     (discount) => {
@@ -212,16 +213,18 @@ export default function DiscountsPage() {
                 className={`${fieldClass} pl-9`}
               />
             </div>
-            <select
-              value={branch}
-              onChange={(e) => { setBranch(e.target.value); setPage(1); }}
-              className="field-select w-full sm:ml-auto sm:w-64"
-            >
-              <option value="All">Semua Cabang</option>
-              {branchOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
+            {showBranchFilter && (
+              <select
+                value={branch}
+                onChange={(e) => { setBranch(e.target.value); setPage(1); }}
+                className="field-select w-full sm:ml-auto sm:w-64"
+              >
+                <option value="All">Semua Cabang</option>
+                {branchOptions.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            )}
           </div>
           </div>
 

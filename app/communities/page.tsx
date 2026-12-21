@@ -5,7 +5,7 @@ import { Plus, Edit, Trash2, X, History, Users } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -95,6 +95,7 @@ export default function CommunitiesPage() {
   };
 
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
 
   const filteredCommunities = communities.filter(
     (c) => {
@@ -131,16 +132,18 @@ export default function CommunitiesPage() {
               <span className="text-muted-foreground">Cari:</span>
               <input type="text" value={search} onChange={(e) => { setSearch(e.target.value); setPage(1); }} className="field-input w-full sm:w-64" placeholder="Cari komunitas..." />
             </div>
-            <select
-              value={branch}
-              onChange={(e) => { setBranch(e.target.value); setPage(1); }}
-              className="field-select w-full sm:ml-auto sm:w-64"
-            >
-              <option value="All">Semua Cabang</option>
-              {branchOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
+            {showBranchFilter && (
+              <select
+                value={branch}
+                onChange={(e) => { setBranch(e.target.value); setPage(1); }}
+                className="field-select w-full sm:ml-auto sm:w-64"
+              >
+                <option value="All">Semua Cabang</option>
+                {branchOptions.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            )}
           </div>
           </div>
 

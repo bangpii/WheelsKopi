@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 import { buildReportData } from "@/lib/report-data";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -24,6 +24,7 @@ const PAGE_SIZE = 8;
 export default function ReportSelloutPage() {
   const { sellouts, products, dailySpends } = useData();
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
   const [storePage, setStorePage] = useState(1);
   const [dailyPage, setDailyPage] = useState(1);
@@ -93,23 +94,25 @@ export default function ReportSelloutPage() {
               Rekap penjualan harian per toko. Filter toko untuk lihat laba kotor & laba bersih.
             </p>
           </div>
-          <label className="space-y-1 text-sm">
-            <span className="text-xs font-medium text-muted-foreground">Filter Toko</span>
-            <select
-              value={selectedStore}
-              onChange={(e) => {
-                setSelectedStore(e.target.value);
-                setStorePage(1);
-                setDailyPage(1);
-              }}
-              className="field-select w-full sm:w-56"
-            >
-              <option value="Semua Toko">Semua Cabang</option>
-              {branchOptions.map((s) => (
-                <option key={s} value={s}>{s}</option>
-              ))}
-            </select>
-          </label>
+          {showBranchFilter && (
+            <label className="space-y-1 text-sm">
+              <span className="text-xs font-medium text-muted-foreground">Filter Toko</span>
+              <select
+                value={selectedStore}
+                onChange={(e) => {
+                  setSelectedStore(e.target.value);
+                  setStorePage(1);
+                  setDailyPage(1);
+                }}
+                className="field-select w-full sm:w-56"
+              >
+                <option value="Semua Toko">Semua Cabang</option>
+                {branchOptions.map((s) => (
+                  <option key={s} value={s}>{s}</option>
+                ))}
+              </select>
+            </label>
+          )}
         </header>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

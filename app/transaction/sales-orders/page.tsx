@@ -5,7 +5,7 @@ import { Search } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const PAGE_SIZE = 8;
@@ -18,6 +18,7 @@ const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
 export default function SalesOrdersPage() {
   const { sellouts: records } = useData();
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   const [search, setSearch] = useState("");
   const [store, setStore] = useState("Semua Store");
   const [page, setPage] = useState(1);
@@ -73,19 +74,21 @@ export default function SalesOrdersPage() {
               />
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <select
-                value={store}
-                onChange={(event) => {
-                  setStore(event.target.value);
-                  setPage(1);
-                }}
-                className="field-select"
-              >
-                <option value="Semua Store">Semua Cabang</option>
-                {branchOptions.map((name) => (
-                  <option key={name}>{name}</option>
-                ))}
-              </select>
+              {showBranchFilter && (
+                <select
+                  value={store}
+                  onChange={(event) => {
+                    setStore(event.target.value);
+                    setPage(1);
+                  }}
+                  className="field-select"
+                >
+                  <option value="Semua Store">Semua Cabang</option>
+                  {branchOptions.map((name) => (
+                    <option key={name}>{name}</option>
+                  ))}
+                </select>
+              )}
               <span className="rounded-full border border-border bg-muted/60 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
                 {filtered.length} order • {rupiah.format(total)}
               </span>

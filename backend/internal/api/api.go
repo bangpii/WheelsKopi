@@ -76,28 +76,34 @@ func (h *Handler) Mount(r chi.Router) {
 	centralAdmin.Get("/branches", h.handleListBranches)
 	centralAdmin.Post("/admin/reset-data", h.handleResetData)
 
-	adminOnly.Route("/users", func(r chi.Router) {
-		r.Use(h.syncUsersToBranches)
-		r.Get("/", h.handleListUsers)
-		r.Post("/", h.handleCreateUser)
-		r.Get("/{id}", h.handleGetUser)
-		r.Put("/{id}", h.handleUpdateUser)
-		r.Delete("/{id}", h.handleDeleteUser)
-		r.Patch("/{id}/status", h.handleUserStatus)
-		r.Post("/{id}/password/reveal", h.handleRevealPassword)
+	// Read/mutasi user mengikuti permission user_* dari Utility (Administrator/Owner bypass).
+	// Berlaku untuk pusat maupun cabang; data user tetap dikelola di DB pusat.
+	protected.Route("/users", func(r chi.Router) {
+		r.With(h.requirePermission("user", "view")).Get("/", h.handleListUsers)
+		r.With(h.requirePermission("user", "view")).Get("/{id}", h.handleGetUser)
+
+		r.Group(func(r chi.Router) {
+			r.Use(h.syncUsersToBranches)
+			r.With(h.requirePermission("user", "input")).Post("/", h.handleCreateUser)
+			r.With(h.requirePermission("user", "edit")).Put("/{id}", h.handleUpdateUser)
+			r.With(h.requirePermission("user", "delete")).Delete("/{id}", h.handleDeleteUser)
+			r.With(h.requirePermission("user", "edit")).Patch("/{id}/status", h.handleUserStatus)
+			r.With(h.requirePermission("user", "edit")).Post("/{id}/password/reveal", h.handleRevealPassword)
+		})
 	})
 
 	// Role milik user yang sedang login (nama + izin). Semua role boleh membaca
 	// miliknya sendiri agar menu & tombol mengikuti izin dari Utility.
 	// Dibaca dari database pusat (sumber kebenaran Utility), bukan salinan cabang.
 	protected.Get("/roles/mine", h.handleMyRoleFromCentral)
-	adminOnly.Get("/roles", h.handleListRoles)
-	// Perubahan role/izin di pusat diteruskan ke database cabang.
+	// Read role/permission dibuka untuk user login agar frontend bisa evaluasi izin Utility.
+	protected.Get("/roles", h.handleListRoles)
+	protected.Get("/permissions", h.handleListPermissions)
+	// Mutasi role/izin tetap khusus Administrator/Owner, diteruskan ke database cabang.
 	rolesSync := adminOnly.With(h.syncRolesToBranches)
 	rolesSync.Post("/roles", h.handleCreateRole)
 	rolesSync.Put("/roles/{id}", h.handleUpdateRole)
 	rolesSync.Delete("/roles/{id}", h.handleDeleteRole)
-	adminOnly.Get("/permissions", h.handleListPermissions)
 	rolesSync.Put("/roles/{id}/permissions", h.handleUpdateRolePermissions)
 
 	protected.Post("/daily-ops/unlock/request", h.handleDailyOpsRequestOTP)
@@ -177,10 +183,16 @@ func (h *Handler) branchPool(next http.Handler) http.Handler {
 			return
 		}
 
+		if centrallyManagedPath(r.URL.Path) {
+			// Master/administrasi dikelola di DB pusat untuk semua role (pusat tetap).
+			next.ServeHTTP(w, r)
+			return
+		}
+
 		if isCentralRole(claim.Role) {
 			raw := strings.TrimSpace(r.Header.Get("X-Branch-Store"))
 
-			if raw == "" || centrallyManagedPath(r.URL.Path) {
+			if raw == "" {
 				next.ServeHTTP(w, r)
 				return
 			}

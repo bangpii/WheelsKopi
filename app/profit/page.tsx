@@ -19,12 +19,13 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 
 export default function ProfitPage() {
   const { products, sellouts } = useData();
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   const [activeTab, setActiveTab] = useState<"Ban" | "Others" | "Sorted">("Ban");
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
 
@@ -192,23 +193,25 @@ export default function ProfitPage() {
             </div>
 
             <div className="flex flex-col gap-2 lg:flex-row lg:items-end">
-              <label className="space-y-1.5">
-                <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Store / Cabang</span>
-                <div className="flex h-10 items-center gap-2 rounded-xl border border-border bg-background px-3">
-                  <Store className="size-4 text-muted-foreground" />
-                  <select
-                    value={selectedStore}
-                    onChange={(e) => setSelectedStore(e.target.value)}
-                    className="h-full w-full min-w-[190px] bg-transparent text-sm outline-none cursor-pointer"
-                    title="Pilih toko cabang"
-                  >
-                    <option value="Semua Toko">Semua Cabang</option>
-                    {branchOptions.map((name) => (
-                      <option key={name} value={name}>{name}</option>
-                    ))}
-                  </select>
-                </div>
-              </label>
+              {showBranchFilter && (
+                <label className="space-y-1.5">
+                  <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Store / Cabang</span>
+                  <div className="flex h-10 items-center gap-2 rounded-xl border border-border bg-background px-3">
+                    <Store className="size-4 text-muted-foreground" />
+                    <select
+                      value={selectedStore}
+                      onChange={(e) => setSelectedStore(e.target.value)}
+                      className="h-full w-full min-w-[190px] bg-transparent text-sm outline-none cursor-pointer"
+                      title="Pilih toko cabang"
+                    >
+                      <option value="Semua Toko">Semua Cabang</option>
+                      {branchOptions.map((name) => (
+                        <option key={name} value={name}>{name}</option>
+                      ))}
+                    </select>
+                  </div>
+                </label>
+              )}
 
               <label className="space-y-1.5">
                 <span className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">Dari</span>

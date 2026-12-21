@@ -16,18 +16,18 @@ import (
 )
 
 type userPayload struct {
-	Name         string  `json:"name"`
-	Email        string  `json:"email"`
-	Username     string  `json:"username"`
-	Password     string  `json:"password"`
-	Role         string  `json:"role"`
-	RoleID       string  `json:"role_id"`
-	Phone        string  `json:"phone"`
-	Store        string  `json:"store"`
-	StoreID      string  `json:"store_id"`
-	TenantID     string  `json:"tenant_id"`
-	KTPFile      string  `json:"fotoKtp"`
-	KTPFileAlt   string  `json:"ktp_file"`
+	Name       string `json:"name"`
+	Email      string `json:"email"`
+	Username   string `json:"username"`
+	Password   string `json:"password"`
+	Role       string `json:"role"`
+	RoleID     string `json:"role_id"`
+	Phone      string `json:"phone"`
+	Store      string `json:"store"`
+	StoreID    string `json:"store_id"`
+	TenantID   string `json:"tenant_id"`
+	KTPFile    string `json:"fotoKtp"`
+	KTPFileAlt string `json:"ktp_file"`
 	// ProfilePhoto pointer: nil = tidak diubah, "" = hapus foto.
 	ProfilePhoto *string `json:"profile_photo"`
 	Status       string  `json:"status"`
@@ -369,10 +369,7 @@ func (h *Handler) handleRevealPassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusUnauthorized, "unauthorized", "Sesi tidak valid.")
 		return
 	}
-	if !strings.EqualFold(strings.TrimSpace(claim.Role), "Administrator") {
-		writeError(w, http.StatusForbidden, "forbidden", "Hanya Administrator yang dapat melihat password.")
-		return
-	}
+	// Akses sudah dijaga oleh permission user_edit di route; verifikasi password diri tetap wajib.
 	var body struct {
 		Password string `json:"password"`
 	}

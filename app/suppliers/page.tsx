@@ -6,7 +6,7 @@ import { Plus, Edit, Trash2, X, History, Upload, Building2, User, FileText, Down
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -325,6 +325,7 @@ export default function SuppliersPage() {
 
   const [page, setPage] = useState(1);
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
 
   const filteredSuppliers = suppliers.filter(
     (s: SupplierData) => {
@@ -358,16 +359,18 @@ export default function SuppliersPage() {
               <span className="text-muted-foreground">Cari:</span>
               <input type="text" value={search} onChange={(e) => setSearch(e.target.value)} className="field-input w-full sm:w-64" placeholder="Cari nama atau kontak..." />
             </div>
-            <select
-              value={branch}
-              onChange={(e) => { setBranch(e.target.value); setPage(1); }}
-              className="field-select w-full sm:ml-auto sm:w-64"
-            >
-              <option value="All">Semua Cabang</option>
-              {branchOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
+            {showBranchFilter && (
+              <select
+                value={branch}
+                onChange={(e) => { setBranch(e.target.value); setPage(1); }}
+                className="field-select w-full sm:ml-auto sm:w-64"
+              >
+                <option value="All">Semua Cabang</option>
+                {branchOptions.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            )}
           </div>
           </div>
 

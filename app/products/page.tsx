@@ -16,7 +16,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useCan } from "@/lib/permissions";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData, type Product } from "@/lib/context/data-context";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -51,6 +51,7 @@ export default function ProductsPage() {
   const [mounted, setMounted] = useState(false);
 
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   
   const canDelete = can("product", "delete");
   const canEdit = can("product", "edit");
@@ -147,18 +148,20 @@ export default function ProductsPage() {
             </span>
           </div>
           <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:items-center">
-            <select
-              value={branch}
-              onChange={(event) => { setBranch(event.target.value); setPage(1); }}
-              className="field-select w-full sm:w-44"
-            >
-              <option value="All">Semua Cabang</option>
-              {branchOptions.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
+            {showBranchFilter && (
+              <select
+                value={branch}
+                onChange={(event) => { setBranch(event.target.value); setPage(1); }}
+                className="field-select w-full sm:w-44"
+              >
+                <option value="All">Semua Cabang</option>
+                {branchOptions.map((name) => (
+                  <option key={name} value={name}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            )}
             <select
               value={category}
               onChange={(event) => { setCategory(event.target.value as CategoryFilter); setPage(1); }}

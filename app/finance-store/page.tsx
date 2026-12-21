@@ -15,7 +15,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { useCan } from "@/lib/permissions";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
@@ -103,6 +103,7 @@ export default function FinanceStorePage() {
   const can = useCan();
   const [store, setStore] = useState("Semua Store");
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   const [date, setDate] = useState("");
   const [page, setPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
@@ -324,16 +325,18 @@ export default function FinanceStorePage() {
 
         <div className="surface flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
           <div className="flex flex-wrap gap-2">
-            <select
-              value={store}
-              onChange={(event) => { setStore(event.target.value); setPage(1); }}
-              className="field-select"
-            >
-              <option value="Semua Store">Semua Cabang</option>
-              {branchOptions.map((name) => (
-                <option key={name}>{name}</option>
-              ))}
-            </select>
+            {showBranchFilter && (
+              <select
+                value={store}
+                onChange={(event) => { setStore(event.target.value); setPage(1); }}
+                className="field-select"
+              >
+                <option value="Semua Store">Semua Cabang</option>
+                {branchOptions.map((name) => (
+                  <option key={name}>{name}</option>
+                ))}
+              </select>
+            )}
             <input
               type="date"
               value={date}

@@ -21,7 +21,7 @@ import type { ReceiptPORecord } from "@/lib/warehouse-data";
 import type { PurchaseOrderDetail } from "@/lib/purchase-data";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { poColumns } from "@/app/purchase-orders/page";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
@@ -197,6 +197,7 @@ export default function ReceiptPurchaseOrderPage() {
   const { purchaseOrders, setPurchaseOrders, receipts, setReceipts, setProducts, setFinanceStores, suppliers } = useData();
   const can = useCan();
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ReceiptPORecord | null>(null);
@@ -492,20 +493,22 @@ export default function ReceiptPurchaseOrderPage() {
               className="w-full rounded-xl border border-border bg-background/70 py-2.5 pr-3 pl-9 text-sm outline-none focus:border-primary/50"
             />
           </div>
-          <select
-            value={branchFilter}
-            onChange={(event) => {
-              setBranchFilter(event.target.value);
-              setPage(1);
-            }}
-            className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50"
-            aria-label="Filter cabang"
-          >
-            <option value="All">Semua Cabang</option>
-            {branchOptions.map((name) => (
-              <option key={name} value={name}>{name}</option>
-            ))}
-          </select>
+          {showBranchFilter && (
+            <select
+              value={branchFilter}
+              onChange={(event) => {
+                setBranchFilter(event.target.value);
+                setPage(1);
+              }}
+              className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50"
+              aria-label="Filter cabang"
+            >
+              <option value="All">Semua Cabang</option>
+              {branchOptions.map((name) => (
+                <option key={name} value={name}>{name}</option>
+              ))}
+            </select>
+          )}
           <div className="flex items-center gap-1 rounded-xl border border-border bg-background/70 p-1">
             {(["Semua", "Ban", "Others", "Sorted"] as const).map((category) => (
               <button

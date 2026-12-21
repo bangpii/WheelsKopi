@@ -24,7 +24,7 @@ import {
 import { closeOnBackdrop } from "@/lib/modal";
 import { commitBonSequence, formatBonNumber, nextBonSequence } from "@/lib/po-number";
 import { useModalDraft } from "@/lib/use-modal-draft";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 export interface POColumn {
@@ -291,6 +291,7 @@ export default function PurchaseOrdersPage() {
 
   const can = useCan();
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
   const [activeTab, setActiveTab] = useState<Category>("Ban");
   const [query, setQuery] = useState("");
   const [branchFilter, setBranchFilter] = useState("All");
@@ -649,17 +650,19 @@ export default function PurchaseOrdersPage() {
                 className="h-10 w-56 rounded-xl border border-border bg-card pl-9 pr-3 text-sm outline-none focus:border-accent"
               />
             </div>
-            <select
-              value={branchFilter}
-              onChange={(event) => { setBranchFilter(event.target.value); setPage(1); }}
-              className="h-10 rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-accent"
-              aria-label="Filter cabang"
-            >
-              <option value="All">Semua Cabang</option>
-              {branchOptions.map((name) => (
-                <option key={name} value={name}>{name}</option>
-              ))}
-            </select>
+            {showBranchFilter && (
+              <select
+                value={branchFilter}
+                onChange={(event) => { setBranchFilter(event.target.value); setPage(1); }}
+                className="h-10 rounded-xl border border-border bg-card px-3 text-sm outline-none focus:border-accent"
+                aria-label="Filter cabang"
+              >
+                <option value="All">Semua Cabang</option>
+                {branchOptions.map((name) => (
+                  <option key={name} value={name}>{name}</option>
+                ))}
+              </select>
+            )}
             {can("purchase-order", "input") && (
               <button type="button" onClick={openCreate} className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground shadow-sm transition hover:opacity-90">
                 <Plus className="size-4" /> Create Purchase Order

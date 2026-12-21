@@ -23,7 +23,7 @@ import { isBackdropClick } from "@/lib/modal";
 import { ApiError, isApiMode, revealUserPassword, uploadMedia } from "@/lib/api";
 import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
-import { useBranchOptions } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import type { UserRecord as User } from "@/lib/master-data";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
@@ -119,6 +119,7 @@ export default function UsersPage() {
   const [storeFilter, setStoreFilter] = useState("All");
   const [page, setPage] = useState(1);
   const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
 
   const tenantStoreName = stores.find(
     (store) =>
@@ -417,10 +418,8 @@ export default function UsersPage() {
     }
   };
 
-  const visibleUsers =
-    tenant.kind === "pusat" || !tenantStoreName
-      ? users
-      : users.filter((user) => user.store === tenantStoreName);
+  // Tampilkan semua user (admin bisa kelola lintas cabang; filter store tersedia).
+  const visibleUsers = users;
 
   const filteredUsers = visibleUsers.filter((u) => {
     const keyword = search.toLowerCase();
@@ -497,19 +496,21 @@ export default function UsersPage() {
                 placeholder="Cari nama atau email..."
               />
             </div>
-            <select
-              value={storeFilter}
-              onChange={(e) => { setStoreFilter(e.target.value); setPage(1); }}
-              className="field-select w-full bg-background/70 sm:ml-auto sm:w-56"
-              aria-label="Filter cabang"
-            >
-              <option value="All">Semua Cabang</option>
-              {branchFilterOptions.map((store) => (
-                <option key={store} value={store}>
-                  {store}
-                </option>
-              ))}
-            </select>
+            {showBranchFilter && (
+              <select
+                value={storeFilter}
+                onChange={(e) => { setStoreFilter(e.target.value); setPage(1); }}
+                className="field-select w-full bg-background/70 sm:ml-auto sm:w-56"
+                aria-label="Filter cabang"
+              >
+                <option value="All">Semua Cabang</option>
+                {branchFilterOptions.map((store) => (
+                  <option key={store} value={store}>
+                    {store}
+                  </option>
+                ))}
+              </select>
+            )}
           </div>
           </GlowCard>
 

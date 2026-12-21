@@ -91,7 +91,7 @@ func (s *Service) ensureOwner(ctx context.Context, st *Store, input OwnerInput) 
 		return nil, fmt.Errorf("cek owner: %w", err)
 	}
 
-	base := ownerLoginBase(st.Code, st.TenantSlug)
+	base := ownerLoginBase(st.Code, st.TenantSlug, st.StoreName)
 	name := strings.TrimSpace(input.Name)
 	if name == "" {
 		name = "Owner " + strings.TrimSpace(st.StoreName)
@@ -208,13 +208,33 @@ func ownerRoleName(storeName string) string {
 	return "Owner " + name
 }
 
-func ownerLoginBase(code, slug string) string {
-	base := normalizeTenantSlug(code)
+func ownerLoginBase(code, slug, storeName string) string {
+	base := normalizeTenantSlug(slug)
 	if base == "" {
-		base = normalizeTenantSlug(slug)
+		base = normalizeTenantSlug(storeName)
+	}
+	if base == "" {
+		base = normalizeTenantSlug(code)
 	}
 	if base == "" {
 		base = "cabang"
+	}
+	// hindari suffix acak pada login owner (contoh: -izwpq)
+	if len(base) > 6 {
+		parts := strings.Split(base, "-")
+		last := parts[len(parts)-1]
+		if len(parts) > 2 && len(last) == 5 {
+			allDigitOrAlpha := true
+			for _, r := range last {
+				if (r < 'a' || r > 'z') && (r < '0' || r > '9') {
+					allDigitOrAlpha = false
+					break
+				}
+			}
+			if allDigitOrAlpha {
+				base = strings.Join(parts[:len(parts)-1], "-")
+			}
+		}
 	}
 	return "owner-" + base
 }

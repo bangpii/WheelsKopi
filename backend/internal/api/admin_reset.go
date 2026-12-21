@@ -1,6 +1,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 )
@@ -104,12 +105,25 @@ func (h *Handler) handleResetData(w http.ResponseWriter, r *http.Request) {
 		`DELETE FROM branch_databases WHERE store_id NOT IN (SELECT id FROM stores)`,
 	}
 
-	for _, stmt := range statements {
+	for i, stmt := range statements {
+		sp := fmt.Sprintf("sp_%d", i)
+		if _, err := tx.Exec(ctx, "SAVEPOINT "+sp); err != nil {
+			writeError(w, http.StatusInternalServerError, "reset_failed", err.Error())
+			return
+		}
 		if _, err := tx.Exec(ctx, stmt); err != nil {
 			msg := strings.ToLower(err.Error())
 			if strings.Contains(msg, "does not exist") {
+				if _, rbErr := tx.Exec(ctx, "ROLLBACK TO SAVEPOINT "+sp); rbErr != nil {
+					writeError(w, http.StatusInternalServerError, "reset_failed", rbErr.Error())
+					return
+				}
 				continue
 			}
+			writeError(w, http.StatusInternalServerError, "reset_failed", err.Error())
+			return
+		}
+		if _, err := tx.Exec(ctx, "RELEASE SAVEPOINT "+sp); err != nil {
 			writeError(w, http.StatusInternalServerError, "reset_failed", err.Error())
 			return
 		}

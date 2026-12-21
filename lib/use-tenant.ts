@@ -9,6 +9,7 @@ import {
   resolveTenant,
   slugifyTenantId,
   tenantFromStore,
+  tenantIdFromLoginPath,
 } from "@/lib/tenant";
 import {
   parseTenantBrand,
@@ -25,6 +26,11 @@ let cachedKey = "";
 let cachedTenant = DEFAULT_TENANT;
 
 function getRequestedTenantId() {
+  // Alamat /<nama>/login tidak punya ?tenant= di browser.
+  const fromPath = tenantIdFromLoginPath(window.location.pathname);
+
+  if (fromPath) return fromPath;
+
   const fromQuery = new URLSearchParams(window.location.search).get("tenant");
 
   if (fromQuery) return fromQuery;

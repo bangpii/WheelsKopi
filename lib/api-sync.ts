@@ -1,6 +1,6 @@
 "use client";
 
-import { fetchJson } from "@/lib/api";
+import { ApiError, fetchJson } from "@/lib/api";
 import type { Product } from "@/lib/context/data-context";
 import type { DistribusiCategory, DistribusiPayment } from "@/lib/distribusi-data";
 import type {
@@ -1399,6 +1399,8 @@ export async function syncSliceDiff<T extends IdRecord>(
           const suffix = branchScope ? `?branch_scope=${encodeURIComponent(branchScope)}` : "";
           await fetchJson<unknown>(`${endpoint}/${old.id}${suffix}`, { method: "DELETE" });
         } catch (err) {
+          // Data sudah tidak ada di server: anggap sukses (hindari error klik ganda/sync ulang).
+          if (err instanceof ApiError && err.status === 404) continue;
           // UI tetap responsif; untuk sellout user diberi tahu bila gagal.
           reportSyncFailure(slice, "menghapus", err);
         }

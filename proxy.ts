@@ -5,6 +5,7 @@ import {
   readTenantCookie,
   resolveRequestedTenant,
   resolveTenant,
+  tenantIdFromLoginPath,
 } from "@/lib/tenant";
 
 /**
@@ -29,12 +30,24 @@ export function proxy(request: NextRequest) {
   }
 
   // Dukungan URL login gaya /<tenant>/login (tanpa dynamic segment root yang konflik).
-  const loginAlias = request.nextUrl.pathname.match(/^\/([^/]+)\/login\/?$/);
-  if (loginAlias) {
+  const loginTenant = tenantIdFromLoginPath(request.nextUrl.pathname);
+  if (loginTenant) {
     const target = request.nextUrl.clone();
     target.pathname = "/login";
-    target.searchParams.set("tenant", loginAlias[1]);
-    return NextResponse.rewrite(target);
+    target.searchParams.set("tenant", loginTenant);
+
+    const rewrite = NextResponse.rewrite(target);
+
+    rewrite.headers.set("x-tenant-id", loginTenant);
+
+    // Cookie menjaga cabang tetap terpilih setelah pindah ke halaman lain.
+    if (loginTenant === "pusat") {
+      rewrite.cookies.set("wk_tenant", "", { path: "/", maxAge: 0, sameSite: "lax" });
+    } else {
+      rewrite.cookies.set("wk_tenant", loginTenant, { path: "/", sameSite: "lax" });
+    }
+
+    return rewrite;
   }
 
   const requested = request.nextUrl.searchParams.get("tenant");

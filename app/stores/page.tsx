@@ -12,7 +12,7 @@ import {
   useTenantHandoff,
 } from "@/components/store/branch-switcher";
 import { createStoreViaApi, deleteStoreViaApi } from "@/lib/api-sync";
-import { isApiMode } from "@/lib/api";
+import { isApiMode, ApiError } from "@/lib/api";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
 import { useAppStore } from "@/lib/store/app-store";
@@ -23,8 +23,9 @@ import { TablePagination, paginateRows } from "@/components/table-pagination";
 const PAGE_SIZE = 8;
 import { saveTenantBrand } from "@/lib/tenant-brand";
 import {
-  isGenericTenantHost,
   slugifyTenantId,
+  loginPathFor,
+  tenantIdFromUrlName,
   tenantFromStore,
 } from "@/lib/tenant";
 import {
@@ -86,13 +87,18 @@ function splitHistory(entry: string): HistoryEntry {
 }
 
 function uniqueTenantId(stores: Store[], storeName: string): string {
-  const base = slugifyTenantId(storeName);
+  // Tanpa tanda hubung supaya alamatnya pendek: /kokowheels/login.
+  const compact = slugifyTenantId(storeName).replace(/-/g, "");
+  const base = tenantIdFromUrlName(compact);
 
   const taken = new Set(
     stores.map((store) =>
       slugifyTenantId(store.tenantId?.trim() || store.storeName),
     ),
   );
+
+  // Nama milik pusat tidak boleh dipakai cabang.
+  taken.add("pusat");
 
   let candidate = base;
   let index = 2;
@@ -200,7 +206,11 @@ export default function StoresPage() {
     setIsModalOpen(true);
   };
 
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
   const handleDelete = async (store: Store) => {
+    if (deletingId) return;
+
     if (isCentralStore(store)) {
       alert("Toko pusat tidak dapat dihapus.");
       return;
@@ -212,16 +222,39 @@ export default function StoresPage() {
 
     if (!confirmed) return;
 
-    if (isApiMode()) {
-      try {
-        await deleteStoreViaApi(store.id);
-      } catch (err) {
-        alert(err instanceof Error ? err.message : "Gagal menghapus toko.");
+    setDeletingId(store.id);
+    try {
+      if (isApiMode()) {
+        try {
+          await deleteStoreViaApi(store.id);
+        } catch (err) {
+          // Sudah terhapus di server (mis. klik ganda / respons terlambat).
+          const alreadyGone = err instanceof ApiError && err.status === 404;
+          if (!alreadyGone) {
+            alert(err instanceof Error ? err.message : "Gagal menghapus toko.");
+            return;
+          }
+        }
+        // Update lokal langsung (tanpa sync diff) agar tidak memicu DELETE kedua.
+        // Sekalian buang user/role owner cabang dari state lokal agar halaman User langsung sinkron.
+        const storeName = (store.storeName ?? "").trim().toLowerCase();
+        const ownerRole = `owner ${storeName}`;
+        useAppStore.setState((s) => ({
+          stores: s.stores.filter((item) => item.id !== store.id),
+          users: s.users.filter((u) => (u.store ?? "").trim().toLowerCase() !== storeName),
+          roles: s.roles.filter((r) => r.trim().toLowerCase() !== ownerRole),
+          rolePermissions: s.rolePermissions.filter((rp) => rp.roleName.trim().toLowerCase() !== ownerRole),
+        }));
+        // Refresh dari server untuk memastikan konsisten.
+        void useAppStore.getState().refreshFromEvent("users.deleted");
+        void useAppStore.getState().refreshFromEvent("roles.deleted");
         return;
       }
-    }
 
-    setStores((prev) => prev.filter((s) => s.id !== store.id));
+      setStores((prev) => prev.filter((s) => s.id !== store.id));
+    } finally {
+      setDeletingId(null);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -318,10 +351,8 @@ export default function StoresPage() {
     } else {
       const suffix = Math.random().toString(36).slice(2, 7).toUpperCase();
 
-      const tenantId = uniqueTenantId(
-        stores,
-        `${formData.storeName}-${suffix.toLowerCase()}`,
-      );
+      // tenantId tampil di URL, jadi hanya nama cabang.
+      const tenantId = uniqueTenantId(stores, formData.storeName);
 
       const newStore: Store = {
         id: Date.now().toString(),
@@ -335,6 +366,7 @@ export default function StoresPage() {
         primaryPhone: formData.primaryPhone,
         secondaryPhone: formData.secondaryPhone,
         letterFile: formData.letterFile,
+        // Kode internal rapi (tanpa suffix acak).
         code: tenantId.toUpperCase(),
         tenantId,
         websiteStatus: "live",
@@ -343,9 +375,7 @@ export default function StoresPage() {
         createdAt: new Date().toLocaleString(),
         history: [
           "Dibuat pada " + new Date().toLocaleString(),
-          isGenericTenantHost(window.location.hostname)
-            ? `Website cabang otomatis dibuat: /?tenant=${tenantId}`
-            : `Website cabang otomatis dibuat: ${tenantId}.wheelskopi.com`,
+          `URL login cabang: ${loginPathFor(tenantId)}`,
         ]
       };
 
@@ -361,6 +391,10 @@ export default function StoresPage() {
               result.store,
             ],
           }));
+          // Realtime: tarik user/role owner yang baru dibuat backend tanpa refresh browser.
+          void useAppStore.getState().refreshFromEvent("users.created");
+          void useAppStore.getState().refreshFromEvent("roles.created");
+          void useAppStore.getState().refreshFromEvent("stores.created");
 
           const notices: string[] = [];
 
@@ -378,9 +412,7 @@ export default function StoresPage() {
           if (result.owner?.created) {
             const tenantSlug = result.store.tenantId ?? "";
             const loginUrl = tenantSlug
-              ? isGenericTenantHost(window.location.hostname)
-                ? `${window.location.origin}/?tenant=${tenantSlug}`
-                : `https://${tenantSlug}.wheelskopi.com`
+              ? `${window.location.origin}${loginPathFor(tenantSlug)}`
               : "";
 
             notices.push(
@@ -526,7 +558,10 @@ export default function StoresPage() {
                           title={`Warna tema: ${tenant.themeColor ?? DEFAULT_STORE_THEME}`}
                         />
                         <span className="font-semibold text-foreground">{s.storeName}</span>
-                        {s.code && <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{s.code}</span>}
+                        <span className={`rounded px-1.5 py-0.5 text-[10px] font-semibold ${isCentralStore(s) ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground"}`}>
+                          {isCentralStore(s) ? "Pusat" : "Cabang"}
+                        </span>
+                        {s.code && !isCentralStore(s) && <span className="rounded bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">{s.code}</span>}
                         {isOpening && <Loader2 className="size-3.5 animate-spin text-primary" />}
                       </div>
                       <p className="mt-1 line-clamp-2 text-xs leading-5 text-muted-foreground">{s.alamatLengkap ?? s.warehouse ?? "-"}</p>
@@ -559,7 +594,7 @@ export default function StoresPage() {
                       <div className="flex justify-center gap-2">
                         {(() => {
                           const slug = s.tenantId || slugifyTenantId(s.storeName);
-                          return <a href={`/${encodeURIComponent(slug)}/login`} onClick={(e)=>e.stopPropagation()} className="rounded-lg border border-border bg-background px-2 py-2 text-[10px] font-semibold text-foreground hover:bg-muted transition-colors" title="URL login cabang">/{slug}/login</a>;
+                          return <a href={loginPathFor(slug)} onClick={(e)=>e.stopPropagation()} className="rounded-lg border border-border bg-background px-2 py-2 text-[10px] font-semibold text-foreground hover:bg-muted transition-colors" title="URL login cabang">{loginPathFor(slug)}</a>;
                         })()}
                         {can("store", "edit") && (
                           <button onClick={() => handleEditClick(s)} className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90 transition-colors" title="Edit"><Edit className="size-4" /></button>
@@ -569,7 +604,7 @@ export default function StoresPage() {
                           isCentralStore(s) ? (
                             <span className="cursor-not-allowed rounded-lg bg-muted p-2 text-muted-foreground opacity-50" title="Toko pusat tidak dapat dihapus"><Trash2 className="size-4" /></span>
                           ) : (
-                            <button onClick={() => void handleDelete(s)} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700 transition-colors" title="Hapus"><Trash2 className="size-4" /></button>
+                            <button onClick={() => void handleDelete(s)} disabled={deletingId === s.id} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700 transition-colors disabled:cursor-not-allowed disabled:opacity-60" title="Hapus">{deletingId === s.id ? <Loader2 className="size-4 animate-spin" /> : <Trash2 className="size-4" />}</button>
                           )
                         )}
                       </div>

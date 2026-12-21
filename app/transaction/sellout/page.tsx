@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Car, PackageMinus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
@@ -18,6 +18,7 @@ import {
 import { restoreSelloutStock } from "@/lib/integration";
 import { isApiMode } from "@/lib/api";
 import { useBranchOptions } from "@/lib/use-branch-options";
+import { useAppStore } from "@/lib/store/app-store";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const PAGE_SIZE = 8;
@@ -41,7 +42,6 @@ interface SelloutForm {
   unit: string;
   store: string;
   paymentMethod: string;
-  paymentKind: "debit" | "kredit";
   selloutKind: "umum" | "others-velg";
 }
 
@@ -56,20 +56,33 @@ const emptyForm: SelloutForm = {
   unit: "",
   store: "",
   paymentMethod: "",
-  paymentKind: "debit",
   selloutKind: "umum",
 };
+
+function normalizeText(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function paymentKindFor(methodName: string): "debit" | "kredit" {
+  const v = normalizeText(methodName);
+  if (v.includes("cash") || v.includes("tunai") || v.includes("kredit")) return "kredit";
+  if (v.includes("debit") || v.includes("transfer") || v.includes("tf") || v.includes("qris") || v.includes("edc")) return "debit";
+  // default aman: non-cash diperlakukan debit
+  return "debit";
+}
 
 export default function SelloutPage() {
   const {
     products,
     setProducts,
     customers,
+    setCustomers,
     sellouts: records,
     setSellouts: setRecords,
     storeNames,
     payments,
     libraryCars,
+    setLibraryCars,
   } = useData();
   const can = useCan();
   const branchOptions = useBranchOptions();
@@ -94,7 +107,6 @@ export default function SelloutPage() {
       store: storeNames[0] ?? "",
       paymentMethod:
         payments.find((payment) => payment.status === "Aktif")?.name ?? "",
-      paymentKind: "debit",
       selloutKind: "umum",
     });
     setItems([]);
@@ -155,6 +167,12 @@ export default function SelloutPage() {
     setIsOpen(true);
   };
 
+  useEffect(() => {
+    if (!form.paymentMethod) return;
+    const stillValid = payments.some((p) => p.status === "Aktif" && p.name === form.paymentMethod);
+    if (!stillValid) setForm((f) => ({ ...f, paymentMethod: "" }));
+  }, [payments, form.paymentMethod]);
+
   const chooseProduct = (productId: string) => {
     setSelectedProduct(productId);
     const product = products.find((item) => item.id === productId);
@@ -201,8 +219,9 @@ export default function SelloutPage() {
     }
 
     const total = selloutSubtotal(items);
-    const debitAmount = form.paymentKind === "debit" ? total : 0;
-    const kreditAmount = form.paymentKind === "kredit" ? total : 0;
+    const paymentKind = paymentKindFor(form.paymentMethod);
+    const debitAmount = paymentKind === "debit" ? total : 0;
+    const kreditAmount = paymentKind === "kredit" ? total : 0;
     // Validasi harian sederhana: total harus sama dengan debit+kredit.
     if (total !== debitAmount + kreditAmount) {
       setError("Validasi gagal: total harus sama dengan Debit+Kredit.");
@@ -217,14 +236,14 @@ export default function SelloutPage() {
       date: displayDate(form.date),
       dateISO: form.date,
       time: existing?.time ?? inputTime(),
-      paymentMethod: form.paymentMethod || (form.paymentKind === "debit" ? "Transfer" : "Cash"),
-      paymentKind: form.paymentKind,
-      customer: form.customer,
-      phone: form.phone,
+      paymentMethod: form.paymentMethod || (paymentKind === "debit" ? "Transfer" : "Cash"),
+      paymentKind,
+      customer: form.customer.trim(),
+      phone: form.phone.trim(),
       description: form.description,
       workDescription: form.workDescription,
-      car: form.car,
-      licensePlate: form.licensePlate,
+      car: form.car.trim(),
+      licensePlate: form.licensePlate.trim().toUpperCase(),
       unit: form.unit,
       store: form.store,
       items,
@@ -242,6 +261,90 @@ export default function SelloutPage() {
       ? records.map((row) => (row.id === editingId ? record : row))
       : [record, ...records];
     setRecords(next);
+
+    // Sebar data sellout ke master (customer & library mobil) supaya siap dipakai ulang.
+    // Mode API: backend sudah create/resolve customer+vehicle saat sellout; cukup refresh.
+    if (isApiMode()) {
+      void useAppStore.getState().refreshFromEvent("customers.created");
+      void useAppStore.getState().refreshFromEvent("library-cars.created");
+    } else {
+      const name = record.customer.trim();
+      const phone = (record.phone ?? "").trim();
+      if (name) {
+        const idx = customers.findIndex((c) => normalizeText(c.name) === normalizeText(name));
+        if (idx >= 0) {
+          const prev = customers[idx];
+          const merged = {
+            ...prev,
+            name: prev.name || name,
+            phone: phone || prev.phone,
+            store: record.store || prev.store,
+            storeId: prev.storeId,
+          };
+          if (merged.phone !== prev.phone || merged.store !== prev.store || merged.name !== prev.name) {
+            setCustomers((cur) => cur.map((c, i) => (i === idx ? merged : c)));
+          }
+        } else {
+          setCustomers((cur) => [
+            {
+              id: `CUS-${Date.now()}`,
+              store: record.store || undefined,
+              name,
+              phone,
+              email: "",
+              address: "",
+              city: "",
+              type: "Perorangan",
+              createdAt: new Date().toLocaleDateString("id-ID"),
+              history: ["Dibuat otomatis dari Sellout"],
+            },
+            ...cur,
+          ]);
+        }
+      }
+
+      const carText = record.car.trim();
+      const plate = (record.licensePlate ?? "").trim().toUpperCase();
+      if (carText || plate) {
+        const parts = carText.split(/\s+/).filter(Boolean);
+        const merk = parts[0] ?? carText;
+        const type = parts.slice(1).join(" ");
+        const carIdx = libraryCars.findIndex((c) => {
+          const samePlate = plate && normalizeText(c.noPolisi ?? "") === normalizeText(plate);
+          const sameName = normalizeText(`${c.merk} ${c.type}`.trim()) === normalizeText(carText);
+          return samePlate || (!!carText && sameName);
+        });
+        if (carIdx >= 0) {
+          const prev = libraryCars[carIdx];
+          const merged = {
+            ...prev,
+            merk: prev.merk || merk,
+            type: prev.type || type,
+            noPolisi: plate || prev.noPolisi,
+          };
+          if (merged.merk !== prev.merk || merged.type !== prev.type || merged.noPolisi !== prev.noPolisi) {
+            setLibraryCars((cur) => cur.map((c, i) => (i === carIdx ? merged : c)));
+          }
+        } else {
+          setLibraryCars((cur) => [
+            {
+              id: `CAR-${Date.now()}`,
+              merk,
+              type,
+              noPolisi: plate,
+              pcd: "",
+              cb: "",
+              et: "",
+              sizeBan: "",
+              sizeVelg: "",
+              createdAt: new Date().toLocaleDateString("id-ID"),
+              history: ["Dibuat otomatis dari Sellout"],
+            },
+            ...cur,
+          ]);
+        }
+      }
+    }
 
     // Mode API: stok dihitung backend. Menghitung di sini juga akan membuat
     // stok terpotong dua kali.
@@ -279,7 +382,6 @@ export default function SelloutPage() {
       unit: row.unit ?? "",
       store: row.store,
       paymentMethod: row.paymentMethod ?? "",
-      paymentKind: row.paymentKind === "kredit" || row.paymentKind === "cash" ? "kredit" : "debit",
       selloutKind: (row.number || "").startsWith("K") ? "umum" : "others-velg",
     });
     setItems(row.items.map((item) => ({ ...item })));
@@ -509,13 +611,11 @@ export default function SelloutPage() {
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Nama</span>
-                  <input required value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} className={fieldClass} placeholder="Nama customer" list="sellout-customer-options" />
-                  <datalist id="sellout-customer-options">{customers.map((c) => <option key={c.id} value={c.name} />)}</datalist>
+                  <input required value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} className={fieldClass} placeholder="Nama customer" />
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Merek / Jenis Mobil</span>
-                  <input list="sellout-car-options" required value={form.car} onChange={(e) => setForm({ ...form, car: e.target.value })} className={fieldClass} placeholder="Toyota Avanza" />
-                  <datalist id="sellout-car-options">{libraryCars.map((car) => <option key={car.id} value={`${car.merk} ${car.type}`.trim()} />)}</datalist>
+                  <input required value={form.car} onChange={(e) => setForm({ ...form, car: e.target.value })} className={fieldClass} placeholder="Toyota Avanza" />
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">No Polisi</span>
@@ -539,19 +639,17 @@ export default function SelloutPage() {
                   <span className="font-medium">Deskripsi / Keterangan Kerja</span>
                   <textarea rows={2} value={form.workDescription} onChange={(e) => setForm({ ...form, workDescription: e.target.value, description: e.target.value })} placeholder="Contoh: ganti ban depan, spooring..." className={`${fieldClass} resize-none`} />
                 </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Pembayaran (Debit/Kredit)</span>
-                  <select value={form.paymentKind} onChange={(e) => setForm({ ...form, paymentKind: e.target.value as "debit" | "kredit" })} className={fieldClass}>
-                    <option value="debit">Debit / TF</option>
-                    <option value="kredit">Kredit / Cash</option>
-                  </select>
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Metode (Master)</span>
+                <label className="space-y-1.5 text-sm sm:col-span-2">
+                  <span className="font-medium">Metode Pembayaran (Master)</span>
                   <select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })} className={fieldClass}>
-                    <option value="">Pilih metode</option>
-                    {payments.filter((payment) => payment.status === "Aktif").map((payment) => (<option key={payment.id} value={payment.name}>{payment.name}</option>))}
+                    <option value="">Pilih metode (otomatis tentukan Debit/Kredit)</option>
+                    {payments.filter((payment) => payment.status === "Aktif").map((payment) => (
+                      <option key={payment.id} value={payment.name}>
+                        {payment.name} ({paymentKindFor(payment.name) === "debit" ? "Debit/TF" : "Kredit/Cash"})
+                      </option>
+                    ))}
                   </select>
+                  <p className="text-[11px] text-muted-foreground">Sistem: nama mengandung TF/Transfer/Debit = Debit, Cash/Tunai = Kredit.</p>
                 </label>
               </div>
 
@@ -606,8 +704,8 @@ export default function SelloutPage() {
 
                 <div className="mt-3 space-y-1 border-t border-border pt-3 text-sm">
                   <div className="flex items-center justify-between"><span className="font-medium">Total</span><span className="font-mono font-semibold">{rupiah.format(selloutSubtotal(items))}</span></div>
-                  <div className="flex items-center justify-between text-muted-foreground"><span>Debit (TF)</span><span className="font-mono">{rupiah.format(form.paymentKind === "debit" ? selloutSubtotal(items) : 0)}</span></div>
-                  <div className="flex items-center justify-between text-muted-foreground"><span>Kredit (Cash)</span><span className="font-mono">{rupiah.format(form.paymentKind === "kredit" ? selloutSubtotal(items) : 0)}</span></div>
+                  <div className="flex items-center justify-between text-muted-foreground"><span>Debit (TF)</span><span className="font-mono">{rupiah.format(paymentKindFor(form.paymentMethod) === "debit" ? selloutSubtotal(items) : 0)}</span></div>
+                  <div className="flex items-center justify-between text-muted-foreground"><span>Kredit (Cash)</span><span className="font-mono">{rupiah.format(paymentKindFor(form.paymentMethod) === "kredit" ? selloutSubtotal(items) : 0)}</span></div>
                 </div>
               </div>
 

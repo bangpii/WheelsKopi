@@ -15,6 +15,7 @@ import {
   subscribeSession,
 } from "../lib/auth";
 import { useTenant } from "@/lib/use-tenant";
+import { loginPathFor, tenantIdFromLoginPath } from "@/lib/tenant";
 
 interface AuthGateProps {
   children: ReactNode;
@@ -65,7 +66,10 @@ export function AuthGate({ children }: AuthGateProps) {
       isValidSession(rawSession) && !roleBlocked ? "authed" : "guest";
   }
 
-  const isPublicPath = PUBLIC_PATHS.some(
+  const isLoginPage =
+    pathname === "/login" || tenantIdFromLoginPath(pathname) !== null;
+
+  const isPublicPath = isLoginPage || PUBLIC_PATHS.some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
   );
 
@@ -73,16 +77,13 @@ export function AuthGate({ children }: AuthGateProps) {
 
   // Belum login: arahkan ke /login (login per tenant). /login sendiri public.
   useEffect(() => {
-    if (isGuest && pathname !== "/login") {
-      const target = typeof window !== "undefined"
-        ? `/login${window.location.search || ""}`
-        : "/login";
-      router.replace(target);
+    if (isGuest) {
+      router.replace(loginPathFor(tenant.id));
     }
-  }, [isGuest, pathname, router]);
+  }, [isGuest, router, tenant.id]);
 
   const showLogin = false;
-  const hideContent = isGuest && pathname !== "/login";
+  const hideContent = isGuest;
 
   let wrapperClass: string | undefined;
 

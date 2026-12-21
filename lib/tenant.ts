@@ -176,6 +176,37 @@ export function tenantFromStore(store: {
   };
 }
 
+/**
+ * Nama di URL login yang berbeda dari ID tenant. ID tenant (dipakai database
+ * dan hak akses) tidak berubah; hanya tulisan di alamatnya.
+ */
+const ID_BY_URL_NAME: Record<string, TenantId> = {
+  wheelskopi: "pusat",
+  kokowheels: "koko-wheels",
+};
+
+export function tenantIdFromUrlName(name: string): TenantId {
+  const slug = slugifyTenantId(name);
+
+  return ID_BY_URL_NAME[slug] ?? slug;
+}
+
+/** Alamat login sebuah tenant, mis. /kokowheels/login. */
+export function loginPathFor(id: TenantId): string {
+  const urlName = Object.keys(ID_BY_URL_NAME).find(
+    (name) => ID_BY_URL_NAME[name] === id,
+  );
+
+  return `/${encodeURIComponent(urlName ?? id)}/login`;
+}
+
+/** ID tenant dari path /<nama>/login; null bila path bukan bentuk itu. */
+export function tenantIdFromLoginPath(pathname: string): TenantId | null {
+  const match = pathname.match(/^\/([^/]+)\/login\/?$/);
+
+  return match ? tenantIdFromUrlName(match[1]) : null;
+}
+
 /** Tenant eksplisit dari ?tenant= / cookie; null jika tidak diisi. */
 export function resolveRequestedTenant(value?: string | null): Tenant | null {
   const slug = value?.trim() ? slugifyTenantId(value) : "";

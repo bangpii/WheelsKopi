@@ -65,9 +65,9 @@ export function useCurrentUser(): CurrentUser {
       name: matched?.name || session.name || "",
       email: matched?.email || session.email || "",
       role: matched?.role || session.role || "",
-      // Hanya foto profil (bukan foto KTP). Bila user ditemukan di daftar,
-      // ikuti datanya; bila tidak (mis. role non-admin), pakai foto dari sesi login.
-      photo: matched ? matched.fotoProfile || "" : session.photo || "",
+      // Hanya foto profil (bukan foto KTP). Pakai foto dari data user bila ada;
+      // fallback ke foto sesi login agar foto admin pusat tetap tampil saat membuka cabang.
+      photo: matched?.fotoProfile || session.photo || "",
     };
   }, [rawSession, users]);
 }

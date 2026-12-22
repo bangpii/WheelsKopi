@@ -1345,8 +1345,8 @@ function reportSyncFailure(slice: string, action: string, err: unknown): void {
 
   console.error(`[sync] gagal ${action} ${slice}:`, err);
 
-  if ((slice === "users" || slice === "sellouts") && typeof window !== "undefined") {
-    const label = slice === "users" ? "user" : "sellout";
+  if (typeof window !== "undefined") {
+    const label = slice === "users" ? "user" : slice === "sellouts" ? "sellout" : slice;
 
     window.alert(`Gagal ${action} ${label} di server: ${message}`);
   }

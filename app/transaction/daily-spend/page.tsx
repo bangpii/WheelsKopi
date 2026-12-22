@@ -10,7 +10,7 @@ import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { dailySpendFinanceEntry, upsertFinanceLedger } from "@/lib/integration";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import {
   displayDate,
   todayInputDate,
@@ -80,13 +80,8 @@ function isoWeekKey(value: string) {
 }
 
 export default function DailySpendPage() {
-  const {
-    users,
-    dailySpends: records,
-    setDailySpends: setRecords,
-    setFinanceStores,
-    storeNames,
-  } = useData();
+  const { users, dailySpends: records, setDailySpends: setRecords, setFinanceStores } = useData();
+  const { storeNames, pickStore } = useFormStores();
 
   const can = useCan();
   const branchOptions = useBranchOptions();
@@ -379,7 +374,8 @@ export default function DailySpendPage() {
                     className={fieldClass}
                   />
                 </label>
-                <label className="space-y-1.5 text-sm">
+                {pickStore && (
+<label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
                   <select
                     value={form.store}
@@ -398,6 +394,7 @@ export default function DailySpendPage() {
                     ))}
                   </select>
                 </label>
+)}
                 <label className="space-y-1.5 text-sm sm:col-span-2">
                   <span className="font-medium">Description</span>
                   <input

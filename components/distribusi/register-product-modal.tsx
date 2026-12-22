@@ -232,7 +232,7 @@ export function RegisterProductModal({
               })}
             </div>
 
-            {stores.length > 0 && (
+            {stores.length > 1 && (
               <label className="mt-5 block">
                 <span className={labelClass}>Toko Pemilik Stok</span>
                 <select value={formData.stockOwner ?? ""} onChange={(e) => update({ stockOwner: e.target.value })} className={fieldClass}>

@@ -12,7 +12,7 @@ import {
   type MovementItem,
   type MovementRecord,
 } from "@/lib/transaction-data";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const PAGE_SIZE = 8;
@@ -33,12 +33,8 @@ interface MovementForm {
 }
 
 export default function MovementPage() {
-  const {
-    products,
-    movements: records,
-    setMovements: setRecords,
-    storeNames,
-  } = useData();
+  const { products, movements: records, setMovements: setRecords } = useData();
+  const { storeNames, pickStore, allStoreNames } = useFormStores();
   const can = useCan();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
@@ -75,7 +71,7 @@ export default function MovementPage() {
       number: `MV-${String(records.length + 1).padStart(4, "0")}`,
       date: todayInputDate(),
       sourceStore: storeNames[0],
-      destinationStore: storeNames[1] ?? storeNames[0],
+      destinationStore: allStoreNames.find((name) => name !== storeNames[0]) ?? storeNames[0],
     });
     setItems([]);
     setSelectedProduct("");
@@ -300,7 +296,8 @@ export default function MovementPage() {
                     className={fieldClass}
                   />
                 </label>
-                <label className="space-y-1.5 text-sm">
+                {pickStore && (
+<label className="space-y-1.5 text-sm">
                   <span className="font-medium">Source Store</span>
                   <select
                     value={form.sourceStore}
@@ -314,6 +311,7 @@ export default function MovementPage() {
                     ))}
                   </select>
                 </label>
+)}
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Destination Store</span>
                   <select
@@ -323,7 +321,7 @@ export default function MovementPage() {
                     }
                     className={fieldClass}
                   >
-                    {storeNames.map((store) => (
+                    {allStoreNames.map((store) => (
                       <option key={store}>{store}</option>
                     ))}
                   </select>

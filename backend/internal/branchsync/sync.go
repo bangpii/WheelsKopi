@@ -32,6 +32,42 @@ type Syncer struct {
 	branches *branch.Manager
 	interval time.Duration
 	logger   *slog.Logger
+
+	queue    chan request
+	onSynced func(event string)
+}
+
+type request struct {
+	storeID uuid.UUID
+	event   string
+}
+
+// OnSynced dipanggil setelah sinkron yang dipicu Trigger selesai.
+func (s *Syncer) OnSynced(fn func(event string)) { s.onSynced = fn }
+
+// Trigger meminta sinkron segera untuk satu cabang tanpa menunggu interval.
+// Bila antrean penuh, sinkron periodik tetap menyusulkan datanya.
+func (s *Syncer) Trigger(storeID uuid.UUID, event string) {
+	select {
+	case s.queue <- request{storeID, event}:
+	default:
+		s.logger.Warn("antrean sinkron penuh", "store_id", storeID)
+	}
+}
+
+func (s *Syncer) syncOne(ctx context.Context, req request) error {
+	branches, err := s.listBranches(ctx)
+	if err != nil {
+		return err
+	}
+	for _, ref := range branches {
+		if ref.StoreID == req.storeID {
+			ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+			defer cancel()
+			return s.syncBranch(ctx, ref)
+		}
+	}
+	return nil
 }
 
 func New(central *pgxpool.Pool, branches *branch.Manager, interval time.Duration, logger *slog.Logger) *Syncer {
@@ -47,6 +83,7 @@ func New(central *pgxpool.Pool, branches *branch.Manager, interval time.Duration
 		branches: branches,
 		interval: interval,
 		logger:   logger,
+		queue:    make(chan request, 256),
 	}
 }
 
@@ -64,6 +101,13 @@ func (s *Syncer) Run(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case req := <-s.queue:
+			// Satu goroutine dengan sinkron periodik, jadi tidak pernah tumpang tindih.
+			if err := s.syncOne(ctx, req); err != nil {
+				s.logger.Warn("sinkron langsung gagal", "store_id", req.storeID, "err", err)
+			} else if s.onSynced != nil {
+				s.onSynced(req.event)
+			}
 		case <-timer.C:
 			if err := s.SyncOnce(ctx); err != nil && !errors.Is(err, context.Canceled) {
 				s.logger.Warn("sinkron cabang gagal", "err", err)

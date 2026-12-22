@@ -1,6 +1,7 @@
 package main
 
 import (
+	"github.com/google/uuid"
 	"context"
 	"errors"
 	"fmt"
@@ -171,8 +172,12 @@ func main() {
 	syncCtx, stopSync := context.WithCancel(context.Background())
 	defer stopSync()
 
+	var syncNow func(uuid.UUID, string)
 	if db != nil && branchManager != nil {
-		go branchsync.New(db.Pool(), branchManager, cfg.BranchSync.Interval, logger).Run(syncCtx)
+		syncer := branchsync.New(db.Pool(), branchManager, cfg.BranchSync.Interval, logger)
+		syncer.OnSynced(func(event string) { hub.Broadcast(realtime.Event{Type: event}) })
+		syncNow = syncer.Trigger
+		go syncer.Run(syncCtx)
 	}
 
 	storeService := store.NewService(store.NewRepository(db.Pool()), branchManager, aesCipher, mediaService, logger)
@@ -190,6 +195,8 @@ func main() {
 		OTP:    otpService,
 		Media:  mediaService,
 		Branch: branchManager,
+
+		SyncNow: syncNow,
 	})
 
 	app := server.New(server.Deps{

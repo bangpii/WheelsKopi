@@ -1256,13 +1256,30 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!apiMode || typeof window === "undefined") return;
-    if (!getAccessToken()) return;
-
     let ws: WebSocket | null = null;
+    let retry: ReturnType<typeof setTimeout> | undefined;
     let closed = false;
+    let needsCatchUp = false;
 
-    try {
-      ws = new WebSocket(getWebSocketUrl());
+    // Sambung otomatis: saat baru login, server restart, atau koneksi putus.
+    const connect = () => {
+      if (closed) return;
+      if (!getAccessToken()) {
+        needsCatchUp = true;
+        retry = setTimeout(connect, 2000);
+        return;
+      }
+      try {
+        ws = new WebSocket(getWebSocketUrl());
+      } catch {
+        retry = setTimeout(connect, 5000);
+        return;
+      }
+      ws.onopen = () => {
+        // Event yang terlewat selama terputus diambil ulang.
+        if (needsCatchUp) useAppStore.getState().refreshFromEvent("");
+        needsCatchUp = false;
+      };
       ws.onmessage = (message) => {
         if (closed) return;
         // Ambil ulang hanya data yang terpengaruh event ini (bukan semua endpoint).
@@ -1273,17 +1290,22 @@ export function DataProvider({ children }: { children: ReactNode }) {
         } catch {
           eventType = "";
         }
+        if (eventType === "connected") return;
         useAppStore.getState().refreshFromEvent(eventType);
       };
-    } catch {
-      // Abaikan kegagalan WebSocket; data tetap bisa dimuat lewat HTTP.
-    }
+      ws.onclose = () => {
+        if (closed) return;
+        needsCatchUp = true;
+        retry = setTimeout(connect, 3000);
+      };
+    };
+
+    connect();
 
     return () => {
       closed = true;
-      if (ws && ws.readyState === WebSocket.OPEN) {
-        ws.close();
-      }
+      if (retry) clearTimeout(retry);
+      ws?.close();
     };
   }, [apiMode]);
 

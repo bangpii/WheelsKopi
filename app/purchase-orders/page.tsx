@@ -27,7 +27,7 @@ import {
 import { closeOnBackdrop } from "@/lib/modal";
 import { commitBonSequence, formatBonNumber, nextBonSequence } from "@/lib/po-number";
 import { useModalDraft } from "@/lib/use-modal-draft";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 export interface POColumn {
@@ -273,17 +273,8 @@ function Field({ label, required, hint, children }: { label: string; required?: 
 }
 
 export default function PurchaseOrdersPage() {
-  const {
-    setProducts,
-    products,
-    suppliers,
-    purchaseOrders,
-    setPurchaseOrders: setDetails,
-    receipts,
-    setReceipts,
-    setFinanceStores,
-    storeNames,
-  } = useData();
+  const { setProducts, products, suppliers, purchaseOrders, setPurchaseOrders: setDetails, receipts, setReceipts, setFinanceStores } = useData();
+  const { storeNames, pickStore } = useFormStores();
 
   const clientReady = useClientReady();
 
@@ -824,12 +815,14 @@ export default function PurchaseOrdersPage() {
                 <Field label="Tgl Bon Pemesanan" required>
                   <input type="date" required value={form.date} onChange={(event) => update("date", event.target.value)} className={inputClass} />
                 </Field>
-                <Field label="Deliver To" required>
+                {pickStore && (
+<Field label="Deliver To" required>
                   <select required value={form.deliverTo} onChange={(event) => update("deliverTo", event.target.value)} className={inputClass}>
                     <option value="">Pilih lokasi tujuan</option>
                     {storeNames.map((store) => <option key={store} value={store}>{store}</option>)}
                   </select>
                 </Field>
+)}
                 <Field label="Invoice Number">
                   <input value={form.invoiceNumber} onChange={(event) => update("invoiceNumber", event.target.value)} className={inputClass} placeholder="Opsional" />
                 </Field>

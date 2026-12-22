@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -12,6 +13,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
+	"github.com/jackc/pgx/v5"
 
 	"wheelskopi-backend/internal/api"
 	"wheelskopi-backend/internal/auth"
@@ -205,8 +207,14 @@ func (s *Server) handlePing(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handlePublicTenant(w http.ResponseWriter, r *http.Request) {
 	slug := strings.TrimSpace(strings.ToLower(r.URL.Query().Get("slug")))
-	if slug == "" || s.deps.DB == nil || s.deps.DB.Pool() == nil {
+	if slug == "" {
 		writeJSON(w, http.StatusOK, map[string]any{"tenant": nil})
+		return
+	}
+	// "tenant": null berarti cabang tidak ada. Gangguan database harus dibalas
+	// error agar website tidak menganggap cabang sudah dihapus.
+	if s.deps.DB == nil || s.deps.DB.Pool() == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "database tidak tersedia"})
 		return
 	}
 
@@ -217,11 +225,16 @@ func (s *Server) handlePublicTenant(w http.ResponseWriter, r *http.Request) {
 		FROM stores s
 		LEFT JOIN tenants t ON t.id = s.tenant_id
 		WHERE LOWER(COALESCE(t.slug, '')) = $1
+		   OR LOWER(REPLACE(COALESCE(t.slug, ''), '-', '')) = REPLACE($1, '-', '')
 		   OR LOWER(TRIM(BOTH '-' FROM REGEXP_REPLACE(s.store_name, '[^a-zA-Z0-9]+', '-', 'g'))) = $1
 		   OR LOWER(REPLACE(s.store_name, ' ', '')) = REPLACE($1, '-', '')
 		LIMIT 1`, slug).Scan(&storeName, &logoFile, &themeColor, &websiteStatus, &tenantSlug)
-	if err != nil {
+	if errors.Is(err, pgx.ErrNoRows) {
 		writeJSON(w, http.StatusOK, map[string]any{"tenant": nil})
+		return
+	}
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "gagal membaca data cabang"})
 		return
 	}
 

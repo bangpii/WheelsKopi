@@ -752,7 +752,8 @@ export default function UsersPage() {
                         ))}
                       </select>
                     </label>
-                    <label className="block">
+                    {tenant.kind === "pusat" && (
+<label className="block">
                       <span className="mb-1.5 block text-sm font-medium text-foreground">Store</span>
                       <select
                         value={hasFullAccessRole(formData.role) ? pusatStoreName : formData.store}
@@ -768,6 +769,7 @@ export default function UsersPage() {
                         <p className="mt-1.5 text-[11px] text-muted-foreground">Administrator/Owner otomatis ditempatkan di WheelsKopi.</p>
                       )}
                     </label>
+)}
                     <label className="block">
                       <span className="mb-1.5 block text-sm font-medium text-foreground">Username <span className="text-primary">*</span></span>
                       <input required type="text" value={formData.username} onChange={(e) => setFormData({ ...formData, username: e.target.value })} className="field-input w-full px-3 py-2.5" placeholder="username" />

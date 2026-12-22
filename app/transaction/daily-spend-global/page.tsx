@@ -13,7 +13,7 @@ import {
   displayDate,
   type DailySpendItemRecord,
 } from "@/lib/transaction-data";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 
 const thClass =
   "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
@@ -28,7 +28,8 @@ const PAGE_SIZE = 8;
 const emptyForm = { number: "", date: "", store: "", total: 0 };
 
 export default function DailySpendGlobalPage() {
-  const { dailySpends: rows, setDailySpends: setRows, storeNames } = useData();
+  const { dailySpends: rows, setDailySpends: setRows } = useData();
+  const { storeNames, pickStore } = useFormStores();
   const can = useCan();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
@@ -215,7 +216,8 @@ export default function DailySpendGlobalPage() {
                   <span className="font-medium">Date</span>
                   <input type="date" required value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} className={fieldClass} />
                 </label>
-                <label className="space-y-1.5 text-sm">
+                {pickStore && (
+<label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
                   <select value={form.store} onChange={(event) => setForm({ ...form, store: event.target.value })} className={fieldClass}>
                     {storeNames.map((store) => (
@@ -223,6 +225,7 @@ export default function DailySpendGlobalPage() {
                     ))}
                   </select>
                 </label>
+)}
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Total</span>
                   <input type="number" min={0} required value={form.total} onChange={(event) => setForm({ ...form, total: Number(event.target.value) })} className={fieldClass} />

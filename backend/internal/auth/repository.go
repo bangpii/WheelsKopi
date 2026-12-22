@@ -17,7 +17,7 @@ const adminRegistrationLock int64 = 0x57_4b_5f_41_44_4d_49_4e
 const userSelect = `
 SELECT
     u.id,
-    COALESCE(u.tenant_id::text, ''),
+    COALESCE(s.tenant_id::text, u.tenant_id::text, ''),
     COALESCE(u.store_id::text, ''),
     COALESCE(u.role_id::text, ''),
     u.name,
@@ -36,7 +36,7 @@ SELECT
 FROM users u
 LEFT JOIN roles r ON r.id = u.role_id
 LEFT JOIN stores s ON s.id = u.store_id
-LEFT JOIN tenants t ON t.id = u.tenant_id
+LEFT JOIN tenants t ON t.id = COALESCE(s.tenant_id, u.tenant_id)
 `
 
 // Repository mengakses data user dan refresh token di PostgreSQL.

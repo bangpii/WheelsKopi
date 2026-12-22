@@ -18,7 +18,7 @@ import { formToItem } from "@/lib/distribusi-data";
 import { computeReceiptTagihan, findOrderForReceipt, resolveArrivalDate, syncPurchaseOrderCodes } from "@/lib/integration";
 import { useCan } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { useTenant } from "@/lib/use-tenant";
 import { useClientMounted } from "@/lib/use-client-mounted";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -105,7 +105,8 @@ interface ReceiptSummaryRow {
 function DistribusiContent() {
   const searchParams = useSearchParams();
   const initialTab = searchParams.get("tab") === "others" ? "Others" : searchParams.get("tab") === "sorted" ? "Sorted" : "Ban";
-  const { products, setProducts, suppliers, purchaseOrders, receipts, storeNames, users, setPurchaseOrders, setReceipts, hydrated } = useData();
+  const { products, setProducts, suppliers, purchaseOrders, receipts, users, setPurchaseOrders, setReceipts, hydrated } = useData();
+  const { storeNames } = useFormStores();
   const can = useCan();
   const currentUser = useCurrentUser();
   const tenant = useTenant();

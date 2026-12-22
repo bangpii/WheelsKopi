@@ -13,6 +13,7 @@ interface RadarErrorPageProps {
   onRetry?: () => void;
   showReload?: boolean;
   showNavigation?: boolean;
+  showPrimaryAction?: boolean;
   primaryActionLabel?: string;
   onPrimaryAction?: () => void;
 }
@@ -85,6 +86,7 @@ export function RadarErrorPage({
   onRetry,
   showReload = false,
   showNavigation = true,
+  showPrimaryAction = true,
   primaryActionLabel = "Kembali ke Dashboard",
   onPrimaryAction,
 }: RadarErrorPageProps) {
@@ -225,7 +227,7 @@ export function RadarErrorPage({
                   <RefreshCw className="size-4" />
                   Coba Lagi
                 </button>
-              ) : (
+              ) : showPrimaryAction && (
                 <button
                   type="button"
                   onClick={onPrimaryAction ?? (() => router.push("/"))}

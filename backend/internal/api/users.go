@@ -248,13 +248,18 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		set = append(set, "role_id = $"+itoa(len(args))+"::uuid")
 	}
 	if storeValue := firstNonEmpty(input.StoreID, input.Store); storeValue != "" {
-		storeID, _, err := resolveStore(r.Context(), pool, storeValue)
+		storeID, storeTenantID, err := resolveStore(r.Context(), pool, storeValue)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_store", "Toko tidak ditemukan: "+err.Error())
 			return
 		}
 		args = append(args, storeID)
 		set = append(set, "store_id = $"+itoa(len(args))+"::uuid")
+		// Pindah toko = pindah tenant, agar login di website cabang tidak ditolak.
+		if storeTenantID != "" {
+			args = append(args, storeTenantID)
+			set = append(set, "tenant_id = $"+itoa(len(args))+"::uuid")
+		}
 	}
 	if input.Password != "" {
 		if len(input.Password) < 8 {

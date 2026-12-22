@@ -150,6 +150,27 @@ let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 const recentSellouts = new Map<string, { record: SelloutRecord; at: number }>();
 const RECENT_SELLOUT_MS = 60_000;
 
+/** Event pengambilan ulang per bagian setelah aksi simpan/ubah/hapus. */
+const SLICE_EVENT: Record<SyncSliceName, string> = {
+  stores: "stores",
+  users: "users",
+  suppliers: "suppliers",
+  customers: "customers",
+  payments: "payments",
+  services: "services",
+  libraryCars: "library-cars",
+  communities: "communities",
+  discounts: "discounts",
+  products: "products",
+  purchaseOrders: "transactions.purchase_order",
+  receipts: "transactions.receipt",
+  sellouts: "transactions.sellout",
+  movements: "transactions.movement",
+  trades: "transactions.trade",
+  dailySpends: "daily-spends",
+  financeStores: "finance-days",
+};
+
 export const useAppStore = create<AppStoreState>((set, get) => {
   // Menaruh bagian data yang baru tiba ke store; dipanggil per bagian.
   const applyPart = (part: Partial<ApiHydratedPayload>) => {
@@ -272,11 +293,9 @@ export const useAppStore = create<AppStoreState>((set, get) => {
             inFlightCreates.delete(`${slice}:${item.id}`);
           }
         }
-        // Muat ulang sellout, stok, dan customer dari server. Kalau server menolak
-        // (mis. stok habis), baris yang gagal ikut hilang dari layar.
-        if (slice === "sellouts") {
-          void get().refreshFromEvent("transactions.sellout.created");
-        }
+        // Muat ulang dari database supaya tabel sama dengan isi server. Kalau
+        // server menolak (mis. tanpa izin, stok habis), baris gagal ikut hilang.
+        if (rawNext !== prev) get().refreshFromEvent(SLICE_EVENT[slice]);
       });
     }
   },

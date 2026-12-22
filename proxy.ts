@@ -7,13 +7,37 @@ import {
   resolveTenant,
   tenantIdFromLoginPath,
 } from "@/lib/tenant";
+import { isBranchDeleted } from "@/lib/tenant-exists";
+
+const BRANCH_NOT_FOUND_PATH = "/cabang-tidak-ditemukan";
+
+/** Arahkan ke halaman 404 radar (components/error/radar-error.tsx). */
+function branchNotFound(request: NextRequest) {
+  const onErrorPage = request.nextUrl.pathname === BRANCH_NOT_FOUND_PATH;
+  let response: NextResponse;
+
+  if (onErrorPage) {
+    response = NextResponse.next({ status: 404 });
+  } else {
+    const target = request.nextUrl.clone();
+
+    target.pathname = BRANCH_NOT_FOUND_PATH;
+    target.search = "";
+    response = NextResponse.redirect(target, 307);
+  }
+
+  response.headers.set("cache-control", "no-store");
+  response.cookies.set("wk_tenant", "", { path: "/", maxAge: 0, sameSite: "lax" });
+
+  return response;
+}
 
 /**
  * Berjalan di server sebelum halaman dirender.
  * - www.domain.com -> domain.com (satu alamat resmi per website)
  * - menandai tenant yang melayani request lewat header x-tenant-id
  */
-export function proxy(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const rawHost =
     request.headers.get("x-forwarded-host") ??
     request.headers.get("host") ??
@@ -27,6 +51,32 @@ export function proxy(request: NextRequest) {
     target.hostname = hostname;
 
     return NextResponse.redirect(target, 308);
+  }
+
+  // Cabang yang sudah dihapus dari pusat tidak boleh punya website lagi.
+  // Diperiksa dari subdomain, /<tenant>/login, ?tenant=, lalu cookie.
+  if (!/^\/(api|_next)\//.test(request.nextUrl.pathname)) {
+    const explicit =
+      tenantIdFromLoginPath(request.nextUrl.pathname) ??
+      resolveRequestedTenant(request.nextUrl.searchParams.get("tenant"))?.id;
+    const candidates = [resolveTenant(hostname).id, explicit];
+
+    for (const id of new Set(candidates)) {
+      if (id && (await isBranchDeleted(id))) return branchNotFound(request);
+    }
+
+    const saved = resolveRequestedTenant(
+      readTenantCookie(request.headers.get("cookie")),
+    )?.id;
+
+    // Cookie lama menunjuk cabang terhapus: buang, lalu muat ulang sebagai pusat.
+    if (!explicit && saved && (await isBranchDeleted(saved))) {
+      const reload = NextResponse.redirect(request.nextUrl);
+
+      reload.cookies.set("wk_tenant", "", { path: "/", maxAge: 0, sameSite: "lax" });
+
+      return reload;
+    }
   }
 
   // Dukungan URL login gaya /<tenant>/login (tanpa dynamic segment root yang konflik).

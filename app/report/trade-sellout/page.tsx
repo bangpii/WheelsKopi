@@ -1,5 +1,6 @@
 "use client";
 
+import { useFormStores } from "@/lib/use-branch-options";
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -46,11 +47,8 @@ const emptyForm: TradeForm = {
 };
 
 export default function TradeSelloutPage() {
-  const {
-    trades: records,
-    setTrades: setRecords,
-    storeNames,
-  } = useData();
+  const { trades: records, setTrades: setRecords } = useData();
+  const { storeNames, pickStore } = useFormStores();
   const can = useCan();
   const [isOpen, setIsOpen] = useState(false);
   const { form, setForm, startCreate, preserveDraft, discardDraft } =
@@ -224,7 +222,8 @@ export default function TradeSelloutPage() {
 
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                <label className="space-y-1.5 text-sm">
+                {pickStore && (
+<label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
                   <select
                     value={form.store}
@@ -238,6 +237,7 @@ export default function TradeSelloutPage() {
                     ))}
                   </select>
                 </label>
+)}
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Date</span>
                   <input

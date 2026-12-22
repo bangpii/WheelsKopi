@@ -13,7 +13,7 @@ import {
   todayInputDate,
   type SelloutRecord,
 } from "@/lib/transaction-data";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const PAGE_SIZE = 8;
@@ -36,11 +36,8 @@ const emptyForm = {
 };
 
 export default function SelloutGlobalPage() {
-  const {
-    sellouts: rows,
-    setSellouts: setRows,
-    storeNames,
-  } = useData();
+  const { sellouts: rows, setSellouts: setRows } = useData();
+  const { storeNames, pickStore } = useFormStores();
   const can = useCan();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
@@ -251,12 +248,14 @@ export default function SelloutGlobalPage() {
                   <span className="font-medium">Date</span>
                   <input type="date" required value={form.date} onChange={(event) => setForm({ ...form, date: event.target.value })} className={fieldClass} />
                 </label>
-                <label className="space-y-1.5 text-sm">
+                {pickStore && (
+<label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
                   <select required value={form.store} onChange={(event) => setForm({ ...form, store: event.target.value })} className={fieldClass}>
                     {storeNames.map((store) => <option key={store} value={store}>{store}</option>)}
                   </select>
                 </label>
+)}
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Customer</span>
                   <input required value={form.customer} onChange={(event) => setForm({ ...form, customer: event.target.value })} className={fieldClass} />

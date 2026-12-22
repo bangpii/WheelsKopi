@@ -2,7 +2,6 @@
 
 import { useMemo } from "react";
 import { useData } from "./context/data-context";
-import { useIsAdministrator } from "./permissions";
 import { tenantFromStore } from "./tenant";
 import { useClientMounted } from "./use-client-mounted";
 import { useTenant } from "./use-tenant";
@@ -27,17 +26,26 @@ export function useBranchOptions(): string[] {
   );
 }
 
-/**
- * Apakah filter "Semua Cabang" boleh tampil.
- * - Website pusat: selalu tampil (tidak berubah).
- * - Website cabang: disembunyikan, karena cabang tidak boleh mengakses cabang
- *   lain. Pengecualian: Administrator/Owner yang login ke cabang tetap
- *   melihat filter ini.
- * Nilai filter bawaan tetap "All"/"Semua Toko", jadi logika data tidak berubah.
- */
+/** Filter cabang hanya ada di website pusat. Website cabang hanya melihat datanya sendiri. */
 export function useShowBranchFilter(): boolean {
-  const tenant = useTenant();
-  const isAdministrator = useIsAdministrator();
+  return useTenant().kind === "pusat";
+}
 
-  return tenant.kind === "pusat" || isAdministrator;
+/**
+ * Pilihan toko untuk form input. Website pusat: semua toko. Website cabang:
+ * hanya toko sendiri, sehingga pilihan toko disembunyikan (pickStore = false).
+ */
+export function useFormStores() {
+  const { stores, storeNames } = useData();
+  const tenant = useTenant();
+
+  return useMemo(() => {
+    if (tenant.kind === "pusat") {
+      return { storeNames, allStoreNames: storeNames, pickStore: true };
+    }
+    const own =
+      stores.find((s) => tenantFromStore(s).id === tenant.id)?.storeName ??
+      (storeNames.length === 1 ? storeNames[0] : "");
+    return { storeNames: own ? [own] : [], allStoreNames: storeNames, pickStore: false };
+  }, [stores, storeNames, tenant]);
 }

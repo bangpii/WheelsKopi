@@ -1,11 +1,13 @@
 package api
 
 import (
+	"github.com/google/uuid"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -141,7 +143,13 @@ func (h *Handler) handleResourceList(resource Resource) http.HandlerFunc {
 
 		claim, _ := claims(r)
 		if claim != nil && resource.TenantColumn != "" && claim.TenantID != "" && !isCentralRole(claim.Role) {
-			add(sqlIdent(resource.TenantColumn)+" = $%d::uuid", claim.TenantID)
+			cond := sqlIdent(resource.TenantColumn) + " = $%d::uuid"
+			// Di database cabang, baris tanpa tenant adalah milik cabang ini juga
+			// (data lama atau kiriman pusat).
+			if r.Context().Value(poolContextKey{}) != nil {
+				cond = "(" + cond + " OR " + sqlIdent(resource.TenantColumn) + " IS NULL)"
+			}
+			add(cond, claim.TenantID)
 		}
 		if claim != nil && resource.StoreColumn != "" && claim.StoreID != "" && !isCentralRole(claim.Role) {
 			add(sqlIdent(resource.StoreColumn)+" = $%d::uuid", claim.StoreID)
@@ -286,6 +294,16 @@ func (h *Handler) handleResourceCreate(resource Resource) http.HandlerFunc {
 			columns = append(columns, sqlIdent(field.DB))
 			placeholders = append(placeholders, placeholder(len(values), field.Type))
 		}
+		// Kolom pemilik (tenant/toko) tidak ada di Fields, jadi ditambahkan di sini.
+		tenantID, storeID := h.ownerScope(r)
+		for _, owner := range [][2]string{{resource.TenantColumn, tenantID}, {resource.StoreColumn, storeID}} {
+			if owner[0] == "" || owner[1] == "" || slices.Contains(columns, sqlIdent(owner[0])) {
+				continue
+			}
+			values = append(values, owner[1])
+			columns = append(columns, sqlIdent(owner[0]))
+			placeholders = append(placeholders, placeholder(len(values), "uuid"))
+		}
 		if len(columns) == 0 {
 			writeError(w, http.StatusBadRequest, "validation_error", "Tidak ada field yang bisa disimpan.")
 			return
@@ -419,3 +437,22 @@ func pgError(err error) string {
 
 // keep context imported for future transaction helpers
 var _ = context.Background
+
+// ownerScope menentukan pemilik data baru: cabang milik user yang login, atau
+// cabang yang sedang dipilih pusat. Pusat mode "Semua Cabang" tidak diisi.
+func (h *Handler) ownerScope(r *http.Request) (tenantID, storeID string) {
+	claim, ok := claims(r)
+	if !ok {
+		return "", ""
+	}
+	if !isCentralRole(claim.Role) {
+		return claim.TenantID, claim.StoreID
+	}
+	id, err := uuid.Parse(strings.TrimSpace(r.Header.Get("X-Branch-Store")))
+	if err != nil || h.deps.DB == nil {
+		return "", ""
+	}
+	_ = h.deps.DB.Pool().QueryRow(r.Context(),
+		`SELECT COALESCE(tenant_id::text, '') FROM stores WHERE id = $1`, id).Scan(&tenantID)
+	return tenantID, id.String()
+}

@@ -15,7 +15,7 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { useCan } from "@/lib/permissions";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
@@ -95,11 +95,8 @@ function formToLedger(entries: LedgerFormEntry[]): FinanceLedgerEntry[] {
 const ledgerTypes = Object.keys(LEDGER_TYPE_LABEL) as FinanceLedgerType[];
 
 export default function FinanceStorePage() {
-  const {
-    financeStores: records,
-    setFinanceStores: update,
-    storeNames,
-  } = useData();
+  const { financeStores: records, setFinanceStores: update } = useData();
+  const { storeNames, pickStore } = useFormStores();
   const can = useCan();
   const [store, setStore] = useState("Semua Store");
   const branchOptions = useBranchOptions();
@@ -569,7 +566,8 @@ export default function FinanceStorePage() {
             </div>
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <label className="space-y-1.5 text-sm">
+                {pickStore && (
+<label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
                   <select
                     value={form.store}
@@ -583,6 +581,7 @@ export default function FinanceStorePage() {
                     ))}
                   </select>
                 </label>
+)}
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Date</span>
                   <input

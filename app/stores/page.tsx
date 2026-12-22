@@ -39,7 +39,7 @@ type Store = StoreRecord;
 
 const emptyForm = {
   alamatLengkap: "", storeName: "", province: "", kota: "", kecamatan: "", kelurahan: "",
-  status: "NEW", primaryPhone: "", secondaryPhone: "", letterFile: "", logoFile: "",
+  status: "ACTIVE", primaryPhone: "", secondaryPhone: "", letterFile: "", logoFile: "",
   themeColor: DEFAULT_STORE_THEME,
 };
 
@@ -656,7 +656,6 @@ export default function StoresPage() {
                 <div>
                   <label className="mb-2 block text-sm font-medium text-foreground">Status</label>
                   <select value={formData.status} onChange={(e) => setFormData({...formData, status: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all">
-                    <option value="NEW">NEW</option>
                     <option value="ACTIVE">ACTIVE</option>
                     <option value="INACTIVE">INACTIVE</option>
                   </select>

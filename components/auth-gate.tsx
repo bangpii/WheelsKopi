@@ -22,7 +22,7 @@ interface AuthGateProps {
 }
 
 /** Halaman yang boleh dibuka tanpa login. */
-const PUBLIC_PATHS = ["/handoff", "/pelanggan", "/server-error", "/login"];
+const PUBLIC_PATHS = ["/handoff", "/pelanggan", "/server-error", "/login", "/cabang-tidak-ditemukan"];
 
 
 

@@ -179,7 +179,8 @@ export default function DailySpendPage() {
       selectedEmployee &&
       records.some(
         (row) =>
-          row.employeeId === selectedEmployee.id &&
+          (row.employeeId === selectedEmployee.id ||
+            row.employeeName === selectedEmployee.name) &&
           row.salaryPeriod === salaryPeriod,
       )
     ) {

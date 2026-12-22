@@ -508,6 +508,14 @@ export function mapDailySpendFromApi(row: RawRecord): DailySpendItemRecord {
     amount: num(row.amount),
     spooring: num(row.spooring),
     salary: num(row.salary),
+    employeeName: str(row.employee_name) || undefined,
+    salaryPeriod: str(row.salary_period) || undefined,
+    salaryPeriodType:
+      str(row.salary_period_type) === "Mingguan"
+        ? "Mingguan"
+        : str(row.salary_period_type) === "Bulanan"
+          ? "Bulanan"
+          : undefined,
     category: str(row.category),
     total: num(row.total),
     status: statusRaw === "Approved" ? "Approved" : "Pending",
@@ -1118,7 +1126,8 @@ function buildPayload(
         additional_discount: po.additionalDiscount,
         cashback_percent: po.cashbackPercent,
         payment_type: po.paymentTipe,
-        manual_up: po.manualUP ?? "",
+        // Kolom angka: buang titik ribuan ("100.000" jangan terbaca 100).
+        manual_up: (po.manualUP ?? "").replace(/\./g, ""),
         notes: po.notes,
         meta: po,
         items: [
@@ -1148,7 +1157,7 @@ function buildPayload(
         address: r.address,
         status: r.status,
         shipping_fee: r.shippingFee ?? 0,
-        manual_up: r.manualUP ?? "",
+        manual_up: (r.manualUP ?? "").replace(/\./g, ""),
         notes: r.notes ?? "",
         sent_to_distribusi: Boolean(r.sentToDistribusi),
         frontend_managed: true,
@@ -1226,6 +1235,10 @@ function buildPayload(
         description: ds.description,
         amount: ds.amount,
         spooring: ds.spooring,
+        salary: ds.salary,
+        employee_name: ds.employeeName ?? "",
+        salary_period: ds.salaryPeriod ?? "",
+        salary_period_type: ds.salaryPeriodType ?? "",
         category: ds.category,
         total: ds.total,
         status: ds.status,

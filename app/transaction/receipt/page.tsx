@@ -11,11 +11,14 @@ import {
   applyPurchaseOrderToStock,
   applyReceiptToDistribusi,
   findOrderForReceipt,
+  formatUP,
   purchaseFinanceEntry,
+  purchaseOrderUP,
   receiptBelongsToOrder,
   removeReceiptFromDistribusi,
   upsertFinanceLedger,
 } from "@/lib/integration";
+import { parseDisplayDate } from "@/lib/display-date";
 import { todayInputDate } from "@/lib/transaction-data";
 import type { ReceiptPORecord } from "@/lib/warehouse-data";
 import type { PurchaseOrderDetail } from "@/lib/purchase-data";
@@ -76,12 +79,14 @@ const formatNumberInput = (val: string) => {
   return split[1] !== undefined ? out + "," + split[1] : out;
 };
 const parseFormattedNumber = (val: string) => Number(val.replace(/\./g, "")) || 0;
-const toInputDate = (value: string) => {
-  if (!value || value === "-") return todayInputDate();
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return todayInputDate();
-  return date.toISOString().slice(0, 10);
-};
+const toInputDate = (value: string) => parseDisplayDate(value) || todayInputDate();
+
+/** UP Manual awal form: nilai tersimpan, bila kosong ikut UP dari Purchase Order. */
+function initialManualUP(saved: string | undefined, order: PurchaseOrderDetail | undefined): string {
+  if (parseFormattedNumber(saved ?? "") > 0) return saved ?? "";
+
+  return formatUP(purchaseOrderUP(order));
+}
 const money = (v: number) => rupiah.format(v);
 
 /** ID receipt baru. Dipanggil dari handler simpan, bukan saat render. */
@@ -255,6 +260,7 @@ export default function ReceiptPurchaseOrderPage() {
     return poColumns.filter((column) => {
       if (categoryFilter === "Ban" && column.hideForBan) return false;
       if (categoryFilter === "Sorted" && column.hideForSorted) return false;
+      if (categoryFilter === "Others" && column.banOnly) return false;
       if (categoryFilter === "Semua") {
         // Saat "Semua", sembunyikan kolom yang khusus Others saja agar tabel tidak terlalu lebar;
         // detail lengkap tetap bisa dilihat per kategori via filter.
@@ -289,7 +295,8 @@ export default function ReceiptPurchaseOrderPage() {
       status: isSelesai ? "Completed" : "Pending",
       shippingFee: isSelesai ? formatNumberInput(String(shippingTotal)) : "",
       shippingFeePercent: percentInputOf(order, shippingTotal),
-      manualUP: order?.manualUP ?? "",
+      manualUP: initialManualUP(order?.manualUP, order),
+      date: parseDisplayDate(order?.arrivalDate) || c.date,
       notes: autoNote(isSelesai ? "Completed" : "Pending", c.notes),
       isLunas,
     }));
@@ -304,11 +311,11 @@ export default function ReceiptPurchaseOrderPage() {
       poNumber: receipt.poNumber,
       supplier: receipt.supplier,
       address: receipt.address,
-      date: toInputDate(receipt.date),
+      date: parseDisplayDate(order?.arrivalDate) || toInputDate(receipt.date),
       status: receipt.status,
       shippingFee: formatNumberInput(String(receipt.shippingFee ?? order?.shippingFee ?? 0)),
       shippingFeePercent: percentInputOf(order, receipt.shippingFee ?? order?.shippingFee ?? 0),
-      manualUP: receipt.manualUP ?? order?.manualUP ?? "",
+      manualUP: initialManualUP(receipt.manualUP ?? order?.manualUP, order),
       notes: autoNote(receipt.status, receipt.notes),
       isLunas: order?.paymentStatus === "Lunas" || order?.lunas === "Lunas",
     });
@@ -375,7 +382,7 @@ export default function ReceiptPurchaseOrderPage() {
       ...(order.category === "Others"
         ? { shippingFeePercent: parseFormattedNumber(form.shippingFeePercent) }
         : {}),
-      arrivalDate: new Date(form.date).toLocaleDateString("id-ID"),
+      arrivalDate: new Date(form.date).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }),
       status: finalStatus === "Completed" ? "Completed" : "Pending",
       lunas: finalLunas,
       paymentStatus: finalPaymentStatus,
@@ -800,7 +807,7 @@ export default function ReceiptPurchaseOrderPage() {
                         className={fieldClass}
                         placeholder="cth: 10.000"
                       />
-                      <span className="text-[11px] text-muted-foreground">Tambahan UP yang ditetapkan ke Harga Jual</span>
+                      <span className="text-[11px] text-muted-foreground">{isOthersOrder ? "Otomatis dari UP (Tambahan dari Modal Toko) di PO. Bisa diubah bila perlu." : "Tambahan UP yang ditetapkan ke Harga Jual"}</span>
                     </label>
                     <label className="flex items-start gap-3 rounded-xl border border-border bg-background/70 px-3 py-3 text-sm sm:col-span-2">
                       <input
@@ -887,7 +894,7 @@ export default function ReceiptPurchaseOrderPage() {
               <>
                 <p className="mt-5 mb-2 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">Data Purchase Order</p>
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                  {poColumns.map((column) => (
+                  {poColumns.filter((column) => !column.banOnly || viewingOrder.category === "Ban").map((column) => (
                     <div key={column.key} className="rounded-xl border border-border bg-background/50 px-3 py-2">
                       <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
                         {viewingOrder.category === "Ban" && column.banLabel ? column.banLabel : column.label}

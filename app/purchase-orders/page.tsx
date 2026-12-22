@@ -9,6 +9,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import {
   applyPurchaseOrderToStock,
   applyReceiptToDistribusi,
+  manualUPAfterOrderSave,
   purchaseFinanceEntry,
   receiptBelongsToOrder,
   receiptFromPurchaseOrder,
@@ -17,7 +18,9 @@ import {
   syncReceiptWithPurchaseOrder,
   upsertFinanceLedger,
 } from "@/lib/integration";
+import { parseDisplayDate } from "@/lib/display-date";
 import {
+  discountedUnitPrice,
   type PurchaseOrderCategory as Category,
   type PurchaseOrderDetail as PurchaseDetail,
 } from "@/lib/purchase-data";
@@ -34,6 +37,8 @@ export interface POColumn {
   sortedLabel?: string;
   hideForBan?: boolean;
   hideForSorted?: boolean;
+  /** Kolom hanya untuk kategori Ban. */
+  banOnly?: boolean;
   align?: "left" | "center" | "right";
   value: (row: PurchaseDetail) => string;
 }
@@ -64,6 +69,8 @@ const fmt = (value: number) => {
 const newPurchaseOrderId = (nomorBon: string) => `PO-${nomorBon}-${Date.now()}`;
 
 const PAGE_SIZE = 8;
+/** Nilai pilihan untuk barang tersimpan di PO yang tidak ada lagi di Distribusi. */
+const SAVED_ITEM = "__saved__";
 const PAYMENT_TIPE_OPTIONS = ["Cash", "Transfer"] as const;
 const STOCK_OWNER_OPTIONS = ["BCA", "CV.Koko Wheels", "Banpindo"] as const;
 
@@ -89,6 +96,7 @@ export const poColumns: POColumn[] = [
   { key: "standarPrice", label: "Standar Price (Rp) *", banLabel: "Harga Satuan (Rp)", sortedLabel: "Harga Satuan (Rp)", align: "right", value: (row) => money(row.standarPrice) },
   { key: "priceHikeMarker", label: "Kenaikan Harga", align: "center", value: (row) => row.priceHikeMarker || "-" },
   { key: "discount", label: "Discount (%)", align: "right", value: (row) => `${row.discount}%` },
+  { key: "discountCase", label: "Discount Case (%)", banOnly: true, hideForSorted: true, align: "right", value: (row) => (row.category === "Ban" && row.discountCase ? `${row.discountCase}%` : "-") },
   { key: "additionalDiscount", label: "Additional Discount (Rp)", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.additionalDiscount) },
   { key: "discTypeCash", label: "Disc Type/Cash (%)", hideForBan: true, hideForSorted: true, align: "center", value: (row) => `${row.discTypeCash}%` },
   { key: "dPrice", label: "D'Price", hideForBan: true, hideForSorted: true, align: "right", value: (row) => money(row.dealerPrice ?? row.totalPrice) },
@@ -143,6 +151,7 @@ interface DetailForm {
   qty: string;
   standarPrice: string;
   discount: string; 
+  discountCase: string;
   discTypeCash: string; 
   sswDisc: string;
   shippingFeePercent: string; 
@@ -178,6 +187,7 @@ const emptyForm: DetailForm = {
   qty: "1",
   standarPrice: "0",
   discount: "0",
+  discountCase: "",
   discTypeCash: "0",
   sswDisc: "2",
   shippingFeePercent: "0",
@@ -211,13 +221,6 @@ const monthOf = (value: string) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
   return date.toLocaleDateString("id-ID", { month: "long" });
-};
-
-const toInputDate = (value: string) => {
-  if (!value || value === "-") return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  return date.toISOString().slice(0, 10);
 };
 
 const addMonthsToDate = (value: string, months: number) => {
@@ -308,6 +311,7 @@ export default function PurchaseOrdersPage() {
   const visibleColumns = poColumns.filter((column) => {
     if (activeTab === "Ban" && column.hideForBan) return false;
     if (activeTab === "Sorted" && column.hideForSorted) return false;
+    if (activeTab === "Others" && column.banOnly) return false;
     return true;
   });
 
@@ -399,9 +403,13 @@ export default function PurchaseOrdersPage() {
 
   // Untuk Ban/Sorted: standarPrice disimpan sebagai HARGA PER SATUAN (bukan total).
   // Total harga = harga satuan setelah discount x qty. Others pakai model total/persen.
+  // Discount Case hanya berlaku untuk Ban, dipotong setelah Discount (%).
+  const discountCase = form.category === "Ban"
+    ? Math.min(Math.max(Number(form.discountCase) || 0, 0), 100)
+    : 0;
   const hargaSatuan = form.category === "Others"
     ? (qty > 0 ? (standarPrice * qty) / qty : 0)
-    : Math.max(Math.round(standarPrice * (1 - discountPercent / 100)), 0);
+    : discountedUnitPrice(standarPrice, discountPercent, discountCase);
   const totalHargaBan = Math.round(hargaSatuan * qty);
 
   const openCreate = () => {
@@ -420,13 +428,29 @@ export default function PurchaseOrdersPage() {
     setIsOpen(true);
   };
 
+  /** Mencari barang Distribusi milik PO: id tersimpan, lalu kode barang, lalu nama. */
+  const findProductIdFor = (row: PurchaseDetail) => {
+    const same = (a?: string, b?: string) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
+    const candidates = products.filter((p) => p.kategoriUtama === row.category);
+    const code = (row.kodeBarang ?? "").trim();
+    const byName = candidates.filter((p) => same(p.namaBarang, row.item));
+    const match =
+      candidates.find((p) => p.id === row.productId) ??
+      (code ? candidates.find((p) => same(p.kodeBarang, code)) : undefined) ??
+      byName.find((p) => same(p.ring, row.ring) && same(p.supplier, row.supplier)) ??
+      byName[0];
+
+    // Barang sudah tidak ada di Distribusi: tampilkan data tersimpan dari PO.
+    return match?.id ?? SAVED_ITEM;
+  };
+
   const openEdit = (row: PurchaseDetail) => {
     setEditingId(row.id);
     startEdit({
       ...emptyForm,
       category: row.category,
-      selectedProductId: products.find((p) => p.kodeBarang === row.kodeBarang)?.id ?? "",
-      date: toInputDate(row.date) || new Date().toISOString().slice(0, 10),
+      selectedProductId: findProductIdFor(row),
+      date: parseDisplayDate(row.date) || new Date().toISOString().slice(0, 10),
       deliverTo: row.deliverTo,
       invoiceNumber: row.invoiceNumber,
       kodeBarang: row.kodeBarang,
@@ -441,6 +465,7 @@ export default function PurchaseOrdersPage() {
       qty: String(row.qty),
       standarPrice: fmt(row.standarPrice || row.rawPrice || 0),
       discount: String(row.discount),
+      discountCase: row.discountCase ? String(row.discountCase) : "",
       discTypeCash: row.discTypeCash,
       sswDisc: String(row.sswDisc),
       shippingFeePercent: fmt(row.shippingFeePercent || 0),
@@ -453,10 +478,10 @@ export default function PurchaseOrdersPage() {
           : "",
       modalToko: fmt(row.modalToko || 0),
       priceHikeMarker: row.priceHikeMarker || "-",
-      arrivalDate: toInputDate(row.arrivalDate),
-      paymentDate: toInputDate(row.paymentDate),
+      arrivalDate: parseDisplayDate(row.arrivalDate),
+      paymentDate: parseDisplayDate(row.paymentDate),
       nomorBon: row.nomorBon,
-      invoiceDate: toInputDate(row.invoiceDate),
+      invoiceDate: parseDisplayDate(row.invoiceDate),
       notes: row.notes,
       status: row.status === "Completed" ? "Completed" : "Pending",
       isSSW: Boolean(row.isSSW),
@@ -513,6 +538,8 @@ export default function PurchaseOrdersPage() {
       qty, 
       standarPrice,
       discount: discountPercent,
+      discountCase,
+      productId: form.selectedProductId && form.selectedProductId !== SAVED_ITEM ? form.selectedProductId : undefined,
       additionalDiscount: form.category === "Others" ? additionalDiscount : 0,
       cashbackPercent: 0,
       dealerPrice: form.category === "Others" ? dealerPrice : hargaSatuan,
@@ -558,13 +585,19 @@ export default function PurchaseOrdersPage() {
       ? details.map((item) => (item.id === editingId ? record : item))
       : [record, ...details];
 
-    const previousReceived = editingId
-      ? (details.find((row) => row.id === editingId)?.received ?? false)
-      : false;
-    const receipt = receiptFromPurchaseOrder(record);
+    const previousOrder = editingId ? details.find((row) => row.id === editingId) : undefined;
+    const previousReceived = previousOrder?.received ?? false;
+    const existingReceipt = previousOrder
+      ? receipts.find((item) => receiptBelongsToOrder(item, previousOrder, details))
+      : undefined;
+    const baseReceipt = receiptFromPurchaseOrder(record);
+    // UP Manual yang sudah diisi di Receipt PO tidak boleh hilang saat PO diedit.
+    const receipt = existingReceipt
+      ? { ...baseReceipt, manualUP: manualUPAfterOrderSave(existingReceipt.manualUP, previousOrder, record) }
+      : baseReceipt;
 
     setReceipts((current) => {
-      const synced = syncReceiptWithPurchaseOrder(current, record, nextOrders);
+      const synced = syncReceiptWithPurchaseOrder(current, record, nextOrders, previousOrder);
 
       return record.received
         ? synced.map((item) =>
@@ -823,6 +856,7 @@ export default function PurchaseOrdersPage() {
                         className={inputClass}
                       >
                         <option value="">-- Pilih Barang --</option>
+                        {form.selectedProductId === SAVED_ITEM && <option value={SAVED_ITEM}>{form.item}</option>}
                         {availableProducts.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.namaBarang}
@@ -847,6 +881,7 @@ export default function PurchaseOrdersPage() {
                         className={inputClass}
                       >
                         <option value="">-- Pilih Item --</option>
+                        {form.selectedProductId === SAVED_ITEM && <option value={SAVED_ITEM}>{form.item}</option>}
                         {availableProducts.map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.namaBarang}
@@ -880,10 +915,6 @@ export default function PurchaseOrdersPage() {
                     <input type="number" min={0} max={100} value={form.discount} onChange={(event) => update("discount", event.target.value)} className={inputClass} placeholder="0" />
                   </Field>
 
-                  <Field label="Penanda Kenaikan Harga" hint="Contoh: -1, -2, -3. Isi - bila harga normal.">
-                    <input value={form.priceHikeMarker} onChange={(event) => update("priceHikeMarker", event.target.value)} className={inputClass} placeholder="-" />
-                  </Field>
-                  
                   <Field label="Additional Discount (Rp)">
                     <input readOnly value={fmt(additionalDiscount)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
@@ -1006,13 +1037,15 @@ export default function PurchaseOrdersPage() {
                   </Field>
 
                   <Field label="Discount (%)" hint="Opsional. Total otomatis dipotong.">
-                    <input type="number" min={0} max={100} value={form.discount} onChange={(event) => update("discount", event.target.value)} className={inputClass} placeholder="0" />
+                    <input type="number" min={0} max={100} step="any" value={form.discount} onChange={(event) => update("discount", event.target.value)} className={inputClass} placeholder="0" />
                   </Field>
 
-                  <Field label="Penanda Kenaikan Harga" hint="Contoh: -1, -2, -3. Isi - bila harga normal.">
-                    <input value={form.priceHikeMarker} onChange={(event) => update("priceHikeMarker", event.target.value)} className={inputClass} placeholder="-" />
-                  </Field>
-                  
+                  {form.category === "Ban" && (
+                    <Field label="Discount Case (%)" hint="Opsional. Dipotong lagi setelah Discount (%).">
+                      <input type="number" min={0} max={100} step="any" value={form.discountCase} onChange={(event) => update("discountCase", event.target.value)} className={inputClass} placeholder="0" />
+                    </Field>
+                  )}
+
                   <Field label="Harga Total (Otomatis)">
                     <input readOnly value={fmt(totalHargaBan)} className={`${readOnlyClass} font-semibold text-primary`} placeholder="Ketik di sini..." />
                   </Field>
@@ -1082,7 +1115,7 @@ export default function PurchaseOrdersPage() {
               </button>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-              {poColumns.map((column) => (
+              {poColumns.filter((column) => !column.banOnly || selected.category === "Ban").map((column) => (
                 <div key={column.key} className="rounded-xl border border-border bg-background/50 px-3 py-2">
                   <p className="text-[10px] uppercase tracking-wide text-muted-foreground">
                     {selected.category === "Ban"

@@ -30,6 +30,15 @@ export interface PurchaseOrderDetail extends OthersRecord {
   received?: boolean;
   /** UP manual yang ditetapkan untuk ditambahkan ke Harga Jual. */
   manualUP?: string;
+  /** Khusus Ban: diskon kedua (%), dipotong setelah Discount (%). */
+  discountCase?: number;
+  /** Id produk Distribusi yang dipilih, supaya terisi lagi saat PO diedit. */
+  productId?: string;
+}
+
+/** Harga satuan Ban/Sorted setelah diskon bertingkat: harga x (1 - d1%) x (1 - d2%). */
+export function discountedUnitPrice(price: number, discount: number, discountCase = 0): number {
+  return Math.max(Math.round(price * (1 - discount / 100) * (1 - discountCase / 100)), 0);
 }
 
 export function buildSeedPurchaseOrders(): PurchaseOrderDetail[] {

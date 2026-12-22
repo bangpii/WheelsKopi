@@ -1,4 +1,5 @@
 import type { Product } from "@/lib/context/data-context";
+import { parseDisplayDate } from "@/lib/display-date";
 import { ledgerFromRecord, ledgerTotals } from "@/lib/finance-store";
 import type { PurchaseOrderDetail } from "@/lib/purchase-data";
 import type {
@@ -101,6 +102,62 @@ export function upsertFinanceLedger(
   };
 
   return [record, ...records];
+}
+
+/**
+ * UP milik PO Others = Modal Toko - modal/pcs ("UP (Tambahan dari Modal Toko)").
+ * Dihitung dari Modal Toko karena field `up` ditimpa rumus lain saat receipt disimpan.
+ * Nilai 0 atau minus dianggap tidak ada UP.
+ */
+export function purchaseOrderUP(po: PurchaseOrderDetail | undefined): number {
+  if (!po || po.category !== "Others" || !(po.modalToko > 0) || !(po.modalPerSet > 0)) return 0;
+
+  return Math.max(0, Math.round(po.modalToko - po.modalPerSet));
+}
+
+/** Format UP untuk field "UP Manual" (kosong bila tidak ada). */
+export function formatUP(value: number): string {
+  return value > 0 ? value.toLocaleString("id-ID") : "";
+}
+
+/**
+ * UP Manual receipt setelah PO disimpan: mengikuti UP PO, kecuali user sudah
+ * mengisi nilai lain di Receipt PO.
+ */
+export function manualUPAfterOrderSave(
+  currentManualUP: string | undefined,
+  previousOrder: PurchaseOrderDetail | undefined,
+  nextOrder: PurchaseOrderDetail,
+): string | undefined {
+  const current = parseFormattedNumber(currentManualUP ?? "");
+
+  if (current > 0 && current !== purchaseOrderUP(previousOrder)) return currentManualUP;
+
+  return formatUP(purchaseOrderUP(nextOrder)) || undefined;
+}
+
+/**
+ * Arrival Date yang ditampilkan di Menu Distribusi: diambil dari PO terbaru milik
+ * barang tersebut (daftar PO urut dari yang terbaru), lalu dari data produk.
+ */
+export function resolveArrivalDate(product: Product, orders: PurchaseOrderDetail[]): string {
+  const code = (product.kodeBarang ?? "").trim().toLowerCase();
+  const name = product.namaBarang.trim().toLowerCase();
+
+  const order = orders.find((po) => {
+    if (!parseDisplayDate(po.arrivalDate)) return false;
+    if (product.poNumber && po.number === product.poNumber) return true;
+    if (product.branchScope && po.deliverTo !== product.branchScope) return false;
+    if (po.productId) return po.productId === product.id;
+
+    const orderCode = po.kodeBarang.trim().toLowerCase();
+
+    if (code && orderCode) return code === orderCode;
+
+    return po.category === product.kategoriUtama && po.item.trim().toLowerCase() === name;
+  });
+
+  return order?.arrivalDate || product.arrivalDate || "-";
 }
 
 function productFromPurchaseOrder(po: PurchaseOrderDetail): Product {
@@ -349,6 +406,7 @@ export function applyReceiptToDistribusi(
       et: po.et || product.et,
       kodeBarang: po.kodeBarang || product.kodeBarang,
       nomorBon: po.nomorBon || product.nomorBon,
+      arrivalDate: parseDisplayDate(po.arrivalDate) ? po.arrivalDate : product.arrivalDate,
       standarPrice: po.standarPrice || product.standarPrice || 0,
       hargaModalAsli:
         (po.category === "Ban" ? po.rawPrice || po.dealerPrice || po.standarPrice || 0 : po.modalPerSet || po.rawPrice || 0) ||
@@ -530,6 +588,7 @@ export function receiptFromPurchaseOrder(
     date: order.date,
     status,
     shippingFee: order.shippingFee > 0 ? order.shippingFee : undefined,
+    manualUP: formatUP(purchaseOrderUP(order)) || undefined,
     notes:
       status === "Completed"
         ? !order.notes || order.notes === "Belum sampek / Pending"
@@ -566,6 +625,7 @@ export function syncReceiptWithPurchaseOrder(
   receipts: ReceiptPORecord[],
   order: PurchaseOrderDetail,
   orders: PurchaseOrderDetail[],
+  previousOrder?: PurchaseOrderDetail,
 ): ReceiptPORecord[] {
   const fallback = receiptFromPurchaseOrder(order);
 
@@ -594,6 +654,7 @@ export function syncReceiptWithPurchaseOrder(
           supplier: item.supplier || fallback.supplier,
           address: item.address || fallback.address,
           shippingFee: fallback.shippingFee ?? item.shippingFee,
+          manualUP: manualUPAfterOrderSave(item.manualUP, previousOrder, order),
           notes:
             fallback.status === "Completed" &&
             (!item.notes || item.notes === "Belum sampek / Pending")

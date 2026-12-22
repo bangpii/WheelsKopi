@@ -15,7 +15,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import { useData, toProduct, type Product } from "@/lib/context/data-context";
 import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-data";
 import { formToItem } from "@/lib/distribusi-data";
-import { computeReceiptTagihan, findOrderForReceipt, syncPurchaseOrderCodes } from "@/lib/integration";
+import { computeReceiptTagihan, findOrderForReceipt, resolveArrivalDate, syncPurchaseOrderCodes } from "@/lib/integration";
 import { useCan } from "@/lib/permissions";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
@@ -62,7 +62,7 @@ function money(value?: number) { return value ? rupiah.format(value) : "-"; }
 
 interface DetailColumn { label: string; value: (item: Product) => string; align?: "left" | "right" | "center"; }
 
-function getDetailColumns(priceLabel: string): DetailColumn[] {
+function getDetailColumns(priceLabel: string, arrivalDateOf: (item: Product) => string): DetailColumn[] {
   return [
     { label: "Kode", value: (item) => item.kodeBarang || "-" },
     { label: "Nama Barang", value: (item) => item.namaBarang },
@@ -73,7 +73,7 @@ function getDetailColumns(priceLabel: string): DetailColumn[] {
     { label: priceLabel, value: (item) => money(item.standarPrice || item.hargaModalAsli), align: "right" },
     { label: "Harga Jual", value: (item) => money(item.hargaModalToko), align: "right" },
     { label: "Nomor Bon", value: (item) => item.nomorBon || "-", align: "left" },
-    { label: "Arrival Date", value: (item) => item.arrivalDate || "-" },
+    { label: "Arrival Date", value: arrivalDateOf },
     { label: "Stock Owner", value: (item) => item.stockOwner || "-" },
     { label: "Notes", value: (item) => item.notes || "-" },
   ];
@@ -753,8 +753,8 @@ function DistribusiContent() {
   const openEdit = (item: Product) => { setEditItem(item); setRegisterOpen(true); };
 
   const detailColumns = useMemo(
-    () => getDetailColumns(`Harga Asli ${category}`),
-    [category],
+    () => getDetailColumns(`Harga Asli ${category}`, (item) => resolveArrivalDate(item, purchaseOrders)),
+    [category, purchaseOrders],
   );
 
   const handleExportExcel = () => {

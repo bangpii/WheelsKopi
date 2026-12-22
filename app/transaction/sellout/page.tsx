@@ -27,7 +27,6 @@ import {
   OtbcCards,
   debitOf,
   kreditOf,
-  otbcOptions,
   type OtbcKey,
 } from "@/components/sellout/otbc";
 
@@ -215,6 +214,9 @@ export default function SelloutPage() {
 
   // OTBC dihitung untuk satu hari: tanggal yang dipilih, atau hari ini.
   const reportDate = filterDate;
+  // Kolom tabel mengikuti filter Jasa / Barang.
+  const showBarang = kindFilter !== "jasa";
+  const showJasa = kindFilter !== "barang";
   const inBranch = (store: string) =>
     branchFilter === "All" ? !isPusatName(store) : store === branchFilter;
   const daySellouts = records.filter(
@@ -675,14 +677,6 @@ export default function SelloutPage() {
                   {productCategories.map((name) => (<option key={name} value={name}>{name}</option>))}
                 </select>
               )}
-              <select
-                value={otbc}
-                onChange={(event) => { setOtbc(event.target.value as OtbcKey); setPage(1); }}
-                className={filterClass}
-                aria-label="Filter OTBC"
-              >
-                {otbcOptions.map((option) => (<option key={option.value} value={option.value}>{option.label}</option>))}
-              </select>
             </div>
             {otbc !== "B" && (
               <p className="text-xs text-muted-foreground">
@@ -704,14 +698,23 @@ export default function SelloutPage() {
                   <th className={thClass}>Merek</th>
                   <th className={thClass}>No Polisi</th>
                   <th className={thClass}>No HP</th>
-                  <th className={thClass}>Unit</th>
+                  {showBarang && <th className={thClass}>Unit</th>}
                   <th className={thClass}>Deskripsi</th>
                   <th className={thClass}>Cabang</th>
-                  <th className={thClass}>Barang</th>
-                  <th className={thClass}>Jasa</th>
-                  <th className={thClass}>Qty</th>
-                  <th className={`${thClass} text-right`}>Debit (TF)</th>
-                  <th className={`${thClass} text-right`}>Kredit (Cash)</th>
+                  {showBarang && <th className={thClass}>Barang</th>}
+                  {showJasa && <th className={thClass}>Jasa</th>}
+                  <th className={`${thClass} text-right`}>{showBarang && showJasa ? "Qty" : showBarang ? "Qty Barang" : "Qty Jasa"}</th>
+                  {kindFilter === "all" ? (
+                    <>
+                      <th className={`${thClass} text-right`}>Debit (TF)</th>
+                      <th className={`${thClass} text-right`}>Kredit (Cash)</th>
+                    </>
+                  ) : (
+                    <>
+                      <th className={`${thClass} text-right`}>{kindFilter === "barang" ? "Total Barang" : "Total Jasa"}</th>
+                      <th className={thClass}>Pembayaran</th>
+                    </>
+                  )}
                   <th className={thClass}>Status</th>
                   <th className={`${thClass} text-center`}>Aksi</th>
                 </tr>
@@ -719,7 +722,7 @@ export default function SelloutPage() {
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={15} className="px-4 py-14 text-center text-sm text-muted-foreground">
+                    <td colSpan={12 + Number(showBarang) * 2 + Number(showJasa)} className="px-4 py-14 text-center text-sm text-muted-foreground">
                       Belum ada data sellout. Buat sellout pertama untuk mulai.
                     </td>
                   </tr>
@@ -736,14 +739,23 @@ export default function SelloutPage() {
                       <td className={tdClass}>{row.car}</td>
                       <td className={`${tdClass} font-mono`}>{row.licensePlate}</td>
                       <td className={tdClass}>{row.phone || "-"}</td>
-                      <td className={tdClass}>{row.unit || "-"}</td>
+                      {showBarang && <td className={tdClass}>{row.unit || "-"}</td>}
                       <td className={`${tdClass} max-w-[220px] truncate`}>{row.workDescription || row.description || "-"}</td>
                       <td className={tdClass}>{row.store || "-"}</td>
-                      <td className={tdClass}>{namesOf("barang")}</td>
-                      <td className={tdClass}>{namesOf("jasa")}</td>
+                      {showBarang && <td className={tdClass}>{namesOf("barang")}</td>}
+                      {showJasa && <td className={tdClass}>{namesOf("jasa")}</td>}
                       <td className={`${tdClass} text-right font-mono`}>{qtyTotal}</td>
-                      <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(debitOf(row))}</td>
-                      <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(kreditOf(row))}</td>
+                      {kindFilter === "all" ? (
+                        <>
+                          <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(debitOf(row))}</td>
+                          <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(kreditOf(row))}</td>
+                        </>
+                      ) : (
+                        <>
+                          <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(selloutSubtotal(shown))}</td>
+                          <td className={tdClass}>{row.paymentMethod || (debitOf(row) > 0 ? "Transfer" : "Cash")}</td>
+                        </>
+                      )}
                       <td className={tdClass}><span className="rounded-full bg-warning-soft px-2.5 py-1 text-[10px] font-semibold text-warning">{row.status}</span></td>
                       <td className={`${tdClass} text-center`}>
                         <div className="flex items-center justify-center gap-2">

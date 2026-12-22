@@ -15,6 +15,8 @@ export type SelloutStatus =
 export interface SelloutRecord {
   id: string;
   number: string;
+  /** Jenis bon yang dipilih di form: Umum (K0001) atau Others Velg (00001). */
+  selloutKind?: "umum" | "others-velg";
   date: string;
   dateISO?: string;
   time?: string;

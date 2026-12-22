@@ -20,6 +20,8 @@ import { isApiMode } from "@/lib/api";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { useAppStore } from "@/lib/store/app-store";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
+import { CarCombobox } from "@/components/car-combobox";
+import { splitCarText } from "@/lib/car-catalog";
 
 const PAGE_SIZE = 8;
 
@@ -69,6 +71,28 @@ function paymentKindFor(methodName: string): "debit" | "kredit" {
   if (v.includes("debit") || v.includes("transfer") || v.includes("tf") || v.includes("qris") || v.includes("edc")) return "debit";
   // default aman: non-cash diperlakukan debit
   return "debit";
+}
+
+/**
+ * Nomor bon berikutnya untuk mode lokal (tanpa backend).
+ * Umum = K0001, K0002, ...; Others Velg = 00001, 00002, ... (urutan masing-masing terpisah).
+ */
+function nextLocalBonNumber(
+  rows: SelloutRecord[],
+  kind: SelloutForm["selloutKind"],
+): string {
+  let highest = 0;
+
+  for (const row of rows) {
+    const number = (row.number || "").trim();
+    const match = kind === "umum" ? number.match(/^K(\d+)$/i) : number.match(/^(\d+)$/);
+
+    if (match) highest = Math.max(highest, Number(match[1]));
+  }
+
+  const next = highest + 1;
+
+  return kind === "umum" ? `K${String(next).padStart(4, "0")}` : String(next).padStart(5, "0");
 }
 
 export default function SelloutPage() {
@@ -230,10 +254,14 @@ export default function SelloutPage() {
     }
 
     const existing = editingId ? records.find((row) => row.id === editingId) : undefined;
-    const number = existing?.number ?? ""; // backend generate K0001 / 00001
+    // Mode API: nomor dibuat backend sesuai Jenis Bon (K0001 / 00001).
+    // Mode lokal: dibuat di sini sesuai Jenis Bon yang dipilih.
+    const number =
+      existing?.number ?? (isApiMode() ? "" : nextLocalBonNumber(records, form.selloutKind));
     const record: SelloutRecord = {
       id: existing?.id ?? `SO-${Date.now()}`,
       number,
+      selloutKind: form.selloutKind,
       date: displayDate(form.date),
       dateISO: form.date,
       time: existing?.time ?? inputTime(),
@@ -307,13 +335,13 @@ export default function SelloutPage() {
       const carText = record.car.trim();
       const plate = (record.licensePlate ?? "").trim().toUpperCase();
       if (carText || plate) {
-        const parts = carText.split(/\s+/).filter(Boolean);
-        const merk = parts[0] ?? carText;
-        const type = parts.slice(1).join(" ");
+        const { merk, type } = splitCarText(carText);
+        // Satu No Polisi = satu mobil di Library Cars. Tanpa plat, cocokkan lewat nama mobil.
         const carIdx = libraryCars.findIndex((c) => {
-          const samePlate = plate && normalizeText(c.noPolisi ?? "") === normalizeText(plate);
-          const sameName = normalizeText(`${c.merk} ${c.type}`.trim()) === normalizeText(carText);
-          return samePlate || (!!carText && sameName);
+          if (plate) {
+            return normalizeText((c.noPolisi ?? "").replace(/\s+/g, "")) === normalizeText(plate.replace(/\s+/g, ""));
+          }
+          return !!carText && normalizeText(`${c.merk} ${c.type}`.trim()) === normalizeText(carText);
         });
         if (carIdx >= 0) {
           const prev = libraryCars[carIdx];
@@ -383,7 +411,9 @@ export default function SelloutPage() {
       unit: row.unit ?? "",
       store: row.store,
       paymentMethod: row.paymentMethod ?? "",
-      selloutKind: (row.number || "").startsWith("K") ? "umum" : "others-velg",
+      selloutKind:
+        row.selloutKind ??
+        (!row.number || row.number.startsWith("K") ? "umum" : "others-velg"),
     });
     setItems(row.items.map((item) => ({ ...item })));
     setSelectedProduct("");
@@ -616,10 +646,16 @@ export default function SelloutPage() {
                   <span className="font-medium">Nama</span>
                   <input required value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} className={fieldClass} placeholder="Nama customer" />
                 </label>
-                <label className="space-y-1.5 text-sm">
+                <div className="space-y-1.5 text-sm">
                   <span className="font-medium">Merek / Jenis Mobil</span>
-                  <input required value={form.car} onChange={(e) => setForm({ ...form, car: e.target.value })} className={fieldClass} placeholder="Toyota Avanza" />
-                </label>
+                  <CarCombobox
+                    required
+                    value={form.car}
+                    onChange={(car) => setForm((current) => ({ ...current, car }))}
+                    className={fieldClass}
+                    placeholder="Ketik untuk mencari, mis. Toyota Avanza"
+                  />
+                </div>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">No Polisi</span>
                   <input required value={form.licensePlate} onChange={(e) => setForm({ ...form, licensePlate: e.target.value })} placeholder="BK 1234 AB" className={`${fieldClass} font-mono uppercase`} />

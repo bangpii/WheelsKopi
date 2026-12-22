@@ -1,6 +1,7 @@
 "use client";
 
 import { ApiError, fetchJson } from "@/lib/api";
+import { splitCarText } from "@/lib/car-catalog";
 import type { Product } from "@/lib/context/data-context";
 import type { DistribusiCategory, DistribusiPayment } from "@/lib/distribusi-data";
 import type {
@@ -1156,12 +1157,17 @@ function buildPayload(
       const s = item as SelloutRecord;
       return {
         number: s.number,
-        sellout_kind: (s.number || "").startsWith("K") || s.number === "" ? "umum" : "others-velg",
+        // Pilihan "Jenis Bon" di form dipakai langsung; bon lama (tanpa pilihan) ditebak dari nomornya.
+        sellout_kind:
+          s.selloutKind ??
+          ((s.number || "").startsWith("K") || s.number === "" ? "umum" : "others-velg"),
         customer_name: s.customer,
         customer_phone: s.phone ?? "",
         description: s.description,
         work_description: s.workDescription ?? "",
         car_text: s.car,
+        car_brand: splitCarText(s.car).merk,
+        car_model: splitCarText(s.car).type,
         license_plate: s.licensePlate,
         unit_text: s.unit ?? "",
         store_id: storeIdByName(stores, s.store),

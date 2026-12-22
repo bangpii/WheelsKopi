@@ -1,12 +1,13 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Eye, Pencil, Plus, Search, Trash2, UserRound, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { customerTypes, type CustomerRecord } from "@/lib/warehouse-data";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useTenant } from "@/lib/use-tenant";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -22,13 +23,10 @@ const tdClass = "whitespace-nowrap px-5 py-4 text-sm";
 const fieldClass =
   "field-input w-full";
 
+/** Form customer hanya Nama dan Kontak. Cabang terisi otomatis dari Sellout. */
 const emptyForm = {
   name: "",
   phone: "",
-  email: "",
-  address: "",
-  city: "",
-  type: customerTypes[0],
 };
 
 export default function CustomersPage() {
@@ -44,23 +42,19 @@ export default function CustomersPage() {
 
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
+  const tenant = useTenant();
 
-  const typeOptions = useMemo(() => {
-    const values = new Set(customerTypes);
-    for (const c of customers) {
-      const t = (c.type || "").trim();
-      if (t && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(t)) values.add(t);
-    }
-    return Array.from(values);
-  }, [customers]);
+  // Customer dari backend belum membawa nama cabang; di website cabang berarti cabang ini.
+  const storeOf = (customer: CustomerRecord) =>
+    (customer.store || "").trim() || (tenant.kind === "cabang" ? tenant.name : "");
 
   const keyword = search.trim().toLowerCase();
   const filtered = customers.filter((customer) => {
     const matchSearch = keyword.length === 0 ||
       customer.name.toLowerCase().includes(keyword) ||
       customer.phone.toLowerCase().includes(keyword) ||
-      customer.city.toLowerCase().includes(keyword);
-    const storeValue = (customer.store || "").trim();
+      storeOf(customer).toLowerCase().includes(keyword);
+    const storeValue = storeOf(customer);
     // "Semua Cabang" tampilkan semua; filter cabang spesifik hanya yang cocok.
     const matchBranch = branch === "All" ? true : storeValue === branch;
     return matchSearch && matchBranch;
@@ -78,10 +72,6 @@ export default function CustomersPage() {
     startEdit({
       name: customer.name,
       phone: customer.phone,
-      email: customer.email,
-      address: customer.address,
-      city: customer.city,
-      type: customer.type,
     });
     setIsOpen(true);
   };
@@ -106,6 +96,10 @@ export default function CustomersPage() {
         {
           id: `CUS-${Date.now()}`,
           ...form,
+          email: "",
+          address: "",
+          city: "",
+          type: customerTypes[0],
           createdAt: new Date().toLocaleDateString("id-ID"),
           history: [`Dibuat pada ${new Date().toLocaleDateString("id-ID")}`],
         },
@@ -153,7 +147,7 @@ export default function CustomersPage() {
               <input
                 value={search}
                 onChange={(event) => { setSearch(event.target.value); setPage(1); }}
-                placeholder="Cari nama, telepon, atau kota..."
+                placeholder="Cari nama, telepon, atau cabang..."
                 className={`${fieldClass} pl-9`}
               />
             </div>
@@ -174,15 +168,12 @@ export default function CustomersPage() {
 
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[980px] text-left">
+            <table className="w-full min-w-[720px] text-left">
               <thead className="border-b border-border bg-muted/40">
                 <tr>
                   <th className={thClass}>Customer</th>
                   <th className={thClass}>Cabang</th>
-                  <th className={thClass}>Tipe</th>
                   <th className={thClass}>Kontak</th>
-                  <th className={thClass}>Kota</th>
-                  <th className={thClass}>Alamat</th>
                   <th className={thClass}>Created At</th>
                   <th className={`${thClass} text-center`}>Action</th>
                 </tr>
@@ -190,7 +181,7 @@ export default function CustomersPage() {
               <tbody className="divide-y divide-border/70">
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={8} className="px-6 py-16 text-center text-sm text-muted-foreground">
+                    <td colSpan={5} className="px-6 py-16 text-center text-sm text-muted-foreground">
                       Belum ada customer yang cocok.
                     </td>
                   </tr>
@@ -202,24 +193,11 @@ export default function CustomersPage() {
                           <span className="flex size-9 items-center justify-center rounded-xl bg-primary-soft text-primary">
                             <UserRound className="size-4" />
                           </span>
-                          <div>
-                            <p className="font-medium">{customer.name}</p>
-                            <p className="mt-0.5 text-[11px] text-muted-foreground">{customer.phone || "-"}</p>
-                          </div>
+                          <p className="font-medium">{customer.name}</p>
                         </div>
                       </td>
-                      <td className={`${tdClass} text-muted-foreground`}>{customer.store || "-"}</td>
-                      <td className={tdClass}>
-                        <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-[10px] font-medium">
-                          {customer.type || "-"}
-                        </span>
-                      </td>
-                      <td className={tdClass}>
-                        <p>{customer.phone}</p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">{customer.email}</p>
-                      </td>
-                      <td className={`${tdClass} text-muted-foreground`}>{customer.city}</td>
-                      <td className={`${tdClass} max-w-64 truncate text-muted-foreground`}>{customer.address}</td>
+                      <td className={`${tdClass} text-muted-foreground`}>{storeOf(customer) || "-"}</td>
+                      <td className={tdClass}>{customer.phone || "-"}</td>
                       <td className={`${tdClass} text-muted-foreground`}>{customer.createdAt}</td>
                       <td className={`${tdClass} text-center`}>
                         <div className="flex justify-center gap-2">
@@ -259,6 +237,7 @@ export default function CustomersPage() {
               </tbody>
             </table>
           </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
 
@@ -278,28 +257,8 @@ export default function CustomersPage() {
                   <input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className={fieldClass} placeholder="Nama customer" />
                 </label>
                 <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Tipe</span>
-                  <select value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })} className={fieldClass}>
-                    {typeOptions.map((type) => (
-                      <option key={type} value={type}>{type}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Phone</span>
+                  <span className="font-medium">Kontak (No HP)</span>
                   <input required value={form.phone} onChange={(event) => setForm({ ...form, phone: event.target.value })} className={fieldClass} placeholder="08xxxxxxxxxx" />
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Email</span>
-                  <input type="email" value={form.email} onChange={(event) => setForm({ ...form, email: event.target.value })} className={fieldClass} placeholder="email@contoh.com" />
-                </label>
-                <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Kota</span>
-                  <input required value={form.city} onChange={(event) => setForm({ ...form, city: event.target.value })} className={fieldClass} placeholder="Nama kota" />
-                </label>
-                <label className="space-y-1.5 text-sm sm:col-span-2">
-                  <span className="font-medium">Alamat</span>
-                  <textarea required value={form.address} onChange={(event) => setForm({ ...form, address: event.target.value })} rows={3} className={fieldClass} placeholder="Alamat lengkap" />
                 </label>
               </div>
               <div className="flex justify-end gap-3 pt-2">
@@ -327,11 +286,8 @@ export default function CustomersPage() {
             <dl className="space-y-3 text-sm">
               {[
                 ["Nama", viewing.name],
-                ["Tipe", viewing.type],
-                ["Phone", viewing.phone],
-                ["Email", viewing.email || "-"],
-                ["Kota", viewing.city],
-                ["Alamat", viewing.address],
+                ["Cabang", storeOf(viewing) || "-"],
+                ["Kontak", viewing.phone || "-"],
                 ["Created At", viewing.createdAt],
               ].map(([label, value]) => (
                 <div key={label} className="flex justify-between gap-4 border-b border-border/60 pb-2">

@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { dedupeCarOptions, indonesiaCarOptions } from "@/lib/car-catalog";
 
 type NhtsaMake = { Make_ID: number; Make_Name: string };
 type NhtsaModel = { Model_ID: number; Model_Name: string };
@@ -12,10 +13,94 @@ const FALLBACK_MAKES = [
   "Porsche","Ferrari","Lamborghini","Maserati","Jaguar","Land Rover","Mini","Fiat","Citroen","Haval",
 ];
 
+/** NHTSA menulis merek huruf besar semua ("TOYOTA"); rapikan, singkatan pendek tetap kapital. */
+function prettyMake(name: string): string {
+  const clean = name.trim().replace(/\s+/g, " ");
+
+  if (clean.length <= 3 || clean !== clean.toUpperCase()) return clean;
+
+  return clean.replace(
+    /[A-Za-z]+/g,
+    (word) => word.charAt(0).toUpperCase() + word.slice(1).toLowerCase(),
+  );
+}
+
+async function fetchModels(make: string): Promise<string[]> {
+  try {
+    const res = await fetch(
+      `https://vpic.nhtsa.dot.gov/api/vehicles/GetModelsForMake/${encodeURIComponent(make)}?format=json`,
+      {
+        next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(NHTSA_TIMEOUT_MS),
+      },
+    );
+
+    if (!res.ok) return [];
+
+    const json = (await res.json()) as { Results?: NhtsaModel[] };
+
+    return (json.Results || []).map((r) => r.Model_Name).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Daftar gabungan "Merek" dan "Merek Model" untuk kolom pilih mobil di form
+ * Sellout. Model diambil dari NHTSA untuk merek-merek yang dipakai bengkel,
+ * ditambah model populer Indonesia (lib/car-catalog.ts).
+ */
+async function combinedCatalog(): Promise<string[]> {
+  let globalMakes: string[] = [];
+
+  try {
+    const res = await fetch(
+      "https://vpic.nhtsa.dot.gov/api/vehicles/GetMakesForVehicleType/car?format=json",
+      {
+        next: { revalidate: 86400 },
+        signal: AbortSignal.timeout(NHTSA_TIMEOUT_MS),
+      },
+    );
+
+    if (res.ok) {
+      const json = (await res.json()) as { Results?: NhtsaMake[] };
+
+      globalMakes = (json.Results || []).map((r) => prettyMake(r.Make_Name)).filter(Boolean);
+    }
+  } catch {
+    globalMakes = [];
+  }
+
+  const perMake = await Promise.all(
+    FALLBACK_MAKES.map(async (make) => {
+      const models = await fetchModels(make);
+
+      return models.map((model) => `${make} ${model}`);
+    }),
+  );
+
+  return dedupeCarOptions([
+    ...FALLBACK_MAKES,
+    ...globalMakes,
+    ...perMake.flat(),
+    ...indonesiaCarOptions(),
+  ]);
+}
+
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
   const make = (searchParams.get("make") || "").trim();
   const q = (searchParams.get("q") || "").trim().toLowerCase();
+
+  if (searchParams.get("all")) {
+    const names = await combinedCatalog();
+
+    return NextResponse.json({
+      source: "nhtsa-vpic+local",
+      updatedAt: new Date().toISOString(),
+      data: names.map((name) => ({ name })),
+    });
+  }
 
   try {
     if (make) {

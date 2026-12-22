@@ -381,9 +381,14 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		if strings.EqualFold(strings.TrimSpace(pick(body, "sellout_kind", "kind", "kategori")), "others-velg") {
 			prefix = ""
 		}
-		// Cari nomor terakhir sederhana.
+		// Cari nomor terakhir per jenis bon. Umum = K0001 (diawali K);
+		// Others Velg = 00001 (angka murni). Dua urutan ini terpisah.
 		var maxNum int
-		_ = tx.QueryRow(r.Context(), `SELECT COALESCE(MAX((regexp_replace(number,'[^0-9]','','g'))::int),0) FROM sellouts WHERE number LIKE $1`, prefix+"%").Scan(&maxNum)
+		if prefix == "" {
+			_ = tx.QueryRow(r.Context(), `SELECT COALESCE(MAX(number::int),0) FROM sellouts WHERE number ~ '^[0-9]{1,9}$'`).Scan(&maxNum)
+		} else {
+			_ = tx.QueryRow(r.Context(), `SELECT COALESCE(MAX((regexp_replace(number,'[^0-9]','','g'))::int),0) FROM sellouts WHERE number ~ ('^' || $1 || '[0-9]{1,9}$')`, prefix).Scan(&maxNum)
+		}
 		next := maxNum + 1
 		if prefix == "" {
 			number = fmt.Sprintf("%05d", next)
@@ -520,6 +525,11 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.broadcast("transactions.sellout.created", map[string]string{"id": selloutID})
+	// Customer dan mobil dibuat otomatis dari sellout: minta layar Customers / Library Cars memuat ulang.
+	h.broadcast("customers.created", map[string]string{"id": customerID})
+	if vehicleID != "" {
+		h.broadcast("library-cars.created", map[string]string{"id": vehicleID})
+	}
 	writeJSON(w, http.StatusCreated, map[string]any{"id": selloutID, "number": number})
 }
 
@@ -800,18 +810,39 @@ func resolveVehicle(ctx context.Context, tx pgx.Tx, tenantID string, body map[st
 	}
 	brand := pick(body, "car_brand", "merkMobil", "merk")
 	model := pick(body, "car_model", "typeMobil", "type")
-	if brand == "" || model == "" {
+	// Form Sellout mengirim satu teks "Merek Model" (car_text); pecah bila merek/model belum ada.
+	if brand == "" {
+		text := strings.Join(strings.Fields(pick(body, "car_text", "mobil", "merek")), " ")
+		if text != "" {
+			if space := strings.Index(text, " "); space > 0 {
+				brand, model = text[:space], strings.TrimSpace(text[space+1:])
+			} else {
+				brand = text
+			}
+		}
+	}
+	plate := strings.ToUpper(strings.Join(strings.Fields(pick(body, "license_plate", "plate_number", "platNomor", "noPolisi")), " "))
+	if brand == "" && plate == "" {
 		return "", nil
 	}
+	if brand == "" {
+		brand = "-"
+	}
 	var existing string
-	err := tx.QueryRow(ctx, `SELECT id::text FROM library_cars WHERE lower(brand) = lower($1) AND lower(model) = lower($2) LIMIT 1`, brand, model).Scan(&existing)
+	var err error
+	if plate != "" {
+		// Satu No Polisi = satu mobil di Library Cars.
+		err = tx.QueryRow(ctx, `SELECT id::text FROM library_cars WHERE upper(replace(COALESCE(plate_number,''),' ','')) = upper(replace($1,' ','')) LIMIT 1`, plate).Scan(&existing)
+	} else {
+		err = tx.QueryRow(ctx, `SELECT id::text FROM library_cars WHERE lower(brand) = lower($1) AND lower(model) = lower($2) AND COALESCE(plate_number,'') = '' LIMIT 1`, brand, model).Scan(&existing)
+	}
 	if err == nil {
 		return existing, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
 	}
-	err = tx.QueryRow(ctx, `INSERT INTO library_cars (tenant_id, brand, model) VALUES (NULLIF($1,'')::uuid, $2, $3) RETURNING id::text`, tenantID, brand, model).Scan(&existing)
+	err = tx.QueryRow(ctx, `INSERT INTO library_cars (tenant_id, brand, model, plate_number) VALUES (NULLIF($1,'')::uuid, $2, $3, NULLIF($4,'')) RETURNING id::text`, tenantID, brand, model, plate).Scan(&existing)
 	return existing, err
 }
 

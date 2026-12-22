@@ -439,8 +439,9 @@ func (h *Handler) handleCreateLibraryCar(w http.ResponseWriter, r *http.Request)
 	}
 	brand := pick(body, "merk", "brand")
 	model := pick(body, "type", "model")
-	if brand == "" || model == "" {
-		writeError(w, http.StatusBadRequest, "validation_error", "Merk dan type mobil wajib diisi.")
+	// Library Cars kini hanya Merek + No Polisi: type/model boleh kosong.
+	if brand == "" {
+		writeError(w, http.StatusBadRequest, "validation_error", "Merek mobil wajib diisi.")
 		return
 	}
 	tx, err := pool.Begin(r.Context())
@@ -490,7 +491,10 @@ func (h *Handler) handleUpdateLibraryCar(w http.ResponseWriter, r *http.Request)
 		column string
 		keys   []string
 	}{{"brand", []string{"merk", "brand"}}, {"model", []string{"type", "model"}}, {"pcd", []string{"pcd"}}, {"cb", []string{"cb"}}, {"et", []string{"et"}}, {"plate_number", []string{"plate_number", "noPolisi", "no_polisi"}}} {
-		if value := pick(body, item.keys...); value != "" {
+		value := pick(body, item.keys...)
+		// Model boleh dikosongkan saat edit (mis. dari "Toyota Avanza" menjadi "Toyota").
+		_, hasModelKey := body["type"]
+		if value != "" || (item.column == "model" && hasModelKey) {
 			args = append(args, value)
 			set = append(set, item.column+" = $"+itoa(len(args)))
 		}

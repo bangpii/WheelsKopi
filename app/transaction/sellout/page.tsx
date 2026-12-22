@@ -22,6 +22,14 @@ import { useAppStore } from "@/lib/store/app-store";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { CarCombobox } from "@/components/car-combobox";
 import { splitCarText } from "@/lib/car-catalog";
+import {
+  BiayaTable,
+  OtbcCards,
+  debitOf,
+  kreditOf,
+  otbcOptions,
+  type OtbcKey,
+} from "@/components/sellout/otbc";
 
 const PAGE_SIZE = 8;
 
@@ -32,6 +40,22 @@ const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
 
 const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
+
+const filterClass =
+  "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48";
+
+type ItemKind = "barang" | "jasa";
+
+const productCategories = ["Ban", "Others", "Sorted"] as const;
+
+/** Wheelskopi adalah pusat, bukan cabang. */
+function isPusatName(name: string): boolean {
+  return /^wheels\s*kopi/i.test(name.trim());
+}
+
+function itemKindOf(item: SelloutItem): ItemKind {
+  return item.kind === "jasa" ? "jasa" : "barang";
+}
 
 interface SelloutForm {
   date: string;
@@ -107,9 +131,15 @@ export default function SelloutPage() {
     payments,
     libraryCars,
     setLibraryCars,
+    services,
+    dailySpends,
   } = useData();
   const can = useCan();
-  const branchOptions = useBranchOptions();
+  const allBranchOptions = useBranchOptions();
+  const branchOptions = useMemo(
+    () => allBranchOptions.filter((name) => !isPusatName(name)),
+    [allBranchOptions],
+  );
   const showBranchFilter = useShowBranchFilter();
   const [search, setSearch] = useState("");
   const [filterDate, setFilterDate] = useState("");
@@ -123,13 +153,19 @@ export default function SelloutPage() {
   const [qty, setQty] = useState("1");
   const [price, setPrice] = useState("0");
   const [error, setError] = useState("");
+  const [kindFilter, setKindFilter] = useState<"all" | ItemKind>("all");
+  const [categoryFilter, setCategoryFilter] = useState("All");
+  const [otbc, setOtbc] = useState<OtbcKey>("all");
+  const [itemTab, setItemTab] = useState<ItemKind>("barang");
+  const [productCategory, setProductCategory] = useState("All");
+  const [serviceName, setServiceName] = useState("");
   const keepDraft = useRef(false);
 
   const resetForm = () => {
     setForm({
       ...emptyForm,
       date: todayInputDate(),
-      store: storeNames[0] ?? "",
+      store: branchOptions[0] ?? storeNames[0] ?? "",
       paymentMethod:
         payments.find((payment) => payment.status === "Aktif")?.name ?? "",
       selloutKind: "umum",
@@ -139,6 +175,9 @@ export default function SelloutPage() {
     setQty("1");
     setPrice("0");
     setError("");
+    setItemTab("barang");
+    setProductCategory("All");
+    setServiceName("");
   };
 
   const softClose = () => {
@@ -157,31 +196,76 @@ export default function SelloutPage() {
     setIsOpen(false);
   };
 
-  const filtered = useMemo(() => {
-    const keyword = search.trim().toLowerCase();
-    return records.filter((row) => {
-      if (filterDate && (row.dateISO ?? "") !== filterDate) return false;
-      if (branchFilter !== "All" && row.store !== branchFilter) return false;
-      if (!keyword) return true;
-      return [
-        row.number,
-        row.customer,
-        row.store,
-        row.car,
-        row.licensePlate,
-        row.description,
-      ].some((value) => value.toLowerCase().includes(keyword));
-    });
-  }, [records, search, filterDate, branchFilter]);
+  const productCategoryById = useMemo(
+    () => new Map(products.map((product) => [product.id, product.kategori as string])),
+    [products],
+  );
+
+  /** Item yang cocok dengan filter Jasa/Barang dan kategori barang. */
+  const matchesItem = (item: SelloutItem) => {
+    if (kindFilter !== "all" && itemKindOf(item) !== kindFilter) return false;
+    if (kindFilter === "barang" && categoryFilter !== "All") {
+      return productCategoryById.get(item.productId) === categoryFilter;
+    }
+    return true;
+  };
+
+  // OTBC dihitung untuk satu hari: tanggal yang dipilih, atau hari ini.
+  const reportDate = filterDate || todayInputDate();
+  const inBranch = (store: string) =>
+    branchFilter === "All" ? !isPusatName(store) : store === branchFilter;
+  const daySellouts = records.filter(
+    (row) => (row.dateISO ?? "") === reportDate && inBranch(row.store),
+  );
+  const daySpends = dailySpends.filter(
+    (row) => (row.dateISO ?? row.date) === reportDate && inBranch(row.store),
+  );
+
+  const keyword = search.trim().toLowerCase();
+  const filtered = records.filter((row) => {
+    const tableDate = otbc === "all" ? filterDate : reportDate;
+    if (tableDate && (row.dateISO ?? "") !== tableDate) return false;
+    if (branchFilter !== "All" && row.store !== branchFilter) return false;
+    if (otbc !== "all" && !inBranch(row.store)) return false;
+    if (otbc === "T" && debitOf(row) <= 0) return false;
+    if (otbc === "C" && kreditOf(row) <= 0) return false;
+    if (kindFilter !== "all" && !row.items.some(matchesItem)) return false;
+    if (!keyword) return true;
+    return [
+      row.number,
+      row.customer,
+      row.store,
+      row.car,
+      row.licensePlate,
+      row.description,
+    ].some((value) => value.toLowerCase().includes(keyword));
+  });
 
   const { page: currentPage, rows: pagedSellouts } = paginateRows(filtered, page, PAGE_SIZE);
 
-  const totalSellout = records.reduce((sum, row) => sum + row.total, 0);
-  const waiting = records.filter((row) => row.status === "Menunggu Approval").length;
-  const today = todayInputDate();
-  const todayTotal = records.filter((r) => (r.dateISO ?? "") === today).reduce((s, r) => s + r.total, 0);
-  const todayDebit = records.filter((r) => (r.dateISO ?? "") === today).reduce((s, r) => s + (r.debitAmount ?? (r.paymentKind === "debit" ? r.total : 0)), 0);
-  const todayKredit = records.filter((r) => (r.dateISO ?? "") === today).reduce((s, r) => s + (r.kreditAmount ?? (r.paymentKind === "kredit" ? r.total : 0)), 0);
+  const filteredItemTotal = filtered.reduce(
+    (sum, row) => sum + selloutSubtotal(row.items.filter(matchesItem)),
+    0,
+  );
+  const waiting = records.filter(
+    (row) => row.status === "Menunggu Approval" && (branchFilter === "All" || row.store === branchFilter),
+  ).length;
+
+  /** Stok yang masih bisa ditambahkan ke sellout ini. */
+  const availableStock = (productId: string) => {
+    const product = products.find((item) => item.id === productId);
+    if (!product) return 0;
+    const sameProduct = (item: SelloutItem) =>
+      item.productId === productId && itemKindOf(item) === "barang";
+    const sum = (list: SelloutItem[]) =>
+      list.filter(sameProduct).reduce((total, item) => total + item.qty, 0);
+    // Saat edit, stok yang sudah dipakai sellout ini masih boleh dipakai lagi.
+    const alreadySaved = editingId
+      ? sum(records.find((row) => row.id === editingId)?.items ?? [])
+      : 0;
+
+    return Math.max(0, product.stok + alreadySaved - sum(items));
+  };
 
   const openCreate = () => {
     if (!keepDraft.current) {
@@ -206,17 +290,42 @@ export default function SelloutPage() {
     setPrice(String(product.standarPrice || product.hargaModalToko || 0));
   };
 
-  const addItem = (kind: "barang" | "jasa" = "barang") => {
+  const chooseService = (name: string) => {
+    setServiceName(name);
+    const service = services.find((item) => item.name === name);
+    if (service) setPrice(String(service.serviceValue || 0));
+  };
+
+  const addItem = (kind: ItemKind) => {
     const quantity = Number(qty) || 0;
     if (quantity <= 0) { setError("Qty harus lebih dari 0."); return; }
     if (kind === "barang") {
       const product = products.find((item) => item.id === selectedProduct);
       if (!product) { setError("Pilih barang dari stok/distribusi."); return; }
-      setItems((current) => [...current, { productId: product.id, name: product.namaBarang, qty: quantity, price: Number(price) || 0, kind: "barang" }]);
+      const available = availableStock(product.id);
+      if (quantity > available) {
+        setError(available <= 0
+          ? `Stok ${product.namaBarang} habis, tidak bisa dipesan.`
+          : `Stok ${product.namaBarang} tidak cukup, sisa ${available}.`);
+        return;
+      }
+      const unitPrice = Number(price) || 0;
+      // Barang yang sama digabung menjadi satu baris.
+      setItems((current) =>
+        current.some((item) => item.productId === product.id && itemKindOf(item) === "barang")
+          ? current.map((item) =>
+              item.productId === product.id && itemKindOf(item) === "barang"
+                ? { ...item, qty: item.qty + quantity, price: unitPrice }
+                : item,
+            )
+          : [...current, { productId: product.id, name: product.namaBarang, qty: quantity, price: unitPrice, kind: "barang" }],
+      );
       setSelectedProduct("");
     } else {
-      const name = form.workDescription.trim() || form.description.trim() || "Jasa";
+      const name = serviceName.trim();
+      if (!name) { setError("Isi atau pilih nama jasa."); return; }
       setItems((current) => [...current, { productId: "", name, qty: quantity, price: Number(price) || 0, kind: "jasa" }]);
+      setServiceName("");
     }
     setQty("1");
     setPrice("0");
@@ -420,6 +529,9 @@ export default function SelloutPage() {
     setQty("1");
     setPrice("0");
     setError("");
+    setItemTab("barang");
+    setProductCategory("All");
+    setServiceName("");
     setIsOpen(true);
   };
 
@@ -461,33 +573,24 @@ export default function SelloutPage() {
           )}
         </header>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="surface p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Total Sellout</p>
-            <p className="font-display mt-1 text-xl font-semibold tabular-nums">{rupiah.format(totalSellout)}</p>
-          </div>
-          <div className="surface p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Menunggu Approval</p>
-            <p className="font-display mt-1 text-xl font-semibold tabular-nums">{waiting}</p>
-          </div>
-          <div className="surface p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Pendapatan Hari Ini</p>
-            <p className="font-display mt-1 text-xl font-semibold tabular-nums">{rupiah.format(todayTotal)}</p>
-            <p className={`mt-1 text-[11px] ${todayTotal === todayDebit + todayKredit ? "text-emerald-600" : "text-amber-600"}`}>
-              {todayTotal === todayDebit + todayKredit ? "Valid: total = debit + kredit" : "Cek: total belum sama dengan debit+kredit"}
-            </p>
-          </div>
-          <div className="surface p-5">
-            <p className="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Debit / Kredit Hari Ini</p>
-            <p className="mt-1 text-sm tabular-nums"><span className="text-muted-foreground">Debit (TF): </span><span className="font-semibold">{rupiah.format(todayDebit)}</span></p>
-            <p className="text-sm tabular-nums"><span className="text-muted-foreground">Kredit (Cash): </span><span className="font-semibold">{rupiah.format(todayKredit)}</span></p>
-          </div>
+        <div className="space-y-2">
+          <p className="text-xs text-muted-foreground">
+            OTBC tanggal <span className="font-semibold">{displayDate(reportDate)}</span>
+            {" · "}{branchFilter === "All" ? "Semua Cabang" : branchFilter}
+            {" · "}{waiting} sellout menunggu approval
+          </p>
+          <OtbcCards
+            sellouts={daySellouts}
+            spends={daySpends}
+            active={otbc}
+            onSelect={(key) => { setOtbc(key); setPage(1); }}
+          />
         </div>
 
         <div className="surface overflow-hidden">
-          <div className="flex flex-col gap-3 border-b border-border p-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="flex w-full flex-col gap-2 sm:max-w-xl sm:flex-row">
-              <div className="relative w-full">
+          <div className="flex flex-col gap-3 border-b border-border p-4">
+            <div className="flex w-full flex-col gap-2 sm:flex-row sm:flex-wrap">
+              <div className="relative w-full sm:w-64">
                 <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
                 <input
                   value={search}
@@ -525,12 +628,51 @@ export default function SelloutPage() {
                   ))}
                 </select>
               )}
+              <select
+                value={kindFilter}
+                onChange={(event) => {
+                  setKindFilter(event.target.value as "all" | ItemKind);
+                  setCategoryFilter("All");
+                  setPage(1);
+                }}
+                className={filterClass}
+                aria-label="Filter jasa atau barang"
+              >
+                <option value="all">Jasa &amp; Barang</option>
+                <option value="barang">Barang saja</option>
+                <option value="jasa">Jasa saja</option>
+              </select>
+              {kindFilter === "barang" && (
+                <select
+                  value={categoryFilter}
+                  onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }}
+                  className={filterClass}
+                  aria-label="Filter kategori barang"
+                >
+                  <option value="All">Semua Kategori Barang</option>
+                  {productCategories.map((name) => (<option key={name} value={name}>{name}</option>))}
+                </select>
+              )}
+              <select
+                value={otbc}
+                onChange={(event) => { setOtbc(event.target.value as OtbcKey); setPage(1); }}
+                className={filterClass}
+                aria-label="Filter OTBC"
+              >
+                {otbcOptions.map((option) => (<option key={option.value} value={option.value}>{option.label}</option>))}
+              </select>
             </div>
-            <span className="rounded-full border border-border bg-muted/60 px-3 py-1.5 font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
-              {filtered.length} sellout
-            </span>
+            {otbc !== "B" && (
+              <p className="text-xs text-muted-foreground">
+                {filtered.length} sellout · total {kindFilter === "all" ? "item" : kindFilter}: <span className="font-semibold">{rupiah.format(filteredItemTotal)}</span>
+              </p>
+            )}
           </div>
 
+          {otbc === "B" ? (
+            <BiayaTable spends={daySpends} />
+          ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1200px]">
               <thead className="bg-muted/50">
@@ -542,7 +684,9 @@ export default function SelloutPage() {
                   <th className={thClass}>No HP</th>
                   <th className={thClass}>Unit</th>
                   <th className={thClass}>Deskripsi</th>
-                  <th className={thClass}>Item</th>
+                  <th className={thClass}>Cabang</th>
+                  <th className={thClass}>Barang</th>
+                  <th className={thClass}>Jasa</th>
                   <th className={thClass}>Qty</th>
                   <th className={`${thClass} text-right`}>Debit (TF)</th>
                   <th className={`${thClass} text-right`}>Kredit (Cash)</th>
@@ -553,13 +697,16 @@ export default function SelloutPage() {
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={13} className="px-4 py-14 text-center text-sm text-muted-foreground">
+                    <td colSpan={15} className="px-4 py-14 text-center text-sm text-muted-foreground">
                       Belum ada data sellout. Buat sellout pertama untuk mulai.
                     </td>
                   </tr>
                 ) : (
                   pagedSellouts.map((row) => {
-                    const qtyTotal = row.items.reduce((n, i) => n + (i.qty || 0), 0);
+                    const shown = row.items.filter(matchesItem);
+                    const qtyTotal = shown.reduce((n, i) => n + (i.qty || 0), 0);
+                    const namesOf = (kind: ItemKind) =>
+                      shown.filter((i) => itemKindOf(i) === kind).map((i) => i.name).join(", ") || "-";
                     return (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-mono font-semibold`}>{row.number || "-"}</td>
@@ -569,10 +716,12 @@ export default function SelloutPage() {
                       <td className={tdClass}>{row.phone || "-"}</td>
                       <td className={tdClass}>{row.unit || "-"}</td>
                       <td className={`${tdClass} max-w-[220px] truncate`}>{row.workDescription || row.description || "-"}</td>
-                      <td className={tdClass}>{row.items.map((item) => `${item.name}${item.kind === "jasa" ? " (jasa)" : ""}`).join(", ") || "-"}</td>
+                      <td className={tdClass}>{row.store || "-"}</td>
+                      <td className={tdClass}>{namesOf("barang")}</td>
+                      <td className={tdClass}>{namesOf("jasa")}</td>
                       <td className={`${tdClass} text-right font-mono`}>{qtyTotal}</td>
-                      <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(row.debitAmount ?? (row.paymentKind === "debit" ? row.total : 0))}</td>
-                      <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(row.kreditAmount ?? (row.paymentKind === "kredit" ? row.total : 0))}</td>
+                      <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(debitOf(row))}</td>
+                      <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(kreditOf(row))}</td>
                       <td className={tdClass}><span className="rounded-full bg-warning-soft px-2.5 py-1 text-[10px] font-semibold text-warning">{row.status}</span></td>
                       <td className={`${tdClass} text-center`}>
                         <div className="flex items-center justify-center gap-2">
@@ -605,6 +754,8 @@ export default function SelloutPage() {
             </table>
           </div>
           <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
+          </>
+          )}
         </div>
       </div>
 
@@ -671,7 +822,8 @@ export default function SelloutPage() {
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
                   <select value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value })} className={fieldClass}>
-                    {storeNames.map((store) => (<option key={store}>{store}</option>))}
+                    {/* Data lama bisa memakai toko di luar daftar cabang; tetap ditampilkan. */}
+                    {Array.from(new Set([...branchOptions, form.store].filter(Boolean))).map((store) => (<option key={store}>{store}</option>))}
                   </select>
                 </label>
                 <label className="space-y-1.5 text-sm sm:col-span-2">
@@ -697,18 +849,56 @@ export default function SelloutPage() {
                   <PackageMinus className="size-4 text-primary" />
                   Item Sellout (Barang / Jasa)
                 </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_90px_140px_auto_auto]">
-                  <select value={selectedProduct} onChange={(event) => chooseProduct(event.target.value)} className={fieldClass}>
-                    <option value="">Pilih barang dari stok/distribusi (opsional untuk jasa)</option>
-                    {products.map((product) => (
-                      <option key={product.id} value={product.id}>{product.namaBarang} (stok {product.stok})</option>
-                    ))}
-                  </select>
-                  <input type="number" min={1} value={qty} onChange={(event) => setQty(event.target.value)} className={fieldClass} placeholder="Qty" />
-                  <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" />
-                  <button type="button" onClick={() => addItem("barang")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Barang</button>
-                  <button type="button" onClick={() => addItem("jasa")} className="rounded-xl border border-border bg-background px-3 py-2.5 text-sm font-semibold">+ Jasa</button>
+                <div className="mb-3 grid grid-cols-2 gap-2">
+                  {(["barang", "jasa"] as const).map((kind) => (
+                    <button
+                      key={kind}
+                      type="button"
+                      onClick={() => { setItemTab(kind); setQty("1"); setPrice("0"); setSelectedProduct(""); setServiceName(""); setError(""); }}
+                      aria-pressed={itemTab === kind}
+                      className={`rounded-xl border px-3 py-2 text-sm font-semibold ${itemTab === kind ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background"}`}
+                    >
+                      {kind === "barang" ? "Kategori Barang" : "Kategori Jasa"}
+                    </button>
+                  ))}
                 </div>
+
+                {itemTab === "barang" ? (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[130px_1fr_80px_130px_auto]">
+                    <select value={productCategory} onChange={(event) => { setProductCategory(event.target.value); setSelectedProduct(""); }} className={fieldClass} aria-label="Kategori barang">
+                      <option value="All">Semua</option>
+                      {productCategories.map((name) => (<option key={name} value={name}>{name}</option>))}
+                    </select>
+                    <select value={selectedProduct} onChange={(event) => chooseProduct(event.target.value)} className={fieldClass} aria-label="Barang">
+                      <option value="">Pilih barang dari stok/distribusi</option>
+                      {products
+                        .filter((product) => productCategory === "All" || product.kategori === productCategory)
+                        .map((product) => {
+                          const available = availableStock(product.id);
+                          return (
+                            <option key={product.id} value={product.id} disabled={available <= 0}>
+                              {product.namaBarang} ({available <= 0 ? "stok habis" : `stok ${available}`})
+                            </option>
+                          );
+                        })}
+                    </select>
+                    <input type="number" min={1} value={qty} onChange={(event) => setQty(event.target.value)} className={fieldClass} placeholder="Qty" aria-label="Qty" />
+                    <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" aria-label="Harga" />
+                    <button type="button" onClick={() => addItem("barang")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Barang</button>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_80px_130px_auto]">
+                    <div>
+                      <input list="daftar-jasa" value={serviceName} onChange={(event) => chooseService(event.target.value)} className={fieldClass} placeholder="Pilih / ketik nama jasa" aria-label="Nama jasa" />
+                      <datalist id="daftar-jasa">
+                        {services.map((service) => (<option key={service.id} value={service.name} />))}
+                      </datalist>
+                    </div>
+                    <input type="number" min={1} value={qty} onChange={(event) => setQty(event.target.value)} className={fieldClass} placeholder="Qty" aria-label="Qty" />
+                    <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" aria-label="Harga" />
+                    <button type="button" onClick={() => addItem("jasa")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Jasa</button>
+                  </div>
+                )}
 
                 <div className="mt-3 space-y-2">
                   {items.length === 0 ? (
@@ -722,6 +912,7 @@ export default function SelloutPage() {
                         className="flex items-center justify-between rounded-xl border border-border bg-background/70 px-3 py-2 text-sm"
                       >
                         <span>
+                          <span className="mr-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase">{itemKindOf(item)}</span>
                           {item.name} x{item.qty} —{" "}
                           {rupiah.format(item.qty * item.price)}
                         </span>

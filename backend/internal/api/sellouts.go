@@ -154,7 +154,9 @@ func restoreSelloutLines(ctx context.Context, tx pgx.Tx, s selloutState, lines [
 		if s.StoreID == "" || l.ProductID == "" || l.Kind == "jasa" || l.Qty <= 0 {
 			continue
 		}
-		after, err := applyStockDelta(ctx, tx, s.TenantID, s.StoreID, l.ProductID, l.Qty, -l.Qty)
+		// Kembalikan ke toko tempat stok tadi diambil.
+		storeID := stockSourceStore(ctx, tx, s.Number, l.ProductID, s.StoreID)
+		after, err := applyStockDelta(ctx, tx, s.TenantID, storeID, l.ProductID, l.Qty, -l.Qty)
 		if err != nil {
 			return err
 		}
@@ -167,7 +169,7 @@ func restoreSelloutLines(ctx context.Context, tx pgx.Tx, s selloutState, lines [
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO stock_movements (tenant_id, store_id, product_id, type, qty, qty_before, qty_after, reference, user_id, notes)
 			VALUES (NULLIF($1,'')::uuid, $2::uuid, $3::uuid, 'Masuk', $4, $5, $6, $7, NULLIF($8,'')::uuid, $9)`,
-			s.TenantID, s.StoreID, l.ProductID, l.Qty, after-l.Qty, after, s.Number, userID, notes); err != nil {
+			s.TenantID, storeID, l.ProductID, l.Qty, after-l.Qty, after, s.Number, userID, notes); err != nil {
 			return err
 		}
 	}
@@ -269,6 +271,7 @@ type selloutUpdate struct {
 	body       map[string]any
 	lines      []selloutLine // kosong = item tidak diubah
 	customerID string        // id untuk customer baru, sama di semua database
+	checkStock bool          // tolak bila stok kurang
 }
 
 func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
@@ -311,12 +314,20 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	updated := false
-	for _, target := range pools {
+	for index, target := range pools {
 		userID := claim.UserID
 		if target != pool {
 			userID = ""
 		}
+		// Stok hanya divalidasi di database sumber (yang pertama). Salinan pusat
+		// mengikuti, supaya tidak gagal di tengah jalan.
+		update.checkStock = index == 0
 		found, err := updateSelloutIn(r.Context(), target, id, claim, userID, update)
+		var shortage *stockError
+		if errors.As(err, &shortage) {
+			writeStockError(w, err)
+			return
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 			return
@@ -421,7 +432,13 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 				return false, err
 			}
 			if l.ProductID != "" && l.Kind != "jasa" {
-				if err := adjustStock(ctx, tx, state.TenantID, storeID, l.ProductID, -l.Qty, state.Number, userID, "Penjualan sellout (edit)", true); err != nil {
+				var err error
+				if u.checkStock {
+					err = sellStock(ctx, tx, state.TenantID, storeID, l.ProductID, l.Qty, state.Number, userID, "Penjualan sellout (edit)")
+				} else {
+					err = adjustStock(ctx, tx, state.TenantID, storeID, l.ProductID, -l.Qty, state.Number, userID, "Penjualan sellout (edit)", true)
+				}
+				if err != nil {
 					return false, err
 				}
 			}

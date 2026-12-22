@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Eye, Pencil, Plus, Search, Trash2, UserRound, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { customerTypes, type CustomerRecord } from "@/lib/warehouse-data";
@@ -30,7 +30,7 @@ const emptyForm = {
 };
 
 export default function CustomersPage() {
-  const { customers, setCustomers } = useData();
+  const { customers, setCustomers, sellouts } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
   const [branch, setBranch] = useState("All");
@@ -44,9 +44,24 @@ export default function CustomersPage() {
   const showBranchFilter = useShowBranchFilter();
   const tenant = useTenant();
 
-  // Customer dari backend belum membawa nama cabang; di website cabang berarti cabang ini.
+  // Tabel customers di backend tidak menyimpan cabang, jadi diambil dari sellout
+  // terbaru milik customer tersebut.
+  const selloutStoreByName = useMemo(() => {
+    const map = new Map<string, string>();
+    const newestFirst = [...sellouts].sort((a, b) =>
+      (b.dateISO ?? "").localeCompare(a.dateISO ?? ""),
+    );
+    for (const row of newestFirst) {
+      const key = row.customer.trim().toLowerCase();
+      if (key && row.store && !map.has(key)) map.set(key, row.store);
+    }
+    return map;
+  }, [sellouts]);
+
   const storeOf = (customer: CustomerRecord) =>
-    (customer.store || "").trim() || (tenant.kind === "cabang" ? tenant.name : "");
+    (customer.store || "").trim() ||
+    selloutStoreByName.get(customer.name.trim().toLowerCase()) ||
+    (tenant.kind === "cabang" ? tenant.name : "");
 
   const keyword = search.trim().toLowerCase();
   const filtered = customers.filter((customer) => {

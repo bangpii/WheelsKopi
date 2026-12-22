@@ -301,13 +301,15 @@ export function mapProductFromApi(
 ): Product {
   const base = mapProductColumns(row, supplierNameById, storeNameById);
   const meta = metaOf(row);
-  if (Object.keys(meta).length === 0) return base;
-  return {
+  // Stok tidak pernah ditampilkan minus.
+  if (Object.keys(meta).length === 0) return { ...base, stok: Math.max(0, base.stok) };
+  const merged: Product = {
     ...base,
     ...(meta as unknown as Partial<Product>),
     id: base.id,
     gambar: base.gambar,
   };
+  return { ...merged, stok: Math.max(0, Number(merged.stok) || 0) };
 }
 
 function mapPurchaseOrderColumns(row: RawRecord): PurchaseOrderDetail {
@@ -1220,6 +1222,7 @@ function buildPayload(
       const ds = item as DailySpendItemRecord;
       return {
         store_id: storeIdByName(stores, ds.store),
+        spend_date: ds.dateISO ?? "",
         description: ds.description,
         amount: ds.amount,
         spooring: ds.spooring,

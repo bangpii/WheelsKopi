@@ -242,6 +242,11 @@ export const useAppStore = create<AppStoreState>((set, get) => {
             inFlightCreates.delete(`${slice}:${item.id}`);
           }
         }
+        // Muat ulang sellout, stok, dan customer dari server. Kalau server menolak
+        // (mis. stok habis), baris yang gagal ikut hilang dari layar.
+        if (slice === "sellouts") {
+          void get().refreshFromEvent("transactions.sellout.created");
+        }
       });
     }
   },

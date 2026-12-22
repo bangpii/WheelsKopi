@@ -500,8 +500,8 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if item.productID != "" && item.kind != "jasa" {
-			if err := adjustStock(r.Context(), tx, tenantFor(claim, body), storeID, item.productID, -item.qty, number, claim.UserID, "Penjualan sellout", true); err != nil {
-				writeError(w, http.StatusInternalServerError, "stock_failed", err.Error())
+			if err := sellStock(r.Context(), tx, tenantFor(claim, body), storeID, item.productID, item.qty, number, claim.UserID, "Penjualan sellout"); err != nil {
+				writeStockError(w, err)
 				return
 			}
 		}

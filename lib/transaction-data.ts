@@ -111,7 +111,13 @@ export function displayDate(value: string) {
 }
 
 export function todayInputDate() {
-  return new Date().toISOString().slice(0, 10);
+  // Pakai tanggal lokal (WIB). toISOString() memakai UTC, sehingga sebelum
+  // jam 07.00 pagi masih terbaca tanggal kemarin.
+  const now = new Date();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+
+  return `${now.getFullYear()}-${month}-${day}`;
 }
 
 export function inputTime() {

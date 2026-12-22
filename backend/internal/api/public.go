@@ -344,8 +344,8 @@ func (h *Handler) handlePublicCreateSellout(w http.ResponseWriter, r *http.Reque
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 			return
 		}
-		if err := adjustStock(r.Context(), tx, tenantID, storeID, line.productID, -line.qty, number, "", "Checkout pelanggan", true); err != nil {
-			writeError(w, http.StatusInternalServerError, "stock_failed", err.Error())
+		if err := sellStock(r.Context(), tx, tenantID, storeID, line.productID, line.qty, number, "", "Checkout pelanggan"); err != nil {
+			writeStockError(w, err)
 			return
 		}
 	}

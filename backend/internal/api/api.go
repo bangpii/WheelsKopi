@@ -58,14 +58,6 @@ func New(deps Deps) *Handler {
 	return h
 }
 
-// MountPublic mendaftarkan endpoint publik read-only (tanpa login) untuk halaman /pelanggan.
-func (h *Handler) MountPublic(r chi.Router) {
-	r.Get("/public/products", h.handlePublicProducts)
-	r.Get("/public/services", h.handlePublicServices)
-	r.Get("/public/checkout-options", h.handlePublicCheckoutOptions)
-	// /pelanggan tidak lagi membuat sellout; checkout hanya tampilan statis.
-}
-
 // Mount mendaftarkan seluruh route domain pada router /api/v1.
 func (h *Handler) Mount(r chi.Router) {
 	protected := r.With(h.deps.Auth.RequireAuth, h.branchPool, h.utilityGuard, h.branchWriteLock, h.syncAfterWrite)

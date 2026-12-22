@@ -120,10 +120,6 @@ func (s *Server) buildRouter() http.Handler {
 		r.Get("/ping", s.handlePing)
 		r.Get("/public/tenant", s.handlePublicTenant)
 
-		if s.deps.API != nil {
-			s.deps.API.MountPublic(r)
-		}
-
 		if s.deps.Auth != nil {
 			s.deps.Auth.Mount(r)
 		}

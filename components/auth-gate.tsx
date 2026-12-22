@@ -8,7 +8,9 @@ import { DataLoadingOverlay } from "./data-loading-overlay";
 import { markDataBoundaryHydrated, useData } from "@/lib/context/data-context";
 import {
   clearSession,
+  isMechanicRole,
   isValidSession,
+  MECHANIC_PATH,
   parseSessionRole,
   readSessionRaw,
   roleCanUseTenant,
@@ -22,7 +24,7 @@ interface AuthGateProps {
 }
 
 /** Halaman yang boleh dibuka tanpa login. */
-const PUBLIC_PATHS = ["/handoff", "/pelanggan", "/server-error", "/login", "/cabang-tidak-ditemukan"];
+const PUBLIC_PATHS = ["/handoff", "/server-error", "/login", "/cabang-tidak-ditemukan"];
 
 
 
@@ -82,8 +84,27 @@ export function AuthGate({ children }: AuthGateProps) {
     }
   }, [isGuest, router, tenant.id]);
 
-  const showLogin = false;
-  const hideContent = isGuest;
+  // Mekanik hanya boleh membuka halaman stoknya; role lain tidak boleh membukanya.
+  // Di pusat halaman itu tidak ada (ditangani proxy.ts).
+  const isMechanic =
+    status === "authed" && isMechanicRole(parseSessionRole(rawSession));
+  let redirectTo: string | null = null;
+
+  if (status === "authed" && !isPublicPath) {
+    if (isMechanic && pathname !== MECHANIC_PATH) {
+      redirectTo = MECHANIC_PATH;
+    } else if (!isMechanic && pathname === MECHANIC_PATH && tenant.kind === "cabang") {
+      redirectTo = "/";
+    }
+  }
+
+  useEffect(() => {
+    if (redirectTo) {
+      router.replace(redirectTo);
+    }
+  }, [redirectTo, router]);
+
+  const hideContent = isGuest || redirectTo !== null;
 
   let wrapperClass: string | undefined;
 
@@ -94,8 +115,8 @@ export function AuthGate({ children }: AuthGateProps) {
   return (
     <>
       <div
-        inert={isGuest}
-        aria-hidden={isGuest ? true : undefined}
+        inert={hideContent}
+        aria-hidden={hideContent ? true : undefined}
         className={wrapperClass}
       >
         {children}

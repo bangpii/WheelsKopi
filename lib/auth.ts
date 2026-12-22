@@ -29,8 +29,15 @@ export function hasFullAccessRole(role: string | undefined): boolean {
 /** Role mekanik memakai halaman kerja terpisah. */
 export const MECHANIC_ROLE = "Mekanik";
 
+/** Halaman stok khusus mekanik (hanya website cabang). */
+export const MECHANIC_PATH = "/mekanik";
+
+export function isMechanicRole(role: string | undefined): boolean {
+  return role?.trim().toLowerCase() === MECHANIC_ROLE.toLowerCase();
+}
+
 export function landingPathForRole(role: string) {
-  return role === MECHANIC_ROLE ? "/mekanik" : "/";
+  return isMechanicRole(role) ? MECHANIC_PATH : "/";
 }
 
 export interface AuthSession {

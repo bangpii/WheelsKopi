@@ -852,6 +852,11 @@ export default function StoresPage() {
               <DetailField label="Website Cabang">
                 {tenantFromStore(viewStore).status === "live" ? "Aktif" : "Belum aktif"}
               </DetailField>
+              {tenantFromStore(viewStore).kind === "cabang" && (
+                <DetailField label="Website Mekanik">
+                  {tenantFromStore(viewStore).status === "live" ? "Aktif (/mekanik)" : "Belum aktif"}
+                </DetailField>
+              )}
               <DetailField label="Primary Phone">{viewStore.primaryPhone || "-"}</DetailField>
               <DetailField label="Secondary Phone">{viewStore.secondaryPhone || "-"}</DetailField>
               <DetailField label="Surat Toko">

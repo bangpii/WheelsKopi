@@ -106,7 +106,12 @@ export async function proxy(request: NextRequest) {
     requested ?? readTenantCookie(request.headers.get("cookie")),
   );
 
-  const response = NextResponse.next();
+  // Halaman stok mekanik hanya ada di website cabang; pusat membalas 404.
+  const mechanicOnPusat =
+    resolved.kind === "pusat" && request.nextUrl.pathname === "/mekanik";
+  const response = mechanicOnPusat
+    ? NextResponse.rewrite(new URL("/halaman-tidak-ada", request.url))
+    : NextResponse.next();
 
   response.headers.set("x-tenant-id", resolved.id);
 

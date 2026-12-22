@@ -47,7 +47,17 @@ func (h *Handler) handleListProducts(w http.ResponseWriter, r *http.Request) {
 	where := []string{}
 	if claim != nil && claim.TenantID != "" && !isCentralRole(claim.Role) {
 		args = append(args, claim.TenantID)
-		where = append(where, "p.tenant_id = $"+itoa(len(args))+"::uuid")
+		cond := "p.tenant_id = $" + itoa(len(args)) + "::uuid"
+		// Produk yang dibuat admin pusat lewat "masuk ke cabang" tidak punya
+		// tenant_id. Mekanik tetap melihatnya, tetapi hanya bila ada catatan stok di
+		// tokonya sendiri: database cabang juga berisi salinan produk cabang lain.
+		_, routed := r.Context().Value(poolContextKey{}).(*pgxpool.Pool)
+		if routed && strings.EqualFold(claim.Role, "Mekanik") {
+			args = append(args, claim.StoreID)
+			cond = "(" + cond + " OR (p.tenant_id IS NULL AND EXISTS (SELECT 1 FROM inventory_stocks own" +
+				" WHERE own.product_id = p.id AND own.store_id = $" + itoa(len(args)) + "::uuid)))"
+		}
+		where = append(where, cond)
 	}
 	if q := strings.TrimSpace(r.URL.Query().Get("q")); q != "" {
 		args = append(args, q)

@@ -209,6 +209,7 @@ async function fetchJson<T>(
   init: RequestInit = {},
   token?: string,
   allowRefresh = true,
+  conflictRetry = 0,
 ): Promise<T> {
   const activeToken = token ?? getAccessToken();
   const headersList = new Headers(init.headers);
@@ -283,6 +284,15 @@ async function fetchJson<T>(
       body = (await res.json()) as ErrorBody;
     } catch {
       // Biarkan body kosong bila response bukan JSON.
+    }
+
+    // Bentrok tulis bersamaan di database cabang (SQLSTATE 40001): transaksinya
+    // sudah dibatalkan PostgreSQL, jadi request yang sama aman dikirim ulang.
+    const retryable =
+      (init.method ?? "GET") !== "POST" || path.startsWith("/api/v1/transactions/");
+    if (conflictRetry < 3 && retryable && body.error?.includes("SQLSTATE 40001")) {
+      await new Promise((resolve) => setTimeout(resolve, 200 * (conflictRetry + 1)));
+      return fetchJson<T>(path, init, token, allowRefresh, conflictRetry + 1);
     }
 
     throw new ApiError(

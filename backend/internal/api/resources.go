@@ -46,6 +46,11 @@ func (h *Handler) registerResources() {
 			f("address", "address", "text"), f("city", "city", "text"), f("status", "status", "text"),
 		},
 		Search: []string{"name", "phone", "email", "city"}, Order: "created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true,
+		// Tabel customers tidak punya kolom cabang. Cabang = toko di sellout terbaru customer itu.
+		ExtraSelect: `, (SELECT st.store_name FROM sellout_sections sec
+			JOIN stores st ON st.id = sec.store_id
+			WHERE sec.customer_id = customers.id AND sec.store_id IS NOT NULL
+			ORDER BY sec.created_at DESC LIMIT 1) AS store_name`,
 	})
 	add(Resource{
 		Name: "discounts", Table: "discounts",

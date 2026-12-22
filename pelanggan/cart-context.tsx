@@ -9,8 +9,6 @@ import {
   useState,
 } from "react";
 import type { ReactNode } from "react";
-import { fetchJson, isApiMode } from "@/lib/api";
-import { useTenant } from "@/lib/use-tenant";
 import { getStorefrontProductById } from "./data";
 import type { StorefrontProduct } from "./data";
 
@@ -62,7 +60,6 @@ interface PelangganCartContextValue {
 const PelangganCartContext = createContext<PelangganCartContextValue | null>(null);
 
 export function PelangganCartProvider({ children }: { children: ReactNode }) {
-  const tenant = useTenant();
   const [lines, setLines] = useState<CartLine[]>([]);
   const [isOpen, setIsOpen] = useState(false);
   const [orderId, setOrderId] = useState<string | null>(null);
@@ -75,73 +72,18 @@ export function PelangganCartProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const checkout = useCallback(
-    async (formData: CheckoutFormData): Promise<CheckoutResult> => {
+    async (): Promise<CheckoutResult> => {
       if (lines.length === 0) {
         return { ok: false, error: "Keranjang masih kosong." };
       }
 
-      if (!isApiMode()) {
-        setOrderId(`WK-${Date.now().toString().slice(-6)}`);
-        setLines([]);
-        return { ok: true };
-      }
-
-      const slugQuery =
-        tenant.id && tenant.id !== "pusat"
-          ? `?slug=${encodeURIComponent(tenant.id)}`
-          : "";
-
-      const payloadItems = lines.flatMap((line) => {
-        const product = getStorefrontProductById(line.productId);
-        if (!product) return [];
-        return [
-          {
-            product_id: product.id,
-            name: product.name,
-            qty: line.qty,
-            price: product.price,
-          },
-        ];
-      });
-
-      if (payloadItems.length === 0) {
-        return { ok: false, error: "Produk di keranjang tidak ditemukan." };
-      }
-
-      try {
-        const res = await fetchJson<{ id?: string; number?: string }>(
-          `/api/v1/public/sellouts${slugQuery}`,
-          {
-            method: "POST",
-            body: JSON.stringify({
-              customer_name: formData.customerName.trim(),
-              phone: formData.customerPhone.trim(),
-              store_id: formData.storeId,
-              payment_id: formData.paymentId,
-              payment_method: formData.paymentMethod,
-              vehicle_id: formData.vehicleId,
-              car_text: formData.carText.trim(),
-              license_plate: formData.licensePlate.trim(),
-              sellout_date: formData.selloutDate,
-              description: formData.description.trim(),
-              items: payloadItems,
-            }),
-          },
-          "",
-          false,
-        );
-
-        setOrderId(res?.number || `SL-${Date.now().toString().slice(-6)}`);
-        setLines([]);
-        return { ok: true };
-      } catch (err) {
-        return {
-          ok: false,
-          error: err instanceof Error ? err.message : "Gagal membuat pesanan.",
-        };
-      }
+      // Halaman /pelanggan statis: pesanan tidak dikirim ke backend dan tidak
+      // membuat sellout.
+      setOrderId(`WK-${Date.now().toString().slice(-6)}`);
+      setLines([]);
+      return { ok: true };
     },
-    [lines, tenant.id],
+    [lines],
   );
 
   const addItem = useCallback((productId: string, qty = 1) => {

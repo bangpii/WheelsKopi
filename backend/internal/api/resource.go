@@ -30,6 +30,8 @@ type Resource struct {
 	StoreColumn  string
 	UpdatedAt    bool
 	ReadOnly     bool
+	// ExtraSelect: kolom tambahan (hasil hitungan) yang ikut dikirim saat list.
+	ExtraSelect string
 }
 
 func f(jsonName, dbName, typ string) Field {
@@ -193,10 +195,10 @@ func (h *Handler) handleResourceList(resource Resource) http.HandlerFunc {
 		sql := fmt.Sprintf(`
 			SELECT COALESCE(json_agg(t), '[]'::json)
 			FROM (
-				SELECT * FROM %s%s
+				SELECT *%s FROM %s%s
 				ORDER BY %s
 				LIMIT $%d OFFSET $%d
-			) t`, sqlIdent(resource.Table), whereSQL, order, len(args)+1, len(args)+2)
+			) t`, resource.ExtraSelect, sqlIdent(resource.Table), whereSQL, order, len(args)+1, len(args)+2)
 
 		var raw []byte
 		if err := pool.QueryRow(r.Context(), sql, dataArgs...).Scan(&raw); err != nil {

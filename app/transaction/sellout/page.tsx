@@ -142,7 +142,9 @@ export default function SelloutPage() {
   );
   const showBranchFilter = useShowBranchFilter();
   const [search, setSearch] = useState("");
-  const [filterDate, setFilterDate] = useState("");
+  // Kosong berarti hari ini. Ganti tanggal untuk melihat hari lain.
+  const [pickedDate, setPickedDate] = useState("");
+  const filterDate = pickedDate || todayInputDate();
   const [branchFilter, setBranchFilter] = useState("All");
   const [page, setPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
@@ -169,6 +171,7 @@ export default function SelloutPage() {
       paymentMethod:
         payments.find((payment) => payment.status === "Aktif")?.name ?? "",
       selloutKind: "umum",
+      unit: "1",
     });
     setItems([]);
     setSelectedProduct("");
@@ -211,7 +214,7 @@ export default function SelloutPage() {
   };
 
   // OTBC dihitung untuk satu hari: tanggal yang dipilih, atau hari ini.
-  const reportDate = filterDate || todayInputDate();
+  const reportDate = filterDate;
   const inBranch = (store: string) =>
     branchFilter === "All" ? !isPusatName(store) : store === branchFilter;
   const daySellouts = records.filter(
@@ -223,8 +226,7 @@ export default function SelloutPage() {
 
   const keyword = search.trim().toLowerCase();
   const filtered = records.filter((row) => {
-    const tableDate = otbc === "all" ? filterDate : reportDate;
-    if (tableDate && (row.dateISO ?? "") !== tableDate) return false;
+    if ((row.dateISO ?? "") !== reportDate) return false;
     if (branchFilter !== "All" && row.store !== branchFilter) return false;
     if (otbc !== "all" && !inBranch(row.store)) return false;
     if (otbc === "T" && debitOf(row) <= 0) return false;
@@ -327,7 +329,6 @@ export default function SelloutPage() {
       setItems((current) => [...current, { productId: "", name, qty: quantity, price: Number(price) || 0, kind: "jasa" }]);
       setServiceName("");
     }
-    setQty("1");
     setPrice("0");
     setError("");
   };
@@ -526,7 +527,7 @@ export default function SelloutPage() {
     });
     setItems(row.items.map((item) => ({ ...item })));
     setSelectedProduct("");
-    setQty("1");
+    setQty(row.unit && Number(row.unit) > 0 ? row.unit : "1");
     setPrice("0");
     setError("");
     setItemTab("barang");
@@ -573,6 +574,26 @@ export default function SelloutPage() {
           )}
         </header>
 
+        <div className="surface flex flex-col gap-1 p-6 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
+              Total Sellout {reportDate === todayInputDate() ? "Hari Ini" : displayDate(reportDate)}
+            </p>
+            <p className="font-display mt-1 text-4xl font-bold tabular-nums sm:text-5xl">
+              {rupiah.format(daySellouts.reduce((sum, row) => sum + row.total, 0))}
+            </p>
+          </div>
+          <div className="text-sm text-muted-foreground sm:text-right">
+            <p className="font-semibold text-foreground">{daySellouts.length} sellout</p>
+            <p>{branchFilter === "All" ? "Semua Cabang" : branchFilter} · {displayDate(reportDate)}</p>
+            {reportDate !== todayInputDate() && (
+              <button type="button" onClick={() => { setPickedDate(""); setPage(1); }} className="mt-1 font-semibold text-primary underline">
+                Kembali ke hari ini
+              </button>
+            )}
+          </div>
+        </div>
+
         <div className="space-y-2">
           <p className="text-xs text-muted-foreground">
             OTBC tanggal <span className="font-semibold">{displayDate(reportDate)}</span>
@@ -605,8 +626,9 @@ export default function SelloutPage() {
               <input
                 type="date"
                 value={filterDate}
+                suppressHydrationWarning
                 onChange={(event) => {
-                  setFilterDate(event.target.value);
+                  setPickedDate(event.target.value);
                   setPage(1);
                 }}
                 className="w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50 sm:w-48"
@@ -768,7 +790,7 @@ export default function SelloutPage() {
                   {editingId ? "Edit Sellout" : "Buat Sellout"}
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Nomor bon otomatis ({form.selloutKind === "others-velg" ? "00001" : "K0001"}). Barang mengurangi stok; jasa tidak.
+                  Nomor bon berikutnya: <span className="font-mono font-semibold">{editingId ? (records.find((r) => r.id === editingId)?.number || "-") : nextLocalBonNumber(records, form.selloutKind)}</span>. Barang mengurangi stok; jasa tidak.
                 </p>
               </div>
               <button
@@ -785,8 +807,8 @@ export default function SelloutPage() {
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Jenis Bon</span>
                   <select value={form.selloutKind} onChange={(e) => setForm({ ...form, selloutKind: e.target.value as SelloutForm["selloutKind"] })} className={fieldClass}>
-                    <option value="umum">Umum (K0001)</option>
-                    <option value="others-velg">Others Velg (00001)</option>
+                    <option value="umum">Umum ({nextLocalBonNumber(records, "umum")})</option>
+                    <option value="others-velg">Others Velg ({nextLocalBonNumber(records, "others-velg")})</option>
                   </select>
                 </label>
                 <label className="space-y-1.5 text-sm">
@@ -817,7 +839,7 @@ export default function SelloutPage() {
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Unit</span>
-                  <input value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className={fieldClass} placeholder="Unit / jumlah unit" />
+                  <input type="number" min={1} value={qty} onChange={(e) => { setQty(e.target.value); setForm({ ...form, unit: e.target.value }); }} className={fieldClass} placeholder="Jumlah unit (otomatis mengisi Qty)" />
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
@@ -854,7 +876,7 @@ export default function SelloutPage() {
                     <button
                       key={kind}
                       type="button"
-                      onClick={() => { setItemTab(kind); setQty("1"); setPrice("0"); setSelectedProduct(""); setServiceName(""); setError(""); }}
+                      onClick={() => { setItemTab(kind); setPrice("0"); setSelectedProduct(""); setServiceName(""); setError(""); }}
                       aria-pressed={itemTab === kind}
                       className={`rounded-xl border px-3 py-2 text-sm font-semibold ${itemTab === kind ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background"}`}
                     >
@@ -882,7 +904,7 @@ export default function SelloutPage() {
                           );
                         })}
                     </select>
-                    <input type="number" min={1} value={qty} onChange={(event) => setQty(event.target.value)} className={fieldClass} placeholder="Qty" aria-label="Qty" />
+                    <input type="number" min={1} value={qty} onChange={(event) => { setQty(event.target.value); setForm((current) => ({ ...current, unit: event.target.value })); }} className={fieldClass} placeholder="Qty" aria-label="Qty" />
                     <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" aria-label="Harga" />
                     <button type="button" onClick={() => addItem("barang")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Barang</button>
                   </div>
@@ -894,7 +916,7 @@ export default function SelloutPage() {
                         {services.map((service) => (<option key={service.id} value={service.name} />))}
                       </datalist>
                     </div>
-                    <input type="number" min={1} value={qty} onChange={(event) => setQty(event.target.value)} className={fieldClass} placeholder="Qty" aria-label="Qty" />
+                    <input type="number" min={1} value={qty} onChange={(event) => { setQty(event.target.value); setForm((current) => ({ ...current, unit: event.target.value })); }} className={fieldClass} placeholder="Qty" aria-label="Qty" />
                     <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" aria-label="Harga" />
                     <button type="button" onClick={() => addItem("jasa")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Jasa</button>
                   </div>

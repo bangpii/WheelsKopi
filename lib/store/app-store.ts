@@ -146,6 +146,10 @@ const pendingRefreshSlices = new Set<ApiLoadSlice>();
 
 let refreshTimer: ReturnType<typeof setTimeout> | undefined;
 
+/** Sellout yang baru dibuat di browser ini: id server -> data. */
+const recentSellouts = new Map<string, { record: SelloutRecord; at: number }>();
+const RECENT_SELLOUT_MS = 60_000;
+
 export const useAppStore = create<AppStoreState>((set, get) => {
   // Menaruh bagian data yang baru tiba ke store; dipanggil per bagian.
   const applyPart = (part: Partial<ApiHydratedPayload>) => {
@@ -167,7 +171,23 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     if (part.products) next.products = dedupeById(part.products);
     if (part.purchaseOrders) next.purchaseOrders = dedupeById(part.purchaseOrders);
     if (part.receipts) next.receipts = dedupeById(part.receipts);
-    if (part.sellouts) next.sellouts = dedupeById(part.sellouts);
+    if (part.sellouts) {
+      // Sellout yang baru dibuat di sini bisa belum terbaca di daftar server
+      // (data cabang disalin ke pusat beberapa detik kemudian). Tahan sebentar
+      // supaya tidak hilang dari tabel.
+      const now = Date.now();
+      const serverIds = new Set(part.sellouts.map((row) => row.id));
+      const kept: SelloutRecord[] = [];
+
+      for (const [id, entry] of recentSellouts) {
+        if (serverIds.has(id) || now - entry.at > RECENT_SELLOUT_MS) {
+          recentSellouts.delete(id);
+        } else {
+          kept.push(get().sellouts.find((row) => row.id === id) ?? entry.record);
+        }
+      }
+      next.sellouts = dedupeById([...kept, ...part.sellouts]);
+    }
     if (part.movements) next.movements = dedupeById(part.movements);
     if (part.trades) next.trades = dedupeById(part.trades);
     if (part.dailySpends) next.dailySpends = dedupeById(part.dailySpends);
@@ -209,6 +229,12 @@ export const useAppStore = create<AppStoreState>((set, get) => {
 
     set({ [slice]: next } as Partial<AppStoreState>);
 
+    if (slice === "sellouts") {
+      // Sellout yang sudah dihapus tidak boleh ditahan lagi.
+      const keep = new Set((next as Array<{ id: string }>).map((row) => row.id));
+      for (const id of recentSellouts.keys()) if (!keep.has(id)) recentSellouts.delete(id);
+    }
+
     if (isApiMode() && getAccessToken()) {
       const prevIds = new Set((prev as Array<{ id: string }>).map((x) => x.id));
       const filteredNext = (next as Array<{ id: string }>).filter((item) => {
@@ -224,15 +250,19 @@ export const useAppStore = create<AppStoreState>((set, get) => {
         prev as Array<{ id: string }>,
         filteredNext as Array<{ id: string }>,
         get().stores,
-        (tempId, serverId) => {
+        (tempId, serverId, extra) => {
           inFlightCreates.delete(`${slice}:${tempId}`);
           set((state) => {
             const current = state[slice] as Array<{ id: string }>;
             const updated = dedupeById(
               current.map((item) =>
-                item.id === tempId ? { ...item, id: serverId } : item,
+                item.id === tempId ? { ...item, ...extra, id: serverId } : item,
               ),
             );
+            if (slice === "sellouts") {
+              const saved = (updated as SelloutRecord[]).find((row) => row.id === serverId);
+              if (saved) recentSellouts.set(serverId, { record: saved, at: Date.now() });
+            }
             return { [slice]: updated } as Partial<AppStoreState>;
           });
         },

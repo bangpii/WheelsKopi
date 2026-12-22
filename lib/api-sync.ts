@@ -1344,7 +1344,7 @@ export async function syncSliceDiff<T extends IdRecord>(
   prev: T[],
   next: T[],
   stores: StoreRecord[],
-  onIdAssigned?: (tempId: string, serverId: string) => void,
+  onIdAssigned?: (tempId: string, serverId: string, extra?: { number?: string }) => void,
 ): Promise<void> {
   const endpoint = SLICE_ENDPOINT[slice];
   const prevMap = new Map(prev.map((item) => [item.id, item]));
@@ -1360,7 +1360,12 @@ export async function syncSliceDiff<T extends IdRecord>(
         });
         const serverId = extractCreatedId(res);
         if (serverId && serverId !== item.id && onIdAssigned) {
-          onIdAssigned(item.id, serverId);
+          // Nomor bon dibuat server; ikut dikirim balik supaya langsung tampil.
+          const number =
+            res && typeof res === "object" && typeof (res as RawRecord).number === "string"
+              ? String((res as RawRecord).number)
+              : undefined;
+          onIdAssigned(item.id, serverId, number ? { number } : undefined);
         }
       } catch (err) {
         // Kegagalan sync tidak menjatuhkan UI; bisa dilihat di network tab.

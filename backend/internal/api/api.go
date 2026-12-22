@@ -61,7 +61,7 @@ func (h *Handler) MountPublic(r chi.Router) {
 	r.Get("/public/products", h.handlePublicProducts)
 	r.Get("/public/services", h.handlePublicServices)
 	r.Get("/public/checkout-options", h.handlePublicCheckoutOptions)
-	r.Post("/public/sellouts", h.handlePublicCreateSellout)
+	// /pelanggan tidak lagi membuat sellout; checkout hanya tampilan statis.
 }
 
 // Mount mendaftarkan seluruh route domain pada router /api/v1.

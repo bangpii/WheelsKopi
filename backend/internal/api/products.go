@@ -135,6 +135,9 @@ func (h *Handler) handleCreateProduct(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 		return
 	}
+	if !h.registrationAllowed(w, r) {
+		return
+	}
 	claim, _ := claims(r)
 	var body map[string]any
 	if err := decodeBody(w, r, &body, maxProductBodyBytes); err != nil {

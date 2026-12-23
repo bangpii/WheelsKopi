@@ -175,6 +175,13 @@ export class ApiError extends Error {
 
 let refreshPromise: Promise<string | null> | null = null;
 
+/** Izin singkat hasil OTP registrasi barang; hanya disimpan di memori. */
+let otpGrant = { value: "", expiresAt: 0 };
+
+export function setOtpGrant(value: string, ttlSeconds: number): void {
+  otpGrant = { value, expiresAt: Date.now() + ttlSeconds * 1000 };
+}
+
 async function tryRefreshAccessToken(): Promise<string | null> {
   if (refreshPromise) return refreshPromise;
   const refresh = getRefreshToken();
@@ -226,6 +233,10 @@ async function fetchJson<T>(
   const branchStore = isPusatTenant() ? getActiveBranchStoreId() : "";
   if (branchStore) {
     headersList.set("X-Branch-Store", branchStore);
+  }
+
+  if (otpGrant.value && Date.now() < otpGrant.expiresAt) {
+    headersList.set("X-OTP-Grant", otpGrant.value);
   }
 
   if (activeToken) {

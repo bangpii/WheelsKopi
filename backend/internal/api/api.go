@@ -109,6 +109,7 @@ func (h *Handler) Mount(r chi.Router) {
 	unlocked.Put("/daily-ops/activities/{id}", h.handleUpdateDailyOps)
 	unlocked.Delete("/daily-ops/activities/{id}", h.handleDeleteDailyOps)
 	h.mountDailyOpsLive(protected, unlocked)
+	h.mountClosings(protected)
 
 	protected.Get("/reports/{report}", h.handleReport)
 

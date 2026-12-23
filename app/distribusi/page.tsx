@@ -17,6 +17,9 @@ import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-
 import { formToItem } from "@/lib/distribusi-data";
 import { computeReceiptTagihan, findOrderForReceipt, resolveArrivalDate, syncPurchaseOrderCodes } from "@/lib/integration";
 import { useCan } from "@/lib/permissions";
+import { useDivision } from "@/lib/use-division";
+import { OtpDialog } from "@/components/otp-dialog";
+import { fetchJson, setOtpGrant } from "@/lib/api";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { useTenant } from "@/lib/use-tenant";
@@ -108,6 +111,10 @@ function DistribusiContent() {
   const { products, setProducts, suppliers, purchaseOrders, receipts, users, setPurchaseOrders, setReceipts, hydrated } = useData();
   const { storeNames } = useFormStores();
   const can = useCan();
+  const division = useDivision();
+  // Registrasi barang tugas Backoffice; divisi lain di cabang wajib OTP.
+  const needsOtp = isApiMode() && division !== "admin" && division !== "backoffice";
+  const [otpAction, setOtpAction] = useState<(() => void) | null>(null);
   const currentUser = useCurrentUser();
   const tenant = useTenant();
   const currentUserStore = users.find((user) => user.email.trim().toLowerCase() === currentUser.email.trim().toLowerCase())?.store ?? "";
@@ -425,6 +432,14 @@ function DistribusiContent() {
   const { page: currentReceiptPage, rows: pagedReceiptRows } = paginateRows(filteredReceiptRows, receiptPage, PAGE_SIZE);
 
   const handleRegister = (values: DistribusiFormValues) => {
+    if (needsOtp && !editItem) {
+      setOtpAction(() => () => saveProduct(values));
+      return;
+    }
+    saveProduct(values);
+  };
+
+  const saveProduct = (values: DistribusiFormValues) => {
     const payload = branch === "All" ? values : { ...values, stockOwner: branch, branchScope: branch };
 
     if (editItem) {
@@ -913,8 +928,12 @@ function DistribusiContent() {
         archiveNote = " (file arsip gagal diunggah ke Cloudinary)";
       }
     }
-    setProducts((prev) => [...imported, ...prev]);
-    setNotice(`${imported.length} produk diimport ke database.${archiveNote}`);
+    const commit = () => {
+      setProducts((prev) => [...imported, ...prev]);
+      setNotice(`${imported.length} produk diimport ke database.${archiveNote}`);
+    };
+    if (needsOtp) setOtpAction(() => commit);
+    else commit();
   };
 
   return (
@@ -1223,6 +1242,24 @@ function DistribusiContent() {
           initialData={editItem}
           onClose={() => { setRegisterOpen(false); setEditItem(null); }}
           onSubmit={handleRegister}
+        />
+      )}
+
+      {otpAction && (
+        <OtpDialog
+          purpose="register_product"
+          title="Verifikasi registrasi barang"
+          description="Registrasi barang butuh kode OTP yang dikirim ke email akun Anda."
+          onClose={() => setOtpAction(null)}
+          onConfirm={async (code) => {
+            const res = await fetchJson<{ grant: string; expiresIn: number }>("/api/v1/action-otp/verify-register", {
+              method: "POST",
+              body: JSON.stringify({ code }),
+            });
+            setOtpGrant(res.grant, res.expiresIn);
+            otpAction();
+            setOtpAction(null);
+          }}
         />
       )}
 

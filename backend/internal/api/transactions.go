@@ -377,12 +377,34 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation_error", "Store wajib dipilih.")
 		return
 	}
+	// Sellout manual hanya untuk divisi Penjualan.
+	if !isCentralRole(claim.Role) {
+		if user, err := h.actorOf(r.Context(), claim.UserID); err != nil || user.Division == divisionBackoffice {
+			writeError(w, http.StatusForbidden, "forbidden", "Sellout manual hanya untuk divisi Penjualan.")
+			return
+		}
+	}
+	saleDate := firstNonEmpty(asString(body["sellout_date"]), storeToday())
+	body["sellout_date"] = saleDate
 	tx, err := pool.Begin(r.Context())
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "transaction_failed", err.Error())
 		return
 	}
 	defer tx.Rollback(r.Context())
+	if err := lockDay(r.Context(), tx, storeID, saleDate, false); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	closed, err := h.isClosed(r.Context(), storeID, saleDate)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	if closed {
+		writeError(w, http.StatusConflict, "book_closed", "Buku tanggal ini sudah ditutup.")
+		return
+	}
 
 	number := firstNonEmpty(asString(body["number"]), asString(body["sellout_number"]), asString(body["bon_number"]), asString(body["codeBon"]))
 	if number == "" {

@@ -18,6 +18,9 @@ import {
 } from "@/lib/transaction-data";
 import { restoreSelloutStock } from "@/lib/integration";
 import { isApiMode } from "@/lib/api";
+import { useDivision } from "@/lib/use-division";
+import { TutupBukuBar, useClosings } from "@/components/sellout/closing";
+import { BackofficeSellout } from "@/components/sellout/backoffice-sellout";
 import {
   useBranchOptions,
   useFormStores,
@@ -123,8 +126,36 @@ function nextLocalBonNumber(
   return kind === "umum" ? `K${String(next).padStart(4, "0")}` : String(next).padStart(5, "0");
 }
 
+/** Sellout Penjualan (input manual) dan Backoffice (sinkron) adalah dua halaman berbeda. */
 export default function SelloutPage() {
+  const division = useDivision();
+  const [tab, setTab] = useState<"penjualan" | "backoffice">("penjualan");
+
+  if (!isApiMode()) return <PenjualanSellout division="penjualan" />;
+  if (division === null) {
+    return <AppShell><p className="text-sm text-muted-foreground">Memuat...</p></AppShell>;
+  }
+  if (division === "backoffice") return <BackofficeSellout isAdmin={false} />;
+
+  const tabs = division === "admin" && (
+    <div className="flex gap-2">
+      {(["penjualan", "backoffice"] as const).map((name) => (
+        <button key={name} type="button" onClick={() => setTab(name)} aria-pressed={tab === name}
+          className={`rounded-xl border px-4 py-2 text-sm font-semibold capitalize ${tab === name ? "border-primary bg-primary-soft" : "border-border"}`}>
+          Sellout {name}
+        </button>
+      ))}
+    </div>
+  );
+
+  return division === "admin" && tab === "backoffice"
+    ? <BackofficeSellout isAdmin tabs={tabs} />
+    : <PenjualanSellout division={division} tabs={tabs} />;
+}
+
+function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan"; tabs?: React.ReactNode }) {
   const {
+    stores,
     products,
     setProducts,
     customers,
@@ -154,6 +185,12 @@ export default function SelloutPage() {
   const [pickedDate, setPickedDate] = useState("");
   const filterDate = pickedDate || todayInputDate();
   const [branchFilter, setBranchFilter] = useState("All");
+  // Admin pusat memilih cabang lewat filter; user cabang otomatis tokonya sendiri.
+  const closingStoreId = division === "admin" ? (stores.find((store) => store.storeName === branchFilter)?.id ?? "") : "";
+  const closingReady = division !== "admin" || closingStoreId !== "";
+  const { closings, error: closingError, reload: reloadClosings } = useClosings(closingStoreId, closingReady);
+  const isClosed = (date: string, store?: string) =>
+    (division !== "admin" || store === branchFilter) && closings.some((row) => row.date === date);
   const [page, setPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -372,6 +409,10 @@ export default function SelloutPage() {
     }
 
     const existing = editingId ? records.find((row) => row.id === editingId) : undefined;
+    if (isClosed(form.date, form.store || branchFilter)) {
+      setError("Buku tanggal ini sudah ditutup.");
+      return;
+    }
     // Mode API: nomor dibuat backend sesuai Jenis Bon (K0001 / 00001).
     // Mode lokal: dibuat di sini sesuai Jenis Bon yang dipilih.
     const number =
@@ -588,6 +629,22 @@ export default function SelloutPage() {
           )}
         </header>
 
+        {tabs}
+
+        {isApiMode() && (closingReady ? (
+          <TutupBukuBar
+            date={filterDate}
+            storeId={closingStoreId}
+            closing={closings.find((row) => row.date === filterDate)}
+            canClose={can("sellout", "input") && filterDate <= todayInputDate()}
+            canReopen={division === "admin"}
+            loadError={closingError}
+            onChanged={reloadClosings}
+          />
+        ) : (
+          <p className="surface p-4 text-sm text-muted-foreground">Pilih satu cabang di filter untuk tutup buku.</p>
+        ))}
+
         <div className="surface flex flex-col gap-1 p-6 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-primary">
@@ -780,7 +837,7 @@ export default function SelloutPage() {
                       </td>
                       <td className={`${tdClass} text-center`}>
                         <div className="flex items-center justify-center gap-2">
-                          {can("sellout", "edit") && row.status !== "Sudah Invoice" && (
+                          {can("sellout", "edit") && row.status !== "Sudah Invoice" && !isClosed(row.dateISO ?? "", row.store) && (
                             <button
                               type="button"
                               onClick={() => handleEdit(row)}
@@ -790,7 +847,7 @@ export default function SelloutPage() {
                               <Pencil className="size-4" />
                             </button>
                           )}
-                          {can("sellout", "delete") && row.status !== "Sudah Invoice" && (
+                          {can("sellout", "delete") && row.status !== "Sudah Invoice" && !isClosed(row.dateISO ?? "", row.store) && (
                             <button
                               type="button"
                               onClick={() => handleDelete(row.id)}

@@ -204,6 +204,10 @@ func (h *Handler) handleDeleteSellout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if !h.selloutDeletable(w, r, pools[0], id) {
+		return
+	}
+
 	deleted := false
 	for _, target := range pools {
 		// User request belum tentu terdaftar di database cabang lain (foreign key).
@@ -310,6 +314,10 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 	pools, err := h.selloutPools(r.Context(), pool, id)
 	if err != nil {
 		writeError(w, http.StatusServiceUnavailable, "branch_unavailable", err.Error())
+		return
+	}
+
+	if !h.restrictFrozenUpdate(w, r, pools[0], id, &update) {
 		return
 	}
 
@@ -516,4 +524,98 @@ func paymentIDByName(ctx context.Context, tx pgx.Tx, name string) (string, error
 	}
 
 	return id, err
+}
+
+/* ------------------------------------------------------------------ */
+/*  Tutup buku                                                         */
+/* ------------------------------------------------------------------ */
+
+type frozenInfo struct {
+	storeID, date, status, mechanic string
+	closed, backoffice              bool
+}
+
+// frozenState: sellout beku bila bukunya sudah ditutup, atau yang mengubah
+// adalah divisi Backoffice (mereka hanya boleh menandai invoice).
+func (h *Handler) frozenState(ctx context.Context, claim *auth.Claims, pool *pgxpool.Pool, id string) (frozenInfo, error) {
+	var f frozenInfo
+	err := pool.QueryRow(ctx, `
+		SELECT COALESCE(sec.store_id::text,''), so.sellout_date::text, so.status, COALESCE(so.mechanic_status,'')
+		FROM sellouts so JOIN sellout_sections sec ON sec.id = so.section_id
+		WHERE so.id = $1::uuid`, id).Scan(&f.storeID, &f.date, &f.status, &f.mechanic)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return f, nil
+	}
+	if err != nil {
+		return f, err
+	}
+	if !isCentralRole(claim.Role) {
+		user, err := h.actorOf(ctx, claim.UserID)
+		if err != nil {
+			return f, err
+		}
+		f.backoffice = user.Division == divisionBackoffice
+	}
+	f.closed, err = h.isClosed(ctx, f.storeID, f.date)
+
+	return f, err
+}
+
+func (h *Handler) selloutDeletable(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, id string) bool {
+	claim, _ := claims(r)
+	f, err := h.frozenState(r.Context(), claim, pool, id)
+	switch {
+	case err != nil:
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+	case f.backoffice:
+		writeError(w, http.StatusForbidden, "forbidden", "Backoffice tidak bisa menghapus sellout Penjualan.")
+	case f.closed:
+		writeError(w, http.StatusConflict, "book_closed", "Buku tanggal ini sudah ditutup.")
+	default:
+		return true
+	}
+
+	return false
+}
+
+// restrictFrozenUpdate: pada sellout beku hanya status invoice (dan status
+// mekanik) yang boleh berubah. Juga menolak pindah ke tanggal yang sudah ditutup.
+func (h *Handler) restrictFrozenUpdate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, id string, u *selloutUpdate) bool {
+	claim, _ := claims(r)
+	f, err := h.frozenState(r.Context(), claim, pool, id)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return false
+	}
+	if !f.closed && !f.backoffice {
+		date := firstNonEmpty(asString(u.body["sellout_date"]), f.date)
+		store := firstNonEmpty(asString(u.body["store_id"]), f.storeID)
+		if date == f.date && store == f.storeID {
+			return true
+		}
+		closed, err := h.isClosed(r.Context(), store, date)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "validation_error", "Tanggal atau toko tidak valid.")
+			return false
+		}
+		if closed {
+			writeError(w, http.StatusConflict, "book_closed", "Tanggal tujuan sudah tutup buku.")
+			return false
+		}
+		return true
+	}
+
+	status := asString(u.body["status"])
+	mechanic := asString(u.body["mechanic_status"])
+	switch {
+	case status == "Sudah Invoice" && f.status != "Sudah Invoice":
+		u.body, u.lines = map[string]any{"status": status}, nil
+	case !f.backoffice && mechanic != "" && mechanic != f.mechanic:
+		u.body, u.lines = map[string]any{"mechanic_status": mechanic}, nil
+	default:
+		writeError(w, http.StatusConflict, "book_closed", "Sellout ini sudah terkunci (tutup buku / milik Penjualan).")
+		return false
+	}
+
+	return true
 }

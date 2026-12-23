@@ -555,3 +555,33 @@
     stroke-dashoffset: 0;
   }
 }
+
+/* Cetak bon: hanya isi bon yang ikut tercetak, bukan menu dan tabel. */
+@media print {
+  body:has(#bon-print) * {
+    visibility: hidden;
+  }
+
+  body:has(#bon-print) #bon-print,
+  body:has(#bon-print) #bon-print * {
+    visibility: visible;
+  }
+
+  body:has(#bon-print) *:has(#bon-print) {
+    position: static !important;
+    transform: none !important;
+    filter: none !important;
+    backdrop-filter: none !important;
+    overflow: visible !important;
+    animation: none !important;
+  }
+
+  body:has(#bon-print) #bon-print {
+    position: absolute;
+    inset: 0 0 auto 0;
+    margin: 0 auto;
+    max-height: none;
+    overflow: visible;
+    box-shadow: none;
+  }
+}

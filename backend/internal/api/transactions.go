@@ -352,6 +352,15 @@ func (h *Handler) handleGetReceipt(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(raw)})
 }
 
+// selloutStatus: tidak ada lagi tahap approval, sellout langsung siap invoice.
+func selloutStatus(requested string) string {
+	if requested == "Sudah Invoice" {
+		return requested
+	}
+
+	return "Siap Invoice"
+}
+
 func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 	pool, claim, body, ok := h.transactionInput(w, r, 4<<20)
 	if !ok {
@@ -488,7 +497,7 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		tenantFor(claim, body), sectionID, number, asString(body["sellout_date"]), asString(body["sellout_time"]),
 		asString(body["description"]), pick(body, "work_description", "workDescription", "keterangan"), pick(body, "car_text", "mobil", "merek"), pick(body, "license_plate", "platNomor", "noPolisi"), pick(body, "unit_text", "unit"),
 		subtotal, discountAmount, total, debitAmount, kreditAmount, paymentKind,
-		firstNonEmpty(asString(body["status"]), "Menunggu Approval"),
+		selloutStatus(asString(body["status"])),
 		firstNonEmpty(asString(body["mechanic_status"]), "Menunggu"), asString(body["notes"]), asBool(body["is_validated"])).Scan(&selloutID); err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return

@@ -325,7 +325,7 @@ func (h *Handler) handlePublicCreateSellout(w http.ResponseWriter, r *http.Reque
 			COALESCE(NULLIF($4,'')::date, CURRENT_DATE),
 			NULLIF($5,'')::time,
 			NULLIF($6,''), NULLIF($7,''), NULLIF($8,''),
-			$9, 0, $9, 'Menunggu Approval', 'Menunggu'
+			$9, 0, $9, 'Siap Invoice', 'Menunggu'
 		) RETURNING id`,
 		tenantID, sectionID, number, selloutDate, selloutTime,
 		pick(body, "description", "notes"),
@@ -364,7 +364,7 @@ func (h *Handler) handlePublicCreateSellout(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"id":     selloutID,
 		"number": number,
-		"status": "Menunggu Approval",
+		"status": "Siap Invoice",
 		"total":  subtotal,
 	})
 }

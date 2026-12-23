@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { FileText, Printer, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -9,6 +9,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
 import { useTenant } from "@/lib/use-tenant";
+import { useAppStore } from "@/lib/store/app-store";
 import {
   invoiceFinanceEntries,
   upsertFinanceLedger,
@@ -85,6 +86,24 @@ export default function InvoicePage() {
     setSelected(null);
   };
 
+  // Datang dari halaman Sellout: buka bon begitu server memberi nomornya.
+  const printId = useAppStore((state) => state.printSelloutId);
+  const serverId = useAppStore((state) => (printId ? state.selloutIdMap[printId] : undefined));
+
+  useEffect(() => {
+    if (!printId) return;
+
+    const row = records.find((item) => item.id === (serverId ?? printId));
+
+    if (!row?.number) return;
+
+    useAppStore.setState({ printSelloutId: null });
+    setService("0");
+    setTrade("0");
+    setDiscount("0");
+    setSelected(row);
+  }, [printId, serverId, records]);
+
   const serviceValue = Number(service) || 0;
   const tradeValue = Number(trade) || 0;
   const discountValue = Number(discount) || 0;
@@ -128,8 +147,8 @@ export default function InvoicePage() {
             Invoice
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Invoice dibuat dari sellout yang sudah disetujui kepala toko.
-            Invoice yang sudah di-print tetap bisa diedit oleh backoffice.
+            Setiap sellout yang disimpan langsung masuk ke sini dan bisa
+            dicetak bonnya.
           </p>
         </header>
 
@@ -174,8 +193,7 @@ export default function InvoicePage() {
                       colSpan={8}
                       className="px-4 py-14 text-center text-sm text-muted-foreground"
                     >
-                      Belum ada invoice. Approve sellout di Halaman Kerja
-                      terlebih dahulu.
+                      Belum ada invoice. Buat sellout terlebih dahulu.
                     </td>
                   </tr>
                 ) : (
@@ -235,7 +253,7 @@ export default function InvoicePage() {
           onMouseDown={(event) => closeOnBackdrop(softClosePreview)(event)}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop"
         >
-          <div className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-8 text-black shadow-2xl">
+          <div id="bon-print" className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-8 text-black shadow-2xl">
             <div className="mb-6 flex items-start justify-between">
               <Image
                 src={tenant.logo || "/logo.png"}
@@ -247,7 +265,7 @@ export default function InvoicePage() {
               <button
                 type="button"
                 onClick={hardClosePreview}
-                className="text-black/50 hover:text-black"
+                className="text-black/50 hover:text-black print:hidden"
               >
                 <X className="size-5" />
               </button>
@@ -285,7 +303,7 @@ export default function InvoicePage() {
               ))}
             </div>
 
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 print:hidden">
               <label className="space-y-1 text-xs">
                 <span className="font-semibold text-black/60">Jasa</span>
                 <select
@@ -326,10 +344,27 @@ export default function InvoicePage() {
             </div>
 
             <div className="mt-5 space-y-1 border-t border-black/10 pt-4 text-sm">
+              {[
+                { label: "Jasa", value: serviceValue },
+                { label: "Barang TT / Trade", value: -tradeValue },
+              ].map((line) =>
+                line.value !== 0 ? (
+                  <div key={line.label} className="hidden justify-between print:flex">
+                    <span>{line.label}</span>
+                    <span className="font-mono">{rupiah.format(line.value)}</span>
+                  </div>
+                ) : null,
+              )}
               <div className="flex justify-between">
                 <span>Subtotal</span>
                 <span className="font-mono">{rupiah.format(subtotal)}</span>
               </div>
+              {discountValue !== 0 && (
+                <div className="hidden justify-between print:flex">
+                  <span>Discount</span>
+                  <span className="font-mono">{rupiah.format(-discountValue)}</span>
+                </div>
+              )}
               <div className="flex justify-between text-base font-bold">
                 <span>Grand Total</span>
                 <span className="font-mono">{rupiah.format(grandTotal)}</span>
@@ -347,7 +382,7 @@ export default function InvoicePage() {
               </div>
             </div>
 
-            <div className="mt-6 flex justify-end gap-2">
+            <div className="mt-6 flex justify-end gap-2 print:hidden">
               <button
                 type="button"
                 onClick={() => window.print()}

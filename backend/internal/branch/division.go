@@ -20,7 +20,12 @@ import (
 // Login tetap dicek di database pusat, jadi tabel di _barang tidak menyimpan
 // password.
 
-const divisionMigration = "000014_role_division.up.sql"
+// Migrasi yang juga diterapkan ke pusat dan cabang lama saat server start.
+// Semuanya harus aman dijalankan berulang.
+var startupMigrations = []string{
+	"000014_role_division.up.sql",
+	"000015_sellout_no_approval.up.sql",
+}
 
 var backofficeMu sync.Mutex
 
@@ -41,21 +46,27 @@ CREATE TABLE IF NOT EXISTS public.users (
 	updated_at timestamptz NOT NULL DEFAULT now()
 )`
 
-// ApplyDivisions menyiapkan kolom divisi di pusat dan semua cabang yang sudah
+// ApplyDivisions menjalankan startupMigrations, menyiapkan kolom divisi di pusat dan semua cabang yang sudah
 // ada, lalu mengisi tabel user Backoffice. Aman dipanggil setiap server start.
 func (m *Manager) ApplyDivisions(ctx context.Context) error {
 	if !m.Ready() {
 		return nil
 	}
 
-	raw, err := os.ReadFile(filepath.Join(m.migrationsPath, divisionMigration))
-	if err != nil {
-		return fmt.Errorf("baca %s: %w", divisionMigration, err)
+	var script strings.Builder
+	for _, name := range startupMigrations {
+		content, err := os.ReadFile(filepath.Join(m.migrationsPath, name))
+		if err != nil {
+			return fmt.Errorf("baca %s: %w", name, err)
+		}
+		script.Write(content)
+		script.WriteString("\n")
 	}
+	raw := []byte(script.String())
 
 	// Tanpa argumen, pgx mengizinkan beberapa perintah dalam satu Exec.
 	if _, err := m.central.Exec(ctx, string(raw)); err != nil {
-		return fmt.Errorf("migrasi divisi pusat: %w", err)
+		return fmt.Errorf("migrasi pusat: %w", err)
 	}
 
 	if m.cfg.Mode != "database" {
@@ -78,7 +89,7 @@ func (m *Manager) ApplyDivisions(ctx context.Context) error {
 			_, err = pool.Exec(ctx, string(raw))
 		}
 		if err != nil {
-			m.logger.Warn("migrasi divisi cabang gagal", "store_id", info.StoreID, "err", err)
+			m.logger.Warn("migrasi cabang gagal", "store_id", info.StoreID, "err", err)
 		}
 	}
 

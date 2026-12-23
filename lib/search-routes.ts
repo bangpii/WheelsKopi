@@ -26,7 +26,6 @@ export const PAGE_RESULTS: SearchPage[] = [
   { id: "p-po", group: "Halaman", title: "Purchase Orders", subtitle: "Transaction", href: "/purchase-orders" },
   { id: "p-receipt", group: "Halaman", title: "Receipt PO", subtitle: "Transaction", href: "/transaction/receipt" },
   { id: "p-sellout", group: "Halaman", title: "Sellout", subtitle: "Transaction", href: "/transaction/sellout" },
-  { id: "p-work", group: "Halaman", title: "Halaman Kerja", subtitle: "Approval sellout", href: "/transaction/work" },
   { id: "p-movement", group: "Halaman", title: "Movement", subtitle: "Transaction", href: "/transaction/movement" },
   { id: "p-daily", group: "Halaman", title: "Daily Spend", subtitle: "Transaction", href: "/transaction/daily-spend" },
   { id: "p-finance", group: "Halaman", title: "Finance Store", subtitle: "Transaction", href: "/finance-store" },

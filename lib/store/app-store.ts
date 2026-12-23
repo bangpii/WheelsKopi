@@ -44,6 +44,10 @@ export interface AppStoreState {
   roles: string[];
   rolePermissions: RolePermission[];
   users: UserRecord[];
+  /** Sellout baru yang bonnya harus langsung dibuka di halaman Invoice. */
+  printSelloutId: string | null;
+  /** Id sementara -> id server untuk sellout yang baru disimpan. */
+  selloutIdMap: Record<string, string>;
   suppliers: SupplierRecord[];
   customers: CustomerRecord[];
   payments: PaymentRecord[];
@@ -113,6 +117,8 @@ const EMPTY_STATE = {
   roles: [] as string[],
   rolePermissions: [] as RolePermission[],
   users: [] as UserRecord[],
+  printSelloutId: null as string | null,
+  selloutIdMap: {} as Record<string, string>,
   suppliers: [] as SupplierRecord[],
   customers: [] as CustomerRecord[],
   payments: [] as PaymentRecord[],
@@ -283,6 +289,10 @@ export const useAppStore = create<AppStoreState>((set, get) => {
             if (slice === "sellouts") {
               const saved = (updated as SelloutRecord[]).find((row) => row.id === serverId);
               if (saved) recentSellouts.set(serverId, { record: saved, at: Date.now() });
+              return {
+                sellouts: updated as SelloutRecord[],
+                selloutIdMap: { ...state.selloutIdMap, [tempId]: serverId },
+              };
             }
             return { [slice]: updated } as Partial<AppStoreState>;
           });

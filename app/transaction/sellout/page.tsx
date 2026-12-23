@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Car, PackageMinus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
@@ -134,6 +135,7 @@ export default function SelloutPage() {
     dailySpends,
   } = useData();
   const can = useCan();
+  const router = useRouter();
   const allBranchOptions = useBranchOptions();
   const branchOptions = useMemo(
     () => allBranchOptions.filter((name) => !isPusatName(name)),
@@ -251,9 +253,6 @@ export default function SelloutPage() {
     (sum, row) => sum + selloutSubtotal(row.items.filter(matchesItem)),
     0,
   );
-  const waiting = records.filter(
-    (row) => row.status === "Menunggu Approval" && (branchFilter === "All" || row.store === branchFilter),
-  ).length;
 
   /** Stok yang masih bisa ditambahkan ke sellout ini. */
   const availableStock = (productId: string) => {
@@ -392,7 +391,7 @@ export default function SelloutPage() {
       debitAmount,
       kreditAmount,
       isValidated: true,
-      status: existing?.status ?? "Menunggu Approval",
+      status: existing?.status === "Sudah Invoice" ? "Sudah Invoice" : "Siap Invoice",
       mechanicStatus: existing?.mechanicStatus ?? "Menunggu",
       createdAt: existing?.createdAt ?? new Date().toLocaleDateString("id-ID"),
       history: existing?.history ?? [],
@@ -504,6 +503,12 @@ export default function SelloutPage() {
     setEditingId(null);
     resetForm();
     setIsOpen(false);
+
+    // Sellout baru langsung dibuka bonnya di halaman Invoice.
+    if (!existing && can("invoice", "view")) {
+      useAppStore.setState({ printSelloutId: record.id });
+      router.push("/transaction/invoice");
+    }
   };
 
   const handleEdit = (row: SelloutRecord) => {
@@ -560,8 +565,8 @@ export default function SelloutPage() {
               Sellout
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Input barang keluar terlebih dahulu. Sellout bukan invoice; invoice
-              dibuat setelah sellout disetujui kepala toko.
+              Input barang keluar. Setelah disimpan, sellout langsung masuk
+              ke Invoice untuk dicetak bonnya.
             </p>
           </div>
           {can("sellout", "input") && (
@@ -600,7 +605,6 @@ export default function SelloutPage() {
           <p className="text-xs text-muted-foreground">
             OTBC tanggal <span className="font-semibold">{displayDate(reportDate)}</span>
             {" · "}{branchFilter === "All" ? "Semua Cabang" : branchFilter}
-            {" · "}{waiting} sellout menunggu approval
           </p>
           <OtbcCards
             sellouts={daySellouts}

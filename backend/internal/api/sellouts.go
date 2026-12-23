@@ -396,6 +396,9 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 	}
 	for _, column := range []string{"status", "mechanic_status"} {
 		if value := asString(body[column]); value != "" {
+			if column == "status" {
+				value = selloutStatus(value)
+			}
 			add(column, "?", value)
 		}
 	}

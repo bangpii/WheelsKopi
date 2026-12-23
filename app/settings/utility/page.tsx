@@ -192,7 +192,7 @@ export default function UtilityPage() {
     if (exists) {
       setRolePermissions(
         rolePermissions.map((entry) =>
-          entry.roleName === editingRole.roleName ? editingRole : entry,
+          entry.roleName === editingRole.roleName ? { ...entry, ...editingRole } : entry,
         ),
       );
     } else {

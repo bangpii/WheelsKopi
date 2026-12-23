@@ -163,6 +163,10 @@ func (m *Manager) SyncUserToBranches(ctx context.Context, userID string, deleted
 		}
 	}
 
+	if err := m.SyncBackofficeUsers(ctx); err != nil && firstErr == nil {
+		firstErr = err
+	}
+
 	return firstErr
 }
 

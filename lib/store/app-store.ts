@@ -306,7 +306,7 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     const next = dedupeStrings(rawNext);
     set({ roles: next });
     if (isApiMode() && getAccessToken()) {
-      void syncRolesDiff(prev, next);
+      void syncRolesDiff(prev, next, get().rolePermissions);
     }
   },
 

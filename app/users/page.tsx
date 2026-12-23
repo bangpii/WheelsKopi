@@ -24,7 +24,8 @@ import { ApiError, isApiMode, revealUserPassword, uploadMedia } from "@/lib/api"
 import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
-import type { UserRecord as User } from "@/lib/master-data";
+import { DIVISION_LABEL, type RoleDivision, type UserRecord as User } from "@/lib/master-data";
+import { useClientMounted } from "@/lib/use-client-mounted";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 interface UserFormData {
@@ -111,7 +112,9 @@ async function compressImageToDataUrl(file: File, startMaxSide = 1200, label = "
 const PAGE_SIZE = 8;
 
 export default function UsersPage() {
-  const { roles, setRoles, users, setUsers, stores, storeNames } = useData();
+  const { roles, setRoles, rolePermissions, setRolePermissions, users, setUsers, stores, storeNames } =
+    useData();
+  const mounted = useClientMounted();
   const can = useCan();
   const isAdministrator = useIsAdministrator();
   const tenant = useTenant();
@@ -170,6 +173,7 @@ export default function UsersPage() {
 
   const [isRoleModalOpen, setIsRoleModalOpen] = useState(false);
   const [newRoleName, setNewRoleName] = useState("");
+  const [newRoleDivision, setNewRoleDivision] = useState<RoleDivision>("penjualan");
 
   const keepDraft = useRef(false);
   const keepRoleDraft = useRef(false);
@@ -388,10 +392,26 @@ export default function UsersPage() {
     setIsModalOpen(false);
   };
 
+  const divisionOf = (role: string): RoleDivision =>
+    rolePermissions.find((entry) => entry.roleName === role)?.division ?? "penjualan";
+
+  // Contoh: "Admin (Penjualan)", "Inventory (Backoffice)".
+  const roleLabel = (role: string) =>
+    !role || hasFullAccessRole(role) ? role : `${role} (${DIVISION_LABEL[divisionOf(role)]})`;
+
+  const saveRoleDivision = (role: string, division: RoleDivision) => {
+    setRolePermissions((current) =>
+      current.some((entry) => entry.roleName === role)
+        ? current.map((entry) => (entry.roleName === role ? { ...entry, division } : entry))
+        : [...current, { roleName: role, permissions: [], division }],
+    );
+  };
+
   const handleAddRole = (e: React.FormEvent) => {
     e.preventDefault();
 
     if (newRoleName.trim() !== "" && !roles.includes(newRoleName.trim())) {
+      saveRoleDivision(newRoleName.trim(), newRoleDivision);
       setRoles([...roles, newRoleName.trim()]);
       keepRoleDraft.current = false;
       setNewRoleName("");
@@ -452,6 +472,16 @@ export default function UsersPage() {
         return "bg-gray-100 text-gray-700 dark:bg-neutral-800 dark:text-gray-300 border border-gray-200 dark:border-neutral-700";
     }
   };
+
+  // Data user ada di browser, tidak di server. Render pertama harus sama dengan
+  // hasil server, jadi isi halaman baru ditampilkan setelah mounted.
+  if (!mounted) {
+    return (
+      <AppShell>
+        <div className="py-12 text-center text-sm text-muted-foreground">Memuat data user...</div>
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell>
@@ -560,7 +590,7 @@ export default function UsersPage() {
                       <span
                         className={`px-2.5 py-1 rounded-full text-xs font-semibold ${getRoleBadge(user.role)}`}
                       >
-                        {user.role}
+                        {roleLabel(user.role)}
                       </span>
                     </td>
                     <td className="px-5 py-4 text-muted-foreground text-xs">
@@ -748,7 +778,7 @@ export default function UsersPage() {
                         className="field-select w-full px-3 py-2.5 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {roleOptions.map((r: string) => (
-                          <option key={r} value={r}>{r}</option>
+                          <option key={r} value={r}>{roleLabel(r)}</option>
                         ))}
                       </select>
                     </label>
@@ -924,6 +954,21 @@ export default function UsersPage() {
                     <span className="text-sm font-medium text-foreground">
                       {role}
                     </span>
+                    <div className="ml-auto mr-2">
+                      {!hasFullAccessRole(role) && (
+                        <select
+                          value={divisionOf(role)}
+                          onChange={(e) =>
+                            saveRoleDivision(role, e.target.value === "backoffice" ? "backoffice" : "penjualan")
+                          }
+                          className="field-select w-36 px-2 py-1.5 text-xs"
+                          aria-label={`Divisi role ${role}`}
+                        >
+                          <option value="penjualan">Penjualan</option>
+                          <option value="backoffice">Backoffice</option>
+                        </select>
+                      )}
+                    </div>
                     <button
                       onClick={() => handleDeleteRole(role)}
                       className="rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-red-50 hover:text-red-600 dark:hover:bg-red-950/30"
@@ -937,8 +982,17 @@ export default function UsersPage() {
 
               <form
                 onSubmit={handleAddRole}
-                className="flex gap-2 border-t border-border/70 pt-5"
+                className="flex flex-wrap gap-2 border-t border-border/70 pt-5"
               >
+                <select
+                  value={newRoleDivision}
+                  onChange={(e) => setNewRoleDivision(e.target.value === "backoffice" ? "backoffice" : "penjualan")}
+                  className="field-select w-full px-3 py-2.5"
+                  aria-label="Divisi role baru"
+                >
+                  <option value="penjualan">Role untuk Penjualan</option>
+                  <option value="backoffice">Role untuk Backoffice</option>
+                </select>
                 <input
                   type="text"
                   value={newRoleName}

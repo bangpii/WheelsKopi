@@ -41,7 +41,7 @@ const userListSelect = `
 	u.name AS name, u.email AS email, u.username AS username,
 	COALESCE(u.phone, '') AS phone, COALESCE(u.ktp_file, '') AS ktp_file, COALESCE(u.profile_photo, '') AS profile_photo, u.status AS status,
 	COALESCE(u.base_salary, 0) AS base_salary, u.salary_period AS salary_period, COALESCE(u.payday, '') AS payday,
-	COALESCE(r.name, '') AS role, COALESCE(s.store_name, '') AS store, u.created_at AS created_at, u.updated_at AS updated_at`
+	COALESCE(r.name, '') AS role, COALESCE(r.division, 'penjualan') AS division, COALESCE(s.store_name, '') AS store, u.created_at AS created_at, u.updated_at AS updated_at`
 
 func (h *Handler) handleListUsers(w http.ResponseWriter, r *http.Request) {
 	pool := h.db(r.Context())
@@ -423,6 +423,7 @@ func (h *Handler) handleListRoles(w http.ResponseWriter, r *http.Request) {
 			SELECT
 				r.id,
 				r.name,
+				r.division,
 				r.is_system,
 				r.created_at,
 				r.updated_at,
@@ -463,6 +464,7 @@ func (h *Handler) handleMyRole(w http.ResponseWriter, r *http.Request) {
 			SELECT
 				r.id,
 				r.name,
+				r.division,
 				r.is_system,
 				r.created_at,
 				r.updated_at,
@@ -491,14 +493,19 @@ func (h *Handler) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Name string `json:"name"`
+		Name     string `json:"name"`
+		Division string `json:"division"`
 	}
 	if err := decodeBody(w, r, &body, 1<<20); err != nil || strings.TrimSpace(body.Name) == "" {
 		writeError(w, http.StatusBadRequest, "validation_error", "Nama role wajib diisi.")
 		return
 	}
+	if body.Division != "" && body.Division != "penjualan" && body.Division != "backoffice" {
+		writeError(w, http.StatusBadRequest, "validation_error", "Divisi harus penjualan atau backoffice.")
+		return
+	}
 	var raw []byte
-	if err := pool.QueryRow(r.Context(), `WITH ins AS (INSERT INTO roles (name) VALUES ($1) RETURNING *) SELECT row_to_json(ins) FROM ins`, body.Name).Scan(&raw); err != nil {
+	if err := pool.QueryRow(r.Context(), `WITH ins AS (INSERT INTO roles (name, division) VALUES ($1, COALESCE(NULLIF($2, ''), 'penjualan')) RETURNING *) SELECT row_to_json(ins) FROM ins`, body.Name, body.Division).Scan(&raw); err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return
 	}
@@ -514,14 +521,19 @@ func (h *Handler) handleUpdateRole(w http.ResponseWriter, r *http.Request) {
 	}
 	id := chi.URLParam(r, "id")
 	var body struct {
-		Name string `json:"name"`
+		Name     string `json:"name"`
+		Division string `json:"division"`
 	}
 	if err := decodeBody(w, r, &body, 1<<20); err != nil || strings.TrimSpace(body.Name) == "" {
 		writeError(w, http.StatusBadRequest, "validation_error", "Nama role wajib diisi.")
 		return
 	}
+	if body.Division != "" && body.Division != "penjualan" && body.Division != "backoffice" {
+		writeError(w, http.StatusBadRequest, "validation_error", "Divisi harus penjualan atau backoffice.")
+		return
+	}
 	var raw []byte
-	if err := pool.QueryRow(r.Context(), `WITH upd AS (UPDATE roles SET name = $2, updated_at = now() WHERE id = $1::uuid RETURNING *) SELECT row_to_json(upd) FROM upd`, id, body.Name).Scan(&raw); err != nil {
+	if err := pool.QueryRow(r.Context(), `WITH upd AS (UPDATE roles SET name = $2, division = COALESCE(NULLIF($3, ''), division), updated_at = now() WHERE id = $1::uuid RETURNING *) SELECT row_to_json(upd) FROM upd`, id, body.Name, body.Division).Scan(&raw); err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return
 	}

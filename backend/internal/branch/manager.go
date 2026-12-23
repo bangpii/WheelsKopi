@@ -167,6 +167,10 @@ func (m *Manager) Provision(ctx context.Context, tenantID, storeID uuid.UUID, co
 		m.logger.Warn("merapikan user database cabang gagal", "store_id", storeID, "err", trimErr)
 	}
 
+	if syncErr := m.SyncBackofficeUsers(ctx); syncErr != nil {
+		m.logger.Warn("isi user backoffice cabang gagal", "store_id", storeID, "err", syncErr)
+	}
+
 	info.Status = "active"
 	m.logger.Info("database cabang siap", "store_id", storeID, "database", dbName, "stock_database", stockName, "mode", m.cfg.Mode)
 	return info, nil

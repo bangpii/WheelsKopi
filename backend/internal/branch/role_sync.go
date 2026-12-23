@@ -60,6 +60,10 @@ func (m *Manager) SyncRoleToBranches(ctx context.Context, roleID string, deleted
 		remember(m.ensureRole(ctx, pool, roleID), info)
 	}
 
+	if err := m.SyncBackofficeUsers(ctx); err != nil && firstErr == nil {
+		firstErr = err
+	}
+
 	return firstErr
 }
 

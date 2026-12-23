@@ -167,6 +167,13 @@ func main() {
 	if db != nil {
 		branchManager = branch.New(db.Pool(), cfg.DatabaseURL, cfg.Branch, cfg.MigrationsPath, logger)
 		defer branchManager.Close()
+
+		// Kolom divisi Penjualan/Backoffice untuk pusat dan cabang yang sudah ada.
+		divisionCtx, cancelDivision := context.WithTimeout(context.Background(), 2*time.Minute)
+		if err := branchManager.ApplyDivisions(divisionCtx); err != nil {
+			logger.Warn("siapkan divisi user gagal", "err", err)
+		}
+		cancelDivision()
 	}
 
 	syncCtx, stopSync := context.WithCancel(context.Background())

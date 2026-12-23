@@ -95,9 +95,17 @@ export interface UserRecord {
   hariGajian: string;
 }
 
+export type RoleDivision = "penjualan" | "backoffice";
+
+export const DIVISION_LABEL: Record<RoleDivision, string> = {
+  penjualan: "Penjualan",
+  backoffice: "Backoffice",
+};
+
 export interface RolePermission {
   roleName: string;
   permissions: string[];
+  division?: RoleDivision;
 }
 
 export const roles = [

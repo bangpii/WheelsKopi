@@ -32,7 +32,8 @@ SELECT
     COALESCE(r.name, ''),
     COALESCE(s.store_name, ''),
     COALESCE(t.slug, ''),
-    u.created_at
+    u.created_at,
+    COALESCE(to_jsonb(r)->>'division', 'penjualan')
 FROM users u
 LEFT JOIN roles r ON r.id = u.role_id
 LEFT JOIN stores s ON s.id = u.store_id
@@ -212,6 +213,7 @@ func scanUser(row pgx.Row) (User, error) {
 		&user.StoreName,
 		&user.TenantSlug,
 		&user.CreatedAt,
+		&user.Division,
 	)
 
 	if errors.Is(err, pgx.ErrNoRows) {

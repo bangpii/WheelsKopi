@@ -628,6 +628,7 @@ export async function fetchAllApiData(): Promise<ApiHydratedPayload> {
   const roles = rawRoles.map((r) => str(r.name)).filter(Boolean);
   const rolePermissions: RolePermission[] = rawRoles.map((r) => ({
     roleName: str(r.name),
+    division: r.division === "backoffice" ? "backoffice" : "penjualan",
     permissions: Array.isArray(r.permissions)
       ? (r.permissions.filter((p) => typeof p === "string") as string[])
       : [],
@@ -797,6 +798,7 @@ export async function loadApiSlices(
           roles: rows.map((r) => str(r.name)).filter(Boolean),
           rolePermissions: rows.map((r) => ({
             roleName: str(r.name),
+            division: r.division === "backoffice" ? "backoffice" : "penjualan",
             permissions: Array.isArray(r.permissions)
               ? (r.permissions.filter((p) => typeof p === "string") as string[])
               : [],
@@ -1534,7 +1536,11 @@ export async function deleteStoreViaApi(id: string): Promise<void> {
   await fetchJson<unknown>(`/api/v1/stores/${id}`, { method: "DELETE" });
 }
 
-export async function syncRolesDiff(prev: string[], next: string[]): Promise<void> {
+export async function syncRolesDiff(
+  prev: string[],
+  next: string[],
+  details: RolePermission[] = [],
+): Promise<void> {
   const prevSet = new Set(prev);
   const nextSet = new Set(next);
 
@@ -1543,7 +1549,10 @@ export async function syncRolesDiff(prev: string[], next: string[]): Promise<voi
       try {
         await fetchJson("/api/v1/roles", {
           method: "POST",
-          body: JSON.stringify({ name }),
+          body: JSON.stringify({
+            name,
+            division: details.find((r) => r.roleName === name)?.division,
+          }),
         });
       } catch (err) {
         console.error(`[sync] gagal membuat role "${name}":`, err);
@@ -1575,7 +1584,11 @@ export async function syncRolePermissionsDiff(
   const changed = next.filter(
     (r) => JSON.stringify(prevMap.get(r.roleName) ?? []) !== JSON.stringify(r.permissions),
   );
-  if (changed.length === 0) return;
+  const prevDivision = new Map(prev.map((r) => [r.roleName, r.division]));
+  const moved = next.filter(
+    (r) => prevMap.has(r.roleName) && r.division && prevDivision.get(r.roleName) !== r.division,
+  );
+  if (changed.length === 0 && moved.length === 0) return;
 
   try {
     const res = await fetchJson<{ data?: RawRecord[] }>("/api/v1/roles", { method: "GET" });
@@ -1588,6 +1601,15 @@ export async function syncRolePermissionsDiff(
         await fetchJson(`/api/v1/roles/${id}/permissions`, {
           method: "PUT",
           body: JSON.stringify({ permissions: item.permissions }),
+        });
+      }
+    }
+    for (const item of moved) {
+      const id = roleIdByName.get(item.roleName);
+      if (id) {
+        await fetchJson(`/api/v1/roles/${id}`, {
+          method: "PUT",
+          body: JSON.stringify({ name: item.roleName, division: item.division }),
         });
       }
     }

@@ -60,6 +60,7 @@ type User struct {
 	StoreName         string
 	TenantSlug        string
 	CreatedAt         time.Time
+	Division          string
 }
 
 // UserDTO adalah bentuk aman user untuk dikirim ke klien (tanpa hash password).
@@ -75,6 +76,7 @@ type UserDTO struct {
 	TenantID string `json:"tenantId,omitempty"`
 	Photo    string `json:"photo,omitempty"`
 	Status   string `json:"status"`
+	Division string `json:"division,omitempty"`
 }
 
 func (u User) DTO() UserDTO {
@@ -90,6 +92,7 @@ func (u User) DTO() UserDTO {
 		TenantID: u.TenantID,
 		Photo:    u.ProfilePhoto,
 		Status:   u.Status,
+		Division: u.Division,
 	}
 }
 

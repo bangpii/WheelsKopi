@@ -35,6 +35,7 @@ func (h *Handler) handleMyRoleFromCentral(w http.ResponseWriter, r *http.Request
 			SELECT
 				r.id,
 				r.name,
+				r.division,
 				r.is_system,
 				r.created_at,
 				r.updated_at,

@@ -1,6 +1,9 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"net/http"
 	"strings"
 
@@ -115,12 +118,47 @@ func (h *Handler) utilityGuard(next http.Handler) http.Handler {
 			writeError(w, http.StatusInternalServerError, "permission_check_failed", "Gagal memeriksa permission.")
 			return
 		}
-		if !allowed {
+		if !allowed && !h.allowIssueInvoice(r, claim.UserID) {
 			writeError(w, http.StatusForbidden, "forbidden", "Anda tidak punya akses untuk aksi ini.")
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// allowIssueInvoice: user yang hanya punya izin Invoice tetap bisa menandai
+// sellout sebagai "Sudah Invoice". Body dipangkas menjadi status saja, sehingga
+// data sellout lain tidak bisa diubah lewat izin ini.
+func (h *Handler) allowIssueInvoice(r *http.Request, userID string) bool {
+	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
+	if r.Method != http.MethodPut || !strings.HasPrefix(path, "/transactions/sellouts/") {
+		return false
+	}
+
+	var body struct {
+		Status string `json:"status"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&body); err != nil || body.Status != "Sudah Invoice" {
+		return false
+	}
+
+	var allowed bool
+	err := h.deps.DB.Pool().QueryRow(r.Context(), `
+		SELECT EXISTS (
+			SELECT 1 FROM users u
+			JOIN role_permissions rp ON rp.role_id = u.role_id
+			JOIN permissions p ON p.id = rp.permission_id
+			WHERE u.id = $1::uuid AND p.key = 'invoice_input'
+		)`, userID).Scan(&allowed)
+	if err != nil || !allowed {
+		return false
+	}
+
+	trimmed := []byte(`{"status":"Sudah Invoice"}`)
+	r.Body = io.NopCloser(bytes.NewReader(trimmed))
+	r.ContentLength = int64(len(trimmed))
+
+	return true
 }
 
 // syncAfterWrite menyalin perubahan cabang ke pusat segera setelah berhasil.

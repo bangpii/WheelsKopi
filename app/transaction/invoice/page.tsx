@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import Image from "next/image";
 import { FileText, Printer, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -9,7 +9,6 @@ import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
 import { useTenant } from "@/lib/use-tenant";
-import { useAppStore } from "@/lib/store/app-store";
 import {
   invoiceFinanceEntries,
   upsertFinanceLedger,
@@ -86,24 +85,6 @@ export default function InvoicePage() {
     setSelected(null);
   };
 
-  // Datang dari halaman Sellout: buka bon begitu server memberi nomornya.
-  const printId = useAppStore((state) => state.printSelloutId);
-  const serverId = useAppStore((state) => (printId ? state.selloutIdMap[printId] : undefined));
-
-  useEffect(() => {
-    if (!printId) return;
-
-    const row = records.find((item) => item.id === (serverId ?? printId));
-
-    if (!row?.number) return;
-
-    useAppStore.setState({ printSelloutId: null });
-    setService("0");
-    setTrade("0");
-    setDiscount("0");
-    setSelected(row);
-  }, [printId, serverId, records]);
-
   const serviceValue = Number(service) || 0;
   const tradeValue = Number(trade) || 0;
   const discountValue = Number(discount) || 0;
@@ -147,8 +128,8 @@ export default function InvoicePage() {
             Invoice
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Setiap sellout yang disimpan langsung masuk ke sini dan bisa
-            dicetak bonnya.
+            Setiap sellout yang disimpan masuk ke sini. Klik tombol Invoice
+            di kolom Aksi untuk membuat invoice-nya.
           </p>
         </header>
 
@@ -219,7 +200,7 @@ export default function InvoicePage() {
                       </td>
                       <td className={tdClass}>
                         <span
-                          className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
+                          className={`inline-flex items-center rounded-full px-3 py-1.5 text-[11px] font-semibold leading-none ${
                             row.status === "Sudah Invoice"
                               ? "bg-success-soft text-success"
                               : "bg-warning-soft text-warning"
@@ -232,10 +213,14 @@ export default function InvoicePage() {
                         <button
                           type="button"
                           onClick={() => openPreview(row)}
-                          className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground"
+                          // Tunggu nomor bon dari server sebelum bisa dibuatkan invoice.
+                          disabled={!row.number}
+                          className="inline-flex items-center gap-1 rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground disabled:cursor-wait disabled:opacity-50"
                         >
                           <FileText className="size-3.5" />
-                          Preview
+                          {row.status === "Siap Invoice" && can("invoice", "input")
+                            ? "Invoice"
+                            : "Preview"}
                         </button>
                       </td>
                     </tr>

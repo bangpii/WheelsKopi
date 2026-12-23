@@ -18,7 +18,11 @@ import {
 } from "@/lib/transaction-data";
 import { restoreSelloutStock } from "@/lib/integration";
 import { isApiMode } from "@/lib/api";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import {
+  useBranchOptions,
+  useFormStores,
+  useShowBranchFilter,
+} from "@/lib/use-branch-options";
 import { useAppStore } from "@/lib/store/app-store";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { CarCombobox } from "@/components/car-combobox";
@@ -142,6 +146,9 @@ export default function SelloutPage() {
     [allBranchOptions],
   );
   const showBranchFilter = useShowBranchFilter();
+  // Website cabang: toko otomatis toko sendiri (pickStore = false).
+  const { storeNames: formStoreNames, pickStore } = useFormStores();
+  const ownStore = pickStore ? "" : (formStoreNames[0] ?? "");
   const [search, setSearch] = useState("");
   // Kosong berarti hari ini. Ganti tanggal untuk melihat hari lain.
   const [pickedDate, setPickedDate] = useState("");
@@ -168,7 +175,7 @@ export default function SelloutPage() {
     setForm({
       ...emptyForm,
       date: todayInputDate(),
-      store: branchOptions[0] ?? storeNames[0] ?? "",
+      store: pickStore ? (branchOptions[0] ?? storeNames[0] ?? "") : ownStore,
       paymentMethod:
         payments.find((payment) => payment.status === "Aktif")?.name ?? "",
       selloutKind: "umum",
@@ -385,7 +392,8 @@ export default function SelloutPage() {
       car: form.car.trim(),
       licensePlate: form.licensePlate.trim().toUpperCase(),
       unit: form.unit,
-      store: form.store,
+      // Sellout baru di cabang selalu atas nama toko cabang itu sendiri.
+      store: !existing && ownStore ? ownStore : form.store,
       items,
       total,
       debitAmount,
@@ -504,9 +512,8 @@ export default function SelloutPage() {
     resetForm();
     setIsOpen(false);
 
-    // Sellout baru langsung dibuka bonnya di halaman Invoice.
+    // Sellout baru diarahkan ke daftar Invoice; invoice dibuat dari tombol Aksi.
     if (!existing && can("invoice", "view")) {
-      useAppStore.setState({ printSelloutId: record.id });
       router.push("/transaction/invoice");
     }
   };
@@ -565,8 +572,8 @@ export default function SelloutPage() {
               Sellout
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Input barang keluar. Setelah disimpan, sellout langsung masuk
-              ke Invoice untuk dicetak bonnya.
+              Input barang keluar. Setelah disimpan, lanjutkan ke menu Invoice
+              untuk membuat invoice-nya.
             </p>
           </div>
           {can("sellout", "input") && (
@@ -760,10 +767,20 @@ export default function SelloutPage() {
                           <td className={tdClass}>{row.paymentMethod || (debitOf(row) > 0 ? "Transfer" : "Cash")}</td>
                         </>
                       )}
-                      <td className={tdClass}><span className="rounded-full bg-warning-soft px-2.5 py-1 text-[10px] font-semibold text-warning">{row.status}</span></td>
+                      <td className={tdClass}>
+                        <span
+                          className={`inline-flex items-center rounded-full px-3 py-1.5 text-[11px] font-semibold leading-none ${
+                            row.status === "Sudah Invoice"
+                              ? "bg-success-soft text-success"
+                              : "bg-warning-soft text-warning"
+                          }`}
+                        >
+                          {row.status}
+                        </span>
+                      </td>
                       <td className={`${tdClass} text-center`}>
                         <div className="flex items-center justify-center gap-2">
-                          {can("sellout", "input") && row.status !== "Sudah Invoice" && (
+                          {can("sellout", "edit") && row.status !== "Sudah Invoice" && (
                             <button
                               type="button"
                               onClick={() => handleEdit(row)}
@@ -859,10 +876,19 @@ export default function SelloutPage() {
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
-                  <select value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value })} className={fieldClass}>
-                    {/* Data lama bisa memakai toko di luar daftar cabang; tetap ditampilkan. */}
-                    {Array.from(new Set([...branchOptions, form.store].filter(Boolean))).map((store) => (<option key={store}>{store}</option>))}
-                  </select>
+                  {pickStore ? (
+                    <select value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value })} className={fieldClass}>
+                      {/* Data lama bisa memakai toko di luar daftar cabang; tetap ditampilkan. */}
+                      {Array.from(new Set([...branchOptions, form.store].filter(Boolean))).map((store) => (<option key={store}>{store}</option>))}
+                    </select>
+                  ) : (
+                    <input
+                      readOnly
+                      value={editingId ? form.store : ownStore}
+                      className={`${fieldClass} cursor-not-allowed text-muted-foreground`}
+                      title="Otomatis sesuai cabang"
+                    />
+                  )}
                 </label>
                 <label className="space-y-1.5 text-sm sm:col-span-2">
                   <span className="font-medium">Deskripsi / Keterangan Kerja</span>

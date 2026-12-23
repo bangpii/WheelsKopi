@@ -2,6 +2,7 @@
 
 import { useCallback, useSyncExternalStore } from "react";
 import { useData } from "@/lib/context/data-context";
+import { isApiMode } from "@/lib/api";
 import { rolePermissions as defaultRolePermissions } from "@/lib/master-data";
 import type { RolePermission } from "@/lib/master-data";
 import {
@@ -180,12 +181,21 @@ export function useCan() {
     (moduleId: string, action: PermissionAction) => {
       if (rawSession === null) return true;
 
-      return hasPermission(
-        rolePermissions,
-        parseSessionRole(rawSession),
-        moduleId,
-        action,
-      );
+      const role = parseSessionRole(rawSession);
+
+      // Mode API: selama izin role belum diterima dari server (atau gagal
+      // dimuat), jangan pakai izin bawaan untuk aksi kelola. Tanpa ini tombol
+      // tambah/edit/hapus muncul walaupun Utility hanya memberi View.
+      if (
+        isApiMode() &&
+        action !== "view" &&
+        !hasFullAccessRole(role) &&
+        !rolePermissions.some((entry) => entry.roleName === role)
+      ) {
+        return false;
+      }
+
+      return hasPermission(rolePermissions, role, moduleId, action);
     },
     [rawSession, rolePermissions],
   );

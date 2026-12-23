@@ -971,7 +971,7 @@ function DistribusiContent() {
                 {isAddingCategory ? (
                   <input autoFocus value={newCategory} onChange={(e) => setNewCategory(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitCategory(); } if (e.key === "Escape") { setNewCategory(""); setIsAddingCategory(false); } }} onBlur={() => { if (!newCategory.trim()) setIsAddingCategory(false); }} placeholder="Kategori..." className="w-32 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary" />
                 ) : (
-                  <button type="button" onClick={() => setIsAddingCategory(true)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-card"><Plus className="size-3" /> Kategori</button>
+                  can("distribusi", "input") && <button type="button" onClick={() => setIsAddingCategory(true)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-card"><Plus className="size-3" /> Kategori</button>
                 )}
               </div>
             )}
@@ -1263,8 +1263,8 @@ function DistribusiContent() {
                         ) : (
                           <>
                             <span>{cat}</span>
-                            <button onClick={() => setEditMasterCategoryData({ type: "Others", index: idx, value: cat })} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>
-                            <button onClick={() => handleDeleteMasterCategory("Others", idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>
+                            {can("distribusi", "edit") && <button onClick={() => setEditMasterCategoryData({ type: "Others", index: idx, value: cat })} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
+                            {can("distribusi", "delete") && <button onClick={() => handleDeleteMasterCategory("Others", idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
                           </>
                         )}
                       </div>
@@ -1293,8 +1293,8 @@ function DistribusiContent() {
                         ) : (
                           <>
                             <span>{cat}</span>
-                            <button onClick={() => setEditMasterCategoryData({ type: "Sorted", index: idx, value: cat })} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>
-                            <button onClick={() => handleDeleteMasterCategory("Sorted", idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>
+                            {can("distribusi", "edit") && <button onClick={() => setEditMasterCategoryData({ type: "Sorted", index: idx, value: cat })} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
+                            {can("distribusi", "delete") && <button onClick={() => handleDeleteMasterCategory("Sorted", idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
                           </>
                         )}
                       </div>
@@ -1338,8 +1338,8 @@ function DistribusiContent() {
                         )}
                         {!isEditingBrand && (
                           <div className="flex gap-1">
-                            <button onClick={() => { setEditBrandName(brand); setEditBrandValue(brand); }} className="p-1 text-muted-foreground hover:text-primary"><Pencil className="size-3.5" /></button>
-                            <button onClick={() => handleDeleteBrand(brand)} className="p-1 text-muted-foreground hover:text-danger"><Trash2 className="size-3.5" /></button>
+                            {can("distribusi", "edit") && <button onClick={() => { setEditBrandName(brand); setEditBrandValue(brand); }} className="p-1 text-muted-foreground hover:text-primary"><Pencil className="size-3.5" /></button>}
+                            {can("distribusi", "delete") && <button onClick={() => handleDeleteBrand(brand)} className="p-1 text-muted-foreground hover:text-danger"><Trash2 className="size-3.5" /></button>}
                           </div>
                         )}
                       </div>
@@ -1360,8 +1360,8 @@ function DistribusiContent() {
                                 )}
                                 {!isEditingType && (
                                   <div className="flex gap-1">
-                                    <button onClick={() => setEditTypeData({ brand, index: idx, value: type })} className="p-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>
-                                    <button onClick={() => handleDeleteType(brand, idx)} className="p-1 text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>
+                                    {can("distribusi", "edit") && <button onClick={() => setEditTypeData({ brand, index: idx, value: type })} className="p-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
+                                    {can("distribusi", "delete") && <button onClick={() => handleDeleteType(brand, idx)} className="p-1 text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
                                   </div>
                                 )}
                               </div>
@@ -1403,8 +1403,8 @@ function DistribusiContent() {
                       ) : (
                         <>
                           <span className="font-mono font-semibold">{ring}</span>
-                          <button onClick={() => { setEditRingIndex(idx); setEditRingValue(ring); }} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>
-                          <button onClick={() => handleDeleteRing(idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>
+                          {can("distribusi", "edit") && <button onClick={() => { setEditRingIndex(idx); setEditRingValue(ring); }} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
+                          {can("distribusi", "delete") && <button onClick={() => handleDeleteRing(idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
                         </>
                       )}
                     </div>

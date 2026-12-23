@@ -634,20 +634,34 @@ export default function UsersPage() {
                       </div>
                     </td>
                     <td className="px-5 py-4 text-center">
-                      <button
-                        onClick={() => handleToggleStatus(user.id)}
-                        disabled={
-                          !can("user", "edit") || hasFullAccessRole(user.role)
-                        }
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${user.status === "Aktif" ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300" : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300"}`}
-                      >
-                        {user.status === "Aktif" ? (
-                          <CheckCircle2 className="size-3" />
-                        ) : (
-                          <XCircle className="size-3" />
-                        )}
-                        {user.status}
-                      </button>
+                      {can("user", "edit") ? (
+                        <button
+                          onClick={() => handleToggleStatus(user.id)}
+                          disabled={
+                            hasFullAccessRole(user.role)
+                          }
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-60 ${user.status === "Aktif" ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300" : "border-red-200 bg-red-50 text-red-700 hover:bg-red-100 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300"}`}
+                        >
+                          {user.status === "Aktif" ? (
+                            <CheckCircle2 className="size-3" />
+                          ) : (
+                            <XCircle className="size-3" />
+                          )}
+                          {user.status}
+                        </button>
+                      ) : (
+                        // Hanya lihat: status tampil sebagai label, bukan tombol.
+                        <span
+                          className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold ${user.status === "Aktif" ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-900/40 dark:bg-emerald-950/30 dark:text-emerald-300" : "border-red-200 bg-red-50 text-red-700 dark:border-red-900/40 dark:bg-red-950/30 dark:text-red-300"}`}
+                        >
+                          {user.status === "Aktif" ? (
+                            <CheckCircle2 className="size-3" />
+                          ) : (
+                            <XCircle className="size-3" />
+                          )}
+                          {user.status}
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-4">
                       <div className="flex justify-center gap-2">

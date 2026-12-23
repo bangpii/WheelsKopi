@@ -6,7 +6,6 @@ import {
   Box, Check, Disc3, ImagePlus, PackagePlus, X, Layers
 } from "lucide-react";
 import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-data";
-import { buildVelgItemCode } from "@/lib/distribusi-data";
 import type { Product } from "@/lib/context/data-context";
 
 interface RegisterProductModalProps {
@@ -167,22 +166,8 @@ export function RegisterProductModal({
       keterangan: isBan || isVelg ? undefined : formData.keterangan, notes: isBan || isVelg ? undefined : formData.notes,
       standarPrice: String(parsePriceInput(formData.standarPrice)),
       nomorBon: initialData?.nomorBon ?? "",
-      kodeBarang: (() => {
-        const manual = (formData.kodeBarang ?? "").trim();
-        if (manual) return manual;
-        if (isVelg) {
-          return buildVelgItemCode({
-            merekProduk: formData.merekProduk,
-            typeVelg: formData.typeVelg,
-            ring: formData.ring,
-            wide: formData.wide,
-            hole: formData.hole,
-            et: formData.et,
-            colour: formData.colour,
-          }) || undefined;
-        }
-        return undefined;
-      })(),
+      // Kosong tetap kosong (tampil "-"), tidak dibuat otomatis.
+      kodeBarang: (formData.kodeBarang ?? "").trim() || undefined,
       stockOwner: formData.stockOwner?.trim() || undefined,
       hargaModalAsli: initialData ? String(initialData.hargaModalAsli ?? "") : undefined,
       hargaModalToko: initialData ? String(initialData.hargaModalToko ?? "") : undefined,

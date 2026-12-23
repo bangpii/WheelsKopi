@@ -435,7 +435,7 @@ export default function ReceiptPurchaseOrderPage() {
 
       if (finalStatus !== "Completed" && editingId && previousReceipt?.status === "Completed" && order.received) {
         setProducts((current) => current.map((product) =>
-          product.kodeBarang === order.kodeBarang || product.namaBarang.toLowerCase() === order.item.toLowerCase()
+          (Boolean(order.kodeBarang) && product.kodeBarang === order.kodeBarang) || product.namaBarang.toLowerCase() === order.item.toLowerCase()
             ? { ...product, stok: Math.max(0, product.stok - order.qty) }
             : product));
       }

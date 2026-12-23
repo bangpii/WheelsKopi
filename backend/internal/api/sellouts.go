@@ -337,7 +337,7 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if productID != "" && !priceGranted(claim.UserID, productID, line.Price) {
-			writeError(w, http.StatusForbidden, "below_cost", line.Name+": di bawah modal toko, perlu persetujuan Kepala Toko.")
+			writeError(w, http.StatusForbidden, "below_cost", line.Name+": di bawah modal toko, perlu persetujuan Supervisor.")
 			return
 		}
 	}

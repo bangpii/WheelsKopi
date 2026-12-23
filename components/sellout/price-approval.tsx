@@ -44,9 +44,9 @@ export function usePriceApproval() {
   const dialog = ask && (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/60 p-4">
       <div className="w-full max-w-sm space-y-3 rounded-2xl border border-border bg-card p-5">
-        <h2 className="font-semibold">Persetujuan Kepala Toko</h2>
+        <h2 className="font-semibold">Persetujuan Supervisor</h2>
         <p className="text-sm text-muted-foreground">Harga di bawah modal toko: {ask.names.join(", ")}</p>
-        <input className={inputClass} placeholder="Username Kepala Toko" autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} />
+        <input className={inputClass} placeholder="Username Supervisor" autoComplete="off" value={username} onChange={(e) => setUsername(e.target.value)} />
         <input className={inputClass} type="password" placeholder="Password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
         {error && <p className="text-sm text-red-500">{error}</p>}
         <div className="flex justify-end gap-2 text-sm">

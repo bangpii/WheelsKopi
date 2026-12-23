@@ -1,6 +1,6 @@
 package api
 
-// Jual di bawah modal toko wajib disetujui Kepala Toko (atau Owner/Administrator).
+// Jual di bawah modal toko wajib disetujui Supervisor cabang (atau Owner/Administrator).
 
 import (
 	"context"
@@ -105,12 +105,12 @@ func (h *Handler) handlePriceApproval(w http.ResponseWriter, r *http.Request) {
 		FROM users u LEFT JOIN roles r ON r.id = u.role_id
 		WHERE lower(u.username) = lower($1) AND u.status = 'Aktif'`, username).Scan(&hash, &role, &store)
 	storeID := firstNonEmpty(asString(body["store_id"]), claim.StoreID)
-	allowed := isCentralRole(role) || (strings.Contains(strings.ToLower(role), "kepala toko") && store == storeID)
+	allowed := isCentralRole(role) || (strings.EqualFold(strings.TrimSpace(role), "Supervisor") && store == storeID)
 	if err != nil || !auth.VerifyPassword(hash, asString(body["password"])) || !allowed {
 		priceMu.Lock()
 		priceFails[claim.UserID] = append(priceFails[claim.UserID], time.Now())
 		priceMu.Unlock()
-		writeError(w, http.StatusForbidden, "approval_denied", "Username/password Kepala Toko cabang ini salah.")
+		writeError(w, http.StatusForbidden, "approval_denied", "Username/password Supervisor cabang ini salah.")
 		return
 	}
 	priceMu.Lock()

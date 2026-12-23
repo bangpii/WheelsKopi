@@ -465,7 +465,7 @@ export async function getMe(
     method: "GET",
   }, accessToken);
 }
-/** Cek / minta persetujuan Kepala Toko untuk harga di bawah modal. */
+/** Cek / minta persetujuan Supervisor untuk harga di bawah modal. */
 export async function postPriceApproval(body: Record<string, unknown>): Promise<string[]> {
   const res = await fetchJson<{ needed: string[] }>("/api/v1/transactions/sellouts/price-approval", {
     method: "POST",

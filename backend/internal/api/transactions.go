@@ -30,6 +30,7 @@ func (h *Handler) mountTransactions(r chi.Router) {
 		r.Put("/receipts/{id}", h.handleUpdateReceipt)
 		r.Delete("/receipts/{id}", h.handleDeleteReceipt)
 		r.Post("/sellouts", h.handleCreateSellout)
+		r.Post("/sellouts/price-approval", h.handlePriceApproval)
 		r.Get("/sellouts", h.handleListSellouts)
 		r.Get("/sellouts/{id}", h.handleGetSellout)
 		r.Put("/sellouts/{id}", h.handleUpdateSellout)
@@ -483,6 +484,19 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		}
 		subtotal += total
 		kind := firstNonEmpty(asString(item["item_kind"]), "barang")
+		if kind != "jasa" {
+			// Harga bersih per unit (setelah diskon item).
+			net := total / float64(qty)
+			id, err := belowCost(r.Context(), tx, "", productID, name, net)
+			if err != nil {
+				writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+				return
+			}
+			if id != "" && !priceGranted(claim.UserID, id, net) {
+				writeError(w, http.StatusForbidden, "below_cost", name+": di bawah modal toko, perlu persetujuan Kepala Toko.")
+				return
+			}
+		}
 		lines = append(lines, line{productID, name, qty, price, discount, total, kind, asString(item["note"])})
 	}
 	serviceSubtotal := 0.0

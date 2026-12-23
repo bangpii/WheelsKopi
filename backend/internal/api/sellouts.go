@@ -321,6 +321,27 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	check, err := pools[0].Begin(r.Context())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "transaction_failed", err.Error())
+		return
+	}
+	defer check.Rollback(r.Context())
+	for _, line := range update.lines {
+		if line.Kind == "jasa" {
+			continue
+		}
+		productID, err := belowCost(r.Context(), check, id, line.ProductID, line.Name, line.Price)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+			return
+		}
+		if productID != "" && !priceGranted(claim.UserID, productID, line.Price) {
+			writeError(w, http.StatusForbidden, "below_cost", line.Name+": di bawah modal toko, perlu persetujuan Kepala Toko.")
+			return
+		}
+	}
+
 	updated := false
 	for index, target := range pools {
 		userID := claim.UserID

@@ -128,6 +128,12 @@ func (s *Syncer) SyncOnce(ctx context.Context) error {
 		return fmt.Errorf("siapkan metadata sinkron: %w", err)
 	}
 
+	// Nomor bon dibuat per cabang (K0001 bisa ada di dua cabang), jadi di pusat
+	// nomor tidak boleh UNIQUE. Kalau tidak, salinan cabang kedua ditolak.
+	if _, err := s.central.Exec(ctx, dropCentralNumberUnique); err != nil {
+		return fmt.Errorf("lepas unique nomor di pusat: %w", err)
+	}
+
 	branches, err := s.listBranches(ctx)
 	if err != nil {
 		return err
@@ -146,6 +152,23 @@ func (s *Syncer) SyncOnce(ctx context.Context) error {
 
 	return nil
 }
+
+const dropCentralNumberUnique = `
+DO $$
+DECLARE c record;
+BEGIN
+	FOR c IN
+		SELECT con.conrelid::regclass AS tbl, con.conname, a.attname
+		FROM pg_constraint con
+		JOIN pg_attribute a ON a.attrelid = con.conrelid AND a.attnum = con.conkey[1]
+		WHERE con.contype = 'u' AND array_length(con.conkey, 1) = 1
+		  AND con.connamespace = 'public'::regnamespace
+		  AND a.attname IN ('number', 'bon_number')
+	LOOP
+		EXECUTE format('ALTER TABLE %s DROP CONSTRAINT %I', c.tbl, c.conname);
+		EXECUTE format('CREATE INDEX IF NOT EXISTS %I ON %s (%I)', c.conname || '_idx', c.tbl, c.attname);
+	END LOOP;
+END $$`
 
 type branchRef struct {
 	StoreID   uuid.UUID

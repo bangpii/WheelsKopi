@@ -26,6 +26,7 @@ import {
   useFormStores,
   useShowBranchFilter,
 } from "@/lib/use-branch-options";
+import { usePriceApproval } from "@/components/sellout/price-approval";
 import { useAppStore } from "@/lib/store/app-store";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { CarCombobox } from "@/components/car-combobox";
@@ -186,6 +187,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   const filterDate = pickedDate || todayInputDate();
   const [branchFilter, setBranchFilter] = useState("All");
   // Admin pusat memilih cabang lewat filter; user cabang otomatis tokonya sendiri.
+  const { ensureApproved, dialog: priceDialog } = usePriceApproval();
   const closingStoreId = division === "admin" ? (stores.find((store) => store.storeName === branchFilter)?.id ?? "") : "";
   const closingReady = division !== "admin" || closingStoreId !== "";
   const { closings, error: closingError, reload: reloadClosings } = useClosings(closingStoreId, closingReady);
@@ -378,7 +380,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     setError("");
   };
 
-  const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
+  const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
 
     if (!form.customer.trim()) {
@@ -445,6 +447,20 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
       createdAt: existing?.createdAt ?? new Date().toLocaleDateString("id-ID"),
       history: existing?.history ?? [],
     };
+
+    if (isApiMode()) {
+      try {
+        const approved = await ensureApproved({
+          store_id: stores.find((row) => row.storeName === record.store)?.id ?? "",
+          sellout_id: existing?.id ?? "",
+          items: record.items.map((item) => ({ ...item, product_id: item.productId, item_kind: item.kind })),
+        });
+        if (!approved) return;
+      } catch (err) {
+        setError(err instanceof Error ? err.message : "Gagal memeriksa harga.");
+        return;
+      }
+    }
 
     const next = editingId
       ? records.map((row) => (row.id === editingId ? record : row))
@@ -1086,6 +1102,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
           </div>
         </div>
       )}
+      {priceDialog}
     </AppShell>
   );
 }

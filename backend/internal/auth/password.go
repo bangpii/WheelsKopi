@@ -34,3 +34,6 @@ func hashToken(raw string) string {
 
 	return hex.EncodeToString(sum[:])
 }
+
+// VerifyPassword dipakai untuk otorisasi atasan di luar proses login.
+func VerifyPassword(hash, password string) bool { return verifyPassword(hash, password) }

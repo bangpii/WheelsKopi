@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { MailCheck, X } from "lucide-react";
 import { fetchJson } from "@/lib/api";
@@ -42,6 +42,14 @@ export function OtpDialog({ purpose, title, description, onClose, onConfirm }: O
       });
       setEmail(res.email);
     });
+
+  // Sinkron backoffice: OTP langsung dikirim begitu dialog terbuka.
+  const sent = useRef(false);
+  useEffect(() => {
+    if (purpose !== "backoffice_sync" || sent.current) return;
+    sent.current = true;
+    void send();
+  });
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();

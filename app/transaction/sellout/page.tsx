@@ -19,6 +19,9 @@ import {
 import { restoreSelloutStock } from "@/lib/integration";
 import { isApiMode } from "@/lib/api";
 import { useDivision } from "@/lib/use-division";
+import { useStockAges } from "@/lib/use-stock-ages";
+import { StockAgeBadge } from "@/components/stock/stock-age-badge";
+import { isOldStock, oldestDate, saleKey, summarizeByYear } from "@/lib/stock-age";
 import { TutupBukuBar, useClosings } from "@/components/sellout/closing";
 import { BackofficeSellout } from "@/components/sellout/backoffice-sellout";
 import {
@@ -172,6 +175,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   } = useData();
   const can = useCan();
   const router = useRouter();
+  const stockAges = useStockAges();
   const allBranchOptions = useBranchOptions();
   const branchOptions = useMemo(
     () => allBranchOptions.filter((name) => !isPusatName(name)),
@@ -316,6 +320,17 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     return Math.max(0, product.stok + alreadySaved - sum(items));
   };
 
+  /** Asal PO barang yang terjual di satu sellout (semua item barang). */
+  const soldLayers = (row: SelloutRecord, shown: SelloutItem[]) =>
+    Array.from(new Set(shown.filter((i) => itemKindOf(i) === "barang" && i.productId).map((i) => i.productId)))
+      .flatMap((productId) => stockAges.sold.get(saleKey(row.id, productId)) ?? []);
+
+  /** Keterangan singkat stok lama untuk pilihan barang di form. */
+  const oldStockNote = (productId: string) => {
+    const layers = stockAges.remaining.get(productId) ?? [];
+    return isOldStock(oldestDate(layers)) ? ` · STOK LAMA ${summarizeByYear(layers)}` : "";
+  };
+
   const openCreate = () => {
     if (!keepDraft.current) {
       resetForm();
@@ -336,7 +351,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     const product = products.find((item) => item.id === productId);
     if (!product) return;
 
-    setPrice(String(product.standarPrice || product.hargaModalToko || 0));
+    setPrice(String(product.hargaModalToko || product.standarPrice || 0));
   };
 
   const chooseService = (name: string) => {
@@ -777,6 +792,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
             <table className="w-full min-w-[1200px]">
               <thead className="bg-muted/50">
                 <tr>
+                  <th className={thClass}>Tanggal</th>
                   <th className={thClass}>No. Bon</th>
                   <th className={thClass}>Nama</th>
                   <th className={thClass}>Merek</th>
@@ -786,6 +802,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   <th className={thClass}>Deskripsi</th>
                   <th className={thClass}>Cabang</th>
                   {showBarang && <th className={thClass}>Barang</th>}
+                  {showBarang && <th className={thClass}>Tahun Stok (PO)</th>}
                   {showJasa && <th className={thClass}>Jasa</th>}
                   <th className={`${thClass} text-right`}>{showBarang && showJasa ? "Qty" : showBarang ? "Qty Barang" : "Qty Jasa"}</th>
                   {kindFilter === "all" ? (
@@ -806,7 +823,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={12 + Number(showBarang) * 2 + Number(showJasa)} className="px-4 py-14 text-center text-sm text-muted-foreground">
+                    <td colSpan={13 + Number(showBarang) * 3 + Number(showJasa)} className="px-4 py-14 text-center text-sm text-muted-foreground">
                       Belum ada data sellout. Buat sellout pertama untuk mulai.
                     </td>
                   </tr>
@@ -818,6 +835,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                       shown.filter((i) => itemKindOf(i) === kind).map((i) => i.name).join(", ") || "-";
                     return (
                     <tr key={row.id} className="hover:bg-muted/30">
+                      <td className={tdClass}>{row.date}</td>
                       <td className={`${tdClass} font-mono font-semibold`}>{row.number || "-"}</td>
                       <td className={`${tdClass} font-medium`}>{row.customer}</td>
                       <td className={tdClass}>{row.car}</td>
@@ -827,6 +845,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                       <td className={`${tdClass} max-w-[220px] truncate`}>{row.workDescription || row.description || "-"}</td>
                       <td className={tdClass}>{row.store || "-"}</td>
                       {showBarang && <td className={tdClass}>{namesOf("barang")}</td>}
+                      {showBarang && <td className={tdClass}><StockAgeBadge layers={soldLayers(row, shown)} /></td>}
                       {showJasa && <td className={tdClass}>{namesOf("jasa")}</td>}
                       <td className={`${tdClass} text-right font-mono`}>{qtyTotal}</td>
                       {kindFilter === "all" ? (
@@ -1014,7 +1033,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                           const available = availableStock(product.id);
                           return (
                             <option key={product.id} value={product.id} disabled={available <= 0}>
-                              {product.namaBarang} ({available <= 0 ? "stok habis" : `stok ${available}`})
+                              {product.namaBarang} ({available <= 0 ? "stok habis" : `stok ${available}`}){available > 0 ? oldStockNote(product.id) : ""}
                             </option>
                           );
                         })}
@@ -1034,6 +1053,13 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                     <input type="number" min={1} value={qty} onChange={(event) => { setQty(event.target.value); setForm((current) => ({ ...current, unit: event.target.value })); }} className={fieldClass} placeholder="Qty" aria-label="Qty" />
                     <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" aria-label="Harga" />
                     <button type="button" onClick={() => addItem("jasa")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Jasa</button>
+                  </div>
+                )}
+
+                {itemTab === "barang" && selectedProduct && oldStockNote(selectedProduct) && (
+                  <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                    Barang ini punya stok dari pemesanan lama:
+                    <StockAgeBadge layers={stockAges.remaining.get(selectedProduct) ?? []} />
                   </div>
                 )}
 

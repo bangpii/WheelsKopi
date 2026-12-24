@@ -12,12 +12,16 @@ import { AppShell } from "@/components/app-shell";
 import { RegisterProductModal } from "@/components/distribusi/register-product-modal";
 import { ProductDetailModal } from "@/components/distribusi/product-detail-modal";
 import { rupiah } from "@/lib/dashboard-data";
+import { displayDate } from "@/lib/transaction-data";
 import { useData, toProduct, type Product } from "@/lib/context/data-context";
 import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-data";
 import { formToItem } from "@/lib/distribusi-data";
 import { computeReceiptTagihan, findOrderForReceipt, resolveArrivalDate, syncPurchaseOrderCodes } from "@/lib/integration";
 import { useCan } from "@/lib/permissions";
 import { useDivision } from "@/lib/use-division";
+import { useStockAges } from "@/lib/use-stock-ages";
+import { StockAgeBadge } from "@/components/stock/stock-age-badge";
+import { isOldStock, oldestDate, summarizeByYear, yearOf, type StockLayer } from "@/lib/stock-age";
 import { OtpDialog } from "@/components/otp-dialog";
 import { fetchJson, setOtpGrant } from "@/lib/api";
 import { useCurrentUser } from "@/lib/use-current-user";
@@ -65,7 +69,7 @@ function money(value?: number) { return value ? rupiah.format(value) : "-"; }
 
 interface DetailColumn { label: string; value: (item: Product) => string; align?: "left" | "right" | "center"; }
 
-function getDetailColumns(priceLabel: string, arrivalDateOf: (item: Product) => string): DetailColumn[] {
+function getDetailColumns(priceLabel: string, arrivalDateOf: (item: Product) => string, layersOf: (item: Product) => StockLayer[]): DetailColumn[] {
   return [
     { label: "Kode", value: (item) => item.kodeBarang || "-" },
     { label: "Nama Barang", value: (item) => item.namaBarang },
@@ -73,6 +77,8 @@ function getDetailColumns(priceLabel: string, arrivalDateOf: (item: Product) => 
     { label: "Spesifikasi", value: specOf },
     { label: "Stok", value: (item) => String(item.stok), align: "right" },
     { label: "Status", value: (item) => statusOf(item.stok), align: "center" },
+    { label: "Tgl PO Terlama", value: (item) => { const date = oldestDate(layersOf(item)); return date ? displayDate(date) : "-"; } },
+    { label: "Stok per Tahun PO", value: (item) => summarizeByYear(layersOf(item)) || "-" },
     { label: priceLabel, value: (item) => money(item.standarPrice || item.hargaModalAsli), align: "right" },
     { label: "Harga Jual", value: (item) => money(item.hargaModalToko), align: "right" },
     { label: "Nomor Bon", value: (item) => item.nomorBon || "-", align: "left" },
@@ -130,6 +136,10 @@ function DistribusiContent() {
   const [branch, setBranch] = useState("All");
   const [status, setStatus] = useState("Semua Status Stok");
   const [subCategory, setSubCategory] = useState("Semua");
+  // Filter umur stok: "All", "old" (semua stok lama), atau tahun tertentu.
+  const [stockYear, setStockYear] = useState("All");
+  const { remaining: stockLayers } = useStockAges();
+  const layersOf = useCallback((item: Product) => stockLayers.get(item.id) ?? [], [stockLayers]);
   
   // State Kategori Dinamis (Others & Sorted)
   const [isAddingCategory, setIsAddingCategory] = useState(false);
@@ -282,8 +292,17 @@ function DistribusiContent() {
     // Filter Cabang berdasarkan toko pemilik stok.
     const matchBranch = branch === "All" || item.stockOwner === branch;
     
-    return matchSearch && matchStatus && matchSubCategory && matchBranch;
+    const matchYear =
+      stockYear === "All" ||
+      layersOf(item).some((layer) => (stockYear === "old" ? isOldStock(layer.date) : yearOf(layer.date) === stockYear));
+
+    return matchSearch && matchStatus && matchSubCategory && matchBranch && matchYear;
   });
+
+  const stockYears = Array.from(
+    new Set(categoryItems.flatMap((item) => layersOf(item).map((layer) => yearOf(layer.date))).filter(Boolean)),
+  ).sort();
+  const oldStockCount = categoryItems.filter((item) => layersOf(item).some((layer) => isOldStock(layer.date))).length;
 
   const receiptSummaryRows = useMemo<ReceiptSummaryRow[]>(() => {
     const rows: ReceiptSummaryRow[] = [];
@@ -769,8 +788,8 @@ function DistribusiContent() {
   const openEdit = (item: Product) => { setEditItem(item); setRegisterOpen(true); };
 
   const detailColumns = useMemo(
-    () => getDetailColumns(`Harga Asli ${category}`, (item) => resolveArrivalDate(item, purchaseOrders)),
-    [category, purchaseOrders],
+    () => getDetailColumns(`Harga Asli ${category}`, (item) => resolveArrivalDate(item, purchaseOrders), layersOf),
+    [category, purchaseOrders, layersOf],
   );
 
   const handleExportExcel = () => {
@@ -1053,6 +1072,13 @@ function DistribusiContent() {
                 {statusOptions.map((option) => <option key={option} value={option}>{option}</option>)}
               </select>
             )}
+            {!showReceiptSummary && (
+              <select value={stockYear} onChange={(e) => { setStockYear(e.target.value); setItemsPage(1); }} className="field-select lg:col-span-2" aria-label="Filter tahun stok">
+                <option value="All">Semua Tahun PO</option>
+                <option value="old">Stok Lama saja ({oldStockCount} barang)</option>
+                {stockYears.map((year) => <option key={year} value={year}>PO tahun {year}</option>)}
+              </select>
+            )}
             <div className="flex flex-wrap gap-2 lg:col-span-4 lg:justify-end">
               <input ref={fileInputRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={handleImportFile} />
               {can("distribusi", "input") && <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Upload className="size-4" /> Import CSV/Excel</button>}
@@ -1197,6 +1223,7 @@ function DistribusiContent() {
                               </td>
                             );
                             if (column.label === "Stok") return <td key={column.label} className="px-3 py-3.5 text-right"><span className={`inline-flex min-w-10 justify-center rounded-full px-2.5 py-1 font-mono text-xs font-semibold tabular-nums ${statusClass}`}>{item.stok}</span></td>;
+                            if (column.label === "Stok per Tahun PO") return <td key={column.label} className="whitespace-nowrap px-3 py-3.5 text-xs"><StockAgeBadge layers={layersOf(item)} /></td>;
                             if (column.label === "Status") return <td key={column.label} className="px-3 py-3.5 text-center"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass}`}>{stockStatus === "Wajib Pesan" && <TriangleAlert className="size-3.5" />}{stockStatus}</span></td>;
                             return <td key={column.label} className={`whitespace-nowrap px-3 py-3.5 text-xs ${alignClass} ${column.label === "Kode" ? "font-mono text-muted-foreground" : ""}`}>{value}</td>;
                           })}

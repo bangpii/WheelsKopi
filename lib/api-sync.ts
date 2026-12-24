@@ -1555,7 +1555,7 @@ export async function syncRolesDiff(
           }),
         });
       } catch (err) {
-        console.error(`[sync] gagal membuat role "${name}":`, err);
+        reportSyncFailure("role", "membuat", err);
       }
     }
   }
@@ -1570,8 +1570,8 @@ export async function syncRolesDiff(
           await fetchJson(`/api/v1/roles/${id}`, { method: "DELETE" });
         }
       }
-    } catch {
-      // Abaikan error.
+    } catch (err) {
+      reportSyncFailure("role", "menghapus", err);
     }
   }
 }
@@ -1613,7 +1613,8 @@ export async function syncRolePermissionsDiff(
         });
       }
     }
-  } catch {
-    // Abaikan error.
+  } catch (err) {
+    reportSyncFailure("izin role", "menyimpan", err);
+    throw err;
   }
 }

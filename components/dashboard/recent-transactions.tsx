@@ -108,7 +108,7 @@ export function RecentTransactions({ startDate, endDate }: RecentTransactionsPro
 
               return (
                 <li
-                  key={transaction.id}
+                  key={transaction.uid ?? transaction.id}
                   className="group flex items-center gap-3 rounded-xl px-2.5 py-2.5 transition-colors hover:bg-muted/60"
                 >
                   <span

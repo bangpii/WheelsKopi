@@ -1,3 +1,4 @@
+import { isApiMode } from "@/lib/api";
 import type { PurchaseOrderDetail } from "@/lib/purchase-data";
 
 /**
@@ -8,7 +9,12 @@ export const PO_COUNTER_KEY = "wheelskopi_v6_po_counter";
 
 const BON_DIGITS = 3;
 
+/** Mode API: penghitung hanya di memori; sumber nomor tetap data PO di database. */
+let sessionCounter = 0;
+
 function readCounter(): number {
+  if (isApiMode()) return sessionCounter;
+
   try {
     const value = Number(window.localStorage.getItem(PO_COUNTER_KEY));
 
@@ -49,6 +55,12 @@ export function nextBonSequence(orders: PurchaseOrderDetail[]): number {
 
 /** Tandai urutan ini sudah terpakai; panggil setelah PO baru disimpan. */
 export function commitBonSequence(sequence: number): void {
+  if (isApiMode()) {
+    sessionCounter = sequence;
+
+    return;
+  }
+
   try {
     window.localStorage.setItem(PO_COUNTER_KEY, String(sequence));
   } catch {

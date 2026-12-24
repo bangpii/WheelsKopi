@@ -21,12 +21,13 @@ import { useModalDraft } from "@/lib/use-modal-draft";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const PAGE_SIZE = 8;
-import { saveTenantBrand } from "@/lib/tenant-brand";
 import {
   slugifyTenantId,
   loginPathFor,
   tenantIdFromUrlName,
   tenantFromStore,
+  isGenericTenantHost,
+  tenantOrigin,
 } from "@/lib/tenant";
 import {
   buildTenantPalette,
@@ -335,19 +336,6 @@ export default function StoresPage() {
 
       setStores(stores.map((s) => s.id === editingStore.id ? updatedStore : s));
 
-      const updatedTenant = tenantFromStore(updatedStore);
-
-      if (
-        currentTenant.kind === "cabang" &&
-        updatedTenant.id === currentTenant.id
-      ) {
-        saveTenantBrand(updatedTenant.id, {
-          name: updatedStore.storeName,
-          subtitle: updatedTenant.subtitle,
-          logo: updatedStore.logoFile,
-          themeColor: updatedStore.themeColor,
-        });
-      }
     } else {
       const suffix = Math.random().toString(36).slice(2, 7).toUpperCase();
 
@@ -594,7 +582,13 @@ export default function StoresPage() {
                       <div className="flex justify-center gap-2">
                         {(() => {
                           const slug = s.tenantId || slugifyTenantId(s.storeName);
-                          return <a href={loginPathFor(slug)} onClick={(e)=>e.stopPropagation()} className="rounded-lg border border-border bg-background px-2 py-2 text-[10px] font-semibold text-foreground hover:bg-muted transition-colors" title="URL login cabang">{loginPathFor(slug)}</a>;
+                          // Login cabang harus dibuka di alamat cabang itu sendiri,
+                          // bukan di alamat website yang sedang dipakai.
+                          const { protocol, hostname, port } = window.location;
+                          const origin = isGenericTenantHost(hostname)
+                            ? null
+                            : tenantOrigin(tenant, protocol, hostname, port);
+                          return <a href={`${origin ?? ""}${loginPathFor(slug)}`} onClick={(e)=>e.stopPropagation()} className="rounded-lg border border-border bg-background px-2 py-2 text-[10px] font-semibold text-foreground hover:bg-muted transition-colors" title="URL login cabang">{loginPathFor(slug)}</a>;
                         })()}
                         {can("store", "edit") && (
                           <button onClick={() => handleEditClick(s)} className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90 transition-colors" title="Edit"><Edit className="size-4" /></button>

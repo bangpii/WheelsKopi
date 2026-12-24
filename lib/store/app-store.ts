@@ -316,7 +316,10 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     const next = dedupeStrings(rawNext);
     set({ roles: next });
     if (isApiMode() && getAccessToken()) {
-      void syncRolesDiff(prev, next, get().rolePermissions);
+      // Muat ulang dari database supaya daftar role sama dengan isi server.
+      void syncRolesDiff(prev, next, get().rolePermissions).finally(() =>
+        get().refreshFromEvent("roles"),
+      );
     }
   },
 
@@ -326,7 +329,9 @@ export const useAppStore = create<AppStoreState>((set, get) => {
     const next = dedupeRolePermissions(rawNext);
     set({ rolePermissions: next });
     if (isApiMode() && getAccessToken()) {
-      void syncRolePermissionsDiff(prev, next);
+      void syncRolePermissionsDiff(prev, next).catch(() =>
+        get().refreshFromEvent("roles"),
+      );
     }
   },
 

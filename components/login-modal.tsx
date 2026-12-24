@@ -31,6 +31,7 @@ import {
 import type { AuthResult as ApiAuthResult } from "@/lib/api";
 import type { UserRecord } from "@/lib/master-data";
 import { useTenant } from "@/lib/use-tenant";
+import { usernameFromEmail } from "@/lib/username";
 import { buildTenantPalette } from "@/lib/tenant-theme";
 
 interface LoginModalProps {
@@ -286,7 +287,14 @@ export function LoginModal({ users }: LoginModalProps) {
                     autoFocus={!isSetup}
                     value={email}
                     onChange={(event) => {
-                      setEmail(event.target.value);
+                      const nextEmail = event.target.value;
+
+                      // Saat daftar, username mengikuti email selama belum diubah manual.
+                      if (isSetup && (!username || username === usernameFromEmail(email))) {
+                        setUsername(usernameFromEmail(nextEmail));
+                      }
+
+                      setEmail(nextEmail);
                       setError("");
                     }}
                     placeholder="nama@wheelskopi.com"

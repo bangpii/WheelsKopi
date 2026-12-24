@@ -42,6 +42,8 @@ export interface TransactionLine {
 
 export interface Transaction {
   id: string;
+  /** Id unik baris; `id` (Nomor Bon) bisa sama antar cabang. */
+  uid?: string;
   customer: string;
   items: number;
   total: number;

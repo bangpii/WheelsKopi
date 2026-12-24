@@ -1,5 +1,6 @@
 "use client";
 
+import { isApiMode } from "@/lib/api";
 import { useState } from "react";
 import { CalendarDays, RotateCcw, Trash2 } from "lucide-react"; // Tambahkan Trash2
 import { AppShell } from "@/components/app-shell";
@@ -23,8 +24,10 @@ export default function DashboardPage() {
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
 
+  // Tombol ini hanya menghapus isi browser. Pada mode API data ada di database,
+  // jadi tombolnya disembunyikan.
   const canResetData =
-    currentUser.role === ADMIN_ROLE && tenant.kind === "pusat";
+    !isApiMode() && currentUser.role === ADMIN_ROLE && tenant.kind === "pusat";
 
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
@@ -64,7 +67,7 @@ export default function DashboardPage() {
         >
           <div>
             <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">
-              WheelsKopi {currentUser.role || "Admin"}
+              {tenant.name} {currentUser.role || "Admin"}
             </p>
             <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl lg:text-4xl">
               Dashboard {currentUser.role || "Pengguna"}
@@ -213,7 +216,7 @@ export default function DashboardPage() {
           id="laporan"
           className="py-4 text-center text-xs text-muted-foreground"
         >
-          © 2026 WheelsKopi. Sistem ERP Ban, Velg &amp; Aksesoris.
+          © 2026 {tenant.name}. Sistem ERP Ban, Velg &amp; Aksesoris.
         </section>
       </div>
     </AppShell>

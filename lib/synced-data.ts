@@ -119,6 +119,7 @@ export function selloutToTransaction(row: SelloutRecord): Transaction {
 
   return {
     id: row.number,
+    uid: row.id,
     customer: row.customer,
     items,
     total: row.total,

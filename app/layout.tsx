@@ -24,7 +24,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "WheelsKopi | ERP Dashboard",
+  // Nama toko dipasang di browser oleh TenantTheme.
+  title: "ERP Dashboard",
   description:
     "Sistem ERP WheelsKopi untuk manajemen stok ban, penjualan, transaksi, pelanggan, dan supplier.",
   icons: {

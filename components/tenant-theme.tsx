@@ -40,5 +40,42 @@ export function TenantTheme() {
     };
   }, [themeColor]);
 
+  const title = `${tenant.name} | ERP Dashboard`;
+  const icon = tenant.logo || "/logo.png";
+
+  // Judul tab dan ikon browser mengikuti nama serta logo toko. Next bisa
+  // menulis ulang <head> saat pindah halaman, jadi perubahan diawasi.
+  useEffect(() => {
+    const apply = () => {
+      if (document.title !== title) document.title = title;
+
+      const links = document.querySelectorAll<HTMLLinkElement>(
+        'link[rel~="icon"], link[rel="apple-touch-icon"]',
+      );
+
+      for (const link of links) {
+        if (link.getAttribute("href") === icon) continue;
+
+        link.removeAttribute("type");
+        link.removeAttribute("sizes");
+        link.setAttribute("href", icon);
+      }
+    };
+
+    apply();
+
+    const observer = new MutationObserver(apply);
+
+    observer.observe(document.head, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["href"],
+    });
+
+    return () => observer.disconnect();
+  }, [title, icon]);
+
   return null;
 }

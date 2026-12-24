@@ -164,7 +164,7 @@ export function GlobalSearch() {
     }));
 
     const transactionResults = transactions.map((item) => ({
-      id: `trx-${item.id}`,
+      id: `trx-${item.uid ?? item.id}`,
       group: "Transaksi",
       title: item.id,
       subtitle: `${item.customer} · ${item.status}`,
@@ -346,7 +346,7 @@ export function NotificationBell() {
     const pending = transactions
       .filter((item) => item.status === "Proses")
       .map((item) => ({
-        id: `trx-${item.id}`,
+        id: `trx-${item.uid ?? item.id}`,
         title: "Transaksi belum selesai",
         detail: `${item.id} · ${item.customer}`,
         href: "/transaction/sellout",

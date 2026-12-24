@@ -26,6 +26,7 @@ import { useTenant } from "@/lib/use-tenant";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { DIVISION_LABEL, type RoleDivision, type UserRecord as User } from "@/lib/master-data";
 import { useClientMounted } from "@/lib/use-client-mounted";
+import { usernameFromEmail } from "@/lib/username";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 interface UserFormData {
@@ -210,6 +211,24 @@ export default function UsersPage() {
       gajiPokok: "0",
       periodeGaji: "Bulanan",
       hariGajian: "25",
+    });
+  };
+
+  // User baru: username mengikuti email selama belum diubah manual.
+  const handleEmailChange = (email: string) => {
+    const taken = users.map((user) => user.username);
+
+    setFormData((current) => {
+      const follows =
+        !editingUser &&
+        (current.username === "" ||
+          current.username === usernameFromEmail(current.email, taken));
+
+      return {
+        ...current,
+        email,
+        username: follows ? usernameFromEmail(email, taken) : current.username,
+      };
     });
   };
 
@@ -760,7 +779,7 @@ export default function UsersPage() {
                     </label>
                     <label className="block">
                       <span className="mb-1.5 block text-sm font-medium text-foreground">E-mail <span className="text-primary">*</span></span>
-                      <input required type="email" value={formData.email} onChange={(e) => setFormData({ ...formData, email: e.target.value })} className="field-input w-full px-3 py-2.5" placeholder="nama@email.com" />
+                      <input required type="email" value={formData.email} onChange={(e) => handleEmailChange(e.target.value)} className="field-input w-full px-3 py-2.5" placeholder="nama@email.com" />
                     </label>
                     <label className="block sm:col-span-2">
                       <span className="mb-1.5 block text-sm font-medium text-foreground">No. Telepon <span className="text-primary">*</span></span>

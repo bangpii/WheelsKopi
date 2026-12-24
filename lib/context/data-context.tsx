@@ -43,6 +43,7 @@ import { getAccessToken, getWebSocketUrl, isApiMode } from "@/lib/api";
 import { type SyncSliceName } from "@/lib/api-sync";
 import { useAppStore } from "@/lib/store/app-store";
 import { slugifyTenantId } from "@/lib/tenant";
+import { useClientMounted } from "@/lib/use-client-mounted";
 import type {
   CommunityRecord,
   LibraryCarRecord,
@@ -1350,13 +1351,26 @@ export function DataProvider({ children }: { children: ReactNode }) {
     clientPurchaseOrders &&
     clientReceipts;
 
+  const storeNameIndexRef = useRef(new Map<string, string>());
+
   /* Sinkron rename store: nama store berubah -> semua data yang memakainya ikut berubah */
   useEffect(() => {
     if (!hydrated) return;
 
-    const renames = collectStoreRenames(stores, readStoreNameIndex());
+    // Mode API: nama lama diingat di memori saja (bukan cache browser), supaya
+    // data usang di browser tidak pernah menulis ulang data di database.
+    let renames: Map<string, string>;
 
-    writeStoreNameIndex(stores);
+    if (apiMode) {
+      renames = collectStoreRenames(stores, storeNameIndexRef.current);
+
+      for (const store of stores) {
+        storeNameIndexRef.current.set(store.id, store.storeName);
+      }
+    } else {
+      renames = collectStoreRenames(stores, readStoreNameIndex());
+      writeStoreNameIndex(stores);
+    }
 
     if (renames.size === 0) return;
 
@@ -1431,8 +1445,9 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }),
     );
 
-    renameDailyOpsStores(renames);
+    if (!apiMode) renameDailyOpsStores(renames);
   }, [
+    apiMode,
     hydrated,
     stores,
     setUsers,
@@ -1617,10 +1632,44 @@ export function DataProvider({ children }: { children: ReactNode }) {
 
 export function useData() {
   const context = useContext(DataContext);
+  const mounted = useClientMounted();
 
   if (!context) {
     throw new Error("useData harus digunakan di dalam DataProvider");
   }
 
-  return context;
+  // Mode API: HTML dari server selalu kosong, sedangkan store di browser bisa
+  // sudah terisi saat bagian halaman ini baru di-hydrate. Render pertama harus
+  // sama dengan server agar tidak "Hydration failed".
+  return useMemo<GlobalData>(() => {
+    if (mounted || !isApiMode()) return context;
+
+    return {
+      ...context,
+      stockItems: [],
+      transactions: [],
+      kpis: EMPTY_KPIS,
+      customers: EMPTY_CUSTOMERS,
+      suppliers: EMPTY_SUPPLIERS,
+      products: EMPTY_PRODUCTS,
+      roles: EMPTY_ROLES,
+      rolePermissions: EMPTY_ROLE_PERMISSIONS,
+      users: EMPTY_USERS,
+      sellouts: EMPTY_SELLOUTS,
+      movements: EMPTY_MOVEMENTS,
+      dailySpends: EMPTY_DAILY_SPENDS,
+      trades: EMPTY_TRADES,
+      financeStores: EMPTY_FINANCE_STORES,
+      stores: EMPTY_STORES,
+      storeNames: [],
+      payments: EMPTY_PAYMENTS,
+      services: EMPTY_SERVICES,
+      libraryCars: EMPTY_LIBRARY_CARS,
+      communities: EMPTY_COMMUNITIES,
+      discounts: EMPTY_DISCOUNTS,
+      purchaseOrders: EMPTY_PURCHASE_ORDERS,
+      receipts: EMPTY_RECEIPTS,
+      hydrated: false,
+    };
+  }, [context, mounted]);
 }

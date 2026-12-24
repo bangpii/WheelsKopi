@@ -158,6 +158,19 @@ export function readSessionRaw(): string {
   }
 }
 
+/** Email pemilik access token; string kosong bila tidak bisa dibaca. */
+function tokenEmail(token: string): string {
+  try {
+    const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+    // SAFETY: payload JWT dari backend sendiri; hanya dipakai untuk pencocokan di UI.
+    const claims = JSON.parse(atob(payload)) as { email?: string };
+
+    return (claims.email ?? "").trim().toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
 export function isValidSession(raw: string): boolean {
   if (!raw) {
     return false;
@@ -171,7 +184,16 @@ export function isValidSession(raw: string): boolean {
     // SAFETY: the value is written by saveSession(); every field is optional here.
     const session = JSON.parse(raw) as { email?: string };
 
-    return Boolean(session.email);
+    if (!session.email) return false;
+
+    if (isApiMode()) {
+      const owner = tokenEmail(getAccessToken());
+
+      // Identitas sesi dan token milik akun berbeda: minta login ulang.
+      if (owner && owner !== session.email.trim().toLowerCase()) return false;
+    }
+
+    return true;
   } catch {
     return false;
   }

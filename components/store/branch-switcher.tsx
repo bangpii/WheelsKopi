@@ -3,28 +3,23 @@
 import { useEffect, useState } from "react";
 import { TriangleAlert } from "lucide-react";
 import { RadarErrorPage } from "@/components/error/radar-error";
-import { useCurrentUser } from "@/lib/use-current-user";
 import { useIsAdministrator } from "@/lib/permissions";
 import { isGenericTenantHost, tenantOrigin } from "@/lib/tenant";
 import type { Tenant, TenantId } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
 
-interface IssueResponse {
-  message?: string;
-  token?: string;
-}
-
 /**
- * Logika perpindahan website cabang untuk Administrator/Owner.
- * Token handoff diterbitkan lewat /api/handoff lalu sesi dipulihkan di /handoff.
+ * Perpindahan website cabang untuk Administrator/Owner.
+ *
+ * Setiap website punya sesi login sendiri. Membuka cabang hanya berpindah
+ * alamat: akun yang sedang login di website ini TIDAK dibawa ke sana. Bila
+ * website tujuan belum punya sesi, AuthGate di sana menampilkan halaman login.
  */
 export function useTenantHandoff() {
   const isAdministrator = useIsAdministrator();
   const currentTenant = useTenant();
-  const user = useCurrentUser();
   const [openingId, setOpeningId] = useState<TenantId | null>(null);
   const [unavailable, setUnavailable] = useState<Tenant | null>(null);
-  const [error, setError] = useState("");
 
   useEffect(() => {
     if (!unavailable) return;
@@ -42,18 +37,10 @@ export function useTenantHandoff() {
     };
   }, [unavailable]);
 
-  const openTenant = async (tenant: Tenant) => {
-    setError("");
-
+  const openTenant = (tenant: Tenant) => {
     if (!isAdministrator) return;
 
     if (tenant.id === currentTenant.id) return;
-
-    if (tenant.status !== "live") {
-      setUnavailable(tenant);
-
-      return;
-    }
 
     const { protocol, hostname, port } = window.location;
     const origin = tenantOrigin(tenant, protocol, hostname, port);
@@ -66,55 +53,22 @@ export function useTenantHandoff() {
 
     setOpeningId(tenant.id);
 
-    try {
-      const response = await fetch("/api/handoff", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          target: tenant.id,
-          source: currentTenant.id,
-          email: user.email,
-          name: user.name,
-          role: user.role,
-          brand: {
-            name: tenant.name,
-            subtitle: tenant.subtitle,
-            logo: tenant.logo,
-            themeColor: tenant.themeColor,
-          },
-        }),
-      });
+    const target = new URL("/", origin);
 
-      const data: IssueResponse = await response.json();
-
-      if (!response.ok || !data.token) {
-        setError(data.message ?? "Gagal membuka website cabang.");
-        setOpeningId(null);
-
-        return;
-      }
-
-      const handoff = new URL("/handoff", origin);
-
-      if (isGenericTenantHost(hostname)) {
-        handoff.searchParams.set("tenant", tenant.id);
-      }
-
-      handoff.hash = `token=${data.token}`;
-
-      // Pindah ke domain lain (bukan route internal), jadi bukan router.push.
-      window.location.assign(handoff.toString());
-    } catch {
-      setError("Tidak dapat terhubung ke server. Coba lagi.");
-      setOpeningId(null);
+    // Host umum (Vercel/ngrok) tidak punya subdomain cabang.
+    if (isGenericTenantHost(hostname)) {
+      target.searchParams.set("tenant", tenant.id);
     }
+
+    // Pindah ke domain lain (bukan route internal), jadi bukan router.push.
+    window.location.assign(target.toString());
   };
 
   return {
     currentTenant,
     openingId,
     unavailable,
-    error,
+    error: "",
     openTenant,
     setUnavailable,
   };

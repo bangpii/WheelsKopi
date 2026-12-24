@@ -29,6 +29,7 @@ import {
   useFormStores,
   useShowBranchFilter,
 } from "@/lib/use-branch-options";
+import { isVelgProduct } from "@/lib/sales-account";
 import { usePriceApproval } from "@/components/sellout/price-approval";
 import { useAppStore } from "@/lib/store/app-store";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -1078,6 +1079,11 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                           <span className="mr-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase">{itemKindOf(item)}</span>
                           {item.name} x{item.qty} —{" "}
                           {rupiah.format(item.qty * item.price)}
+                          {itemKindOf(item) === "barang" && (
+                            <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold">
+                              {isVelgProduct(products.find((p) => p.id === item.productId)) ? "CV Koko Wheels (OCBC)" : "BCA"}
+                            </span>
+                          )}
                         </span>
                         <button
                           type="button"

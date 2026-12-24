@@ -11,6 +11,7 @@ import {
   Wallet,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { AccountSummary } from "@/components/report/account-summary";
 import { useData } from "@/lib/context/data-context";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
@@ -108,6 +109,8 @@ export default function ReportProfitPage() {
             </label>
           )}
         </header>
+
+        <AccountSummary sellouts={filteredSellouts} products={products} store={selectedStore} />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <div className="surface flex items-center gap-4 p-5">

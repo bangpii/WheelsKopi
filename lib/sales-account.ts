@@ -2,7 +2,7 @@
 // tidak mengubah stok, harga, metode pembayaran, atau Debit/Kredit.
 import type { DistribusiItem } from "./distribusi-data";
 
-export const SALES_ACCOUNTS = ["BCA", "CV Koko Wheels (OCBC)", "Jasa (belum dibagi)"] as const;
+export const SALES_ACCOUNTS = ["BCA", "CV Koko Wheels (OCBC)", "Cash (Jasa)"] as const;
 
 export type SalesAccount = (typeof SALES_ACCOUNTS)[number];
 

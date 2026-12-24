@@ -474,3 +474,23 @@ export async function postPriceApproval(body: Record<string, unknown>): Promise<
   });
   return res.needed ?? [];
 }
+
+export interface AccountCapital {
+  store: string;
+  account: string;
+  amount: number;
+}
+
+/** Modal disetor per akun (hanya Owner). */
+export async function getAccountCapitals(): Promise<AccountCapital[]> {
+  const res = await fetchJson<{ items: AccountCapital[] }>("/api/v1/account-capitals");
+  return res.items ?? [];
+}
+
+export async function putAccountCapital(entry: AccountCapital): Promise<void> {
+  await fetchJson("/api/v1/account-capitals", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(entry),
+  });
+}

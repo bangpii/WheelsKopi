@@ -6,6 +6,7 @@ import type { SelloutRecord } from "@/lib/transaction-data";
 import { rupiah } from "@/lib/dashboard-data";
 import { OWNER_ROLE } from "@/lib/auth";
 import { useCurrentUser } from "@/lib/use-current-user";
+import { getAccountCapitals, isApiMode, putAccountCapital } from "@/lib/api";
 import { accountOf, SALES_ACCOUNTS, type SalesAccount } from "@/lib/sales-account";
 
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -34,22 +35,43 @@ export function AccountSummary({
   const [account, setAccount] = useState<"Semua" | SalesAccount>("Semua");
   const [capital, setCapital] = useState<Record<string, number>>({});
 
-  // Modal disimpan per toko, hanya di browser ini.
-  useEffect(() => {
-    try {
-      setCapital(JSON.parse(localStorage.getItem(CAPITAL_KEY) ?? "{}"));
-    } catch {
-      setCapital({});
-    }
-  }, []);
+  const [draft, setDraft] = useState<Record<string, number>>({});
+  const [status, setStatus] = useState<Record<string, string>>({});
 
-  const saveCapital = (key: string, value: number) => {
-    const next = { ...capital, [key]: value };
-    setCapital(next);
+  // Modal disetor disimpan di database (mode static: di browser).
+  useEffect(() => {
+    if (!isOwner) return;
+    const load = isApiMode()
+      ? getAccountCapitals().then((items) =>
+          Object.fromEntries(items.map((i) => [`${i.store}|${i.account}`, i.amount])),
+        )
+      : Promise.resolve().then(
+          () => JSON.parse(localStorage.getItem(CAPITAL_KEY) ?? "{}") as Record<string, number>,
+        );
+    load
+      .then(setCapital)
+      .catch(() => setStatus(Object.fromEntries(SALES_ACCOUNTS.map((name) => [`${store}|${name}`, "Gagal memuat modal tersimpan."]))));
+  }, [isOwner, store]);
+
+  const saveCapital = async (name: SalesAccount) => {
+    const key = `${store}|${name}`;
+    const value = draft[key];
+    if (value === undefined) return;
     try {
-      localStorage.setItem(CAPITAL_KEY, JSON.stringify(next));
+      if (isApiMode()) {
+        await putAccountCapital({ store, account: name, amount: value });
+      } else {
+        localStorage.setItem(CAPITAL_KEY, JSON.stringify({ ...capital, [key]: value }));
+      }
+      setCapital((current) => ({ ...current, [key]: value }));
+      setDraft((current) => {
+        const next = { ...current };
+        delete next[key];
+        return next;
+      });
+      setStatus((current) => ({ ...current, [key]: "Tersimpan." }));
     } catch {
-      // Penyimpanan browser diblokir: nilai hanya berlaku sampai halaman ditutup.
+      setStatus((current) => ({ ...current, [key]: "Gagal menyimpan. Coba lagi." }));
     }
   };
 
@@ -91,6 +113,8 @@ export function AccountSummary({
 
   const years = Array.from(new Set(Array.from(months.keys(), (key) => key.slice(0, 4)))).sort().reverse();
   const shownAccounts = SALES_ACCOUNTS.filter((name) => account === "Semua" || name === account);
+  // Kartu hanya untuk rekening; jasa cukup tampil di tabel.
+  const cardAccounts = shownAccounts.filter((name) => name !== SALES_ACCOUNTS[2]);
   const rows = Array.from(months.entries())
     .filter(([key]) => (year === "Semua" || key.startsWith(year)) && (month === "Semua" || key.slice(5, 7) === month))
     .sort(([a], [b]) => b.localeCompare(a));
@@ -106,7 +130,7 @@ export function AccountSummary({
         <div>
           <h2 className="font-display text-base font-semibold tracking-tight">Omzet & Untung/Rugi per Akun</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Velg masuk CV Koko Wheels (OCBC), barang lain masuk BCA. Untung = omzet - Harga Modal (belum dikurangi biaya).
+            Velg masuk CV Koko Wheels (OCBC), barang lain masuk BCA, jasa masuk Cash (Jasa). Untung = omzet - Harga Modal (belum dikurangi biaya).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -125,12 +149,13 @@ export function AccountSummary({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-3">
-        {shownAccounts.map((name) => {
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        {cardAccounts.map((name) => {
           const total = totalOf(name);
           const profit = total.revenue - total.cogs;
           const key = `${store}|${name}`;
           const modal = capital[key] ?? 0;
+          const input = draft[key] ?? modal;
           const allProfit = lifetime[name].revenue - lifetime[name].cogs;
           return (
             <div key={name} className="rounded-xl border border-border p-4 text-sm">
@@ -140,19 +165,34 @@ export function AccountSummary({
               <p className={`mt-1 font-semibold ${profitClass(profit)}`}>
                 {profit < 0 ? "Rugi" : "Untung"}: {rupiah.format(Math.abs(profit))}
               </p>
-              {isOwner && name !== SALES_ACCOUNTS[2] && (
+              {isOwner && (
                 <div className="mt-3 border-t border-border pt-3">
-                  <label className="text-xs text-muted-foreground">
-                    Modal toko (hanya Owner)
+                  <label className="text-xs text-muted-foreground" htmlFor={`modal-${key}`}>
+                    Modal disetor (hanya Owner)
+                  </label>
+                  <div className="mt-1 flex gap-2">
                     <input
+                      id={`modal-${key}`}
                       type="number"
                       min={0}
-                      value={modal || ""}
-                      onChange={(e) => saveCapital(key, Number(e.target.value) || 0)}
-                      className="mt-1 w-full rounded-xl border border-border bg-background/70 px-3 py-2 text-sm"
+                      value={input || ""}
+                      onChange={(e) => {
+                        setDraft((current) => ({ ...current, [key]: Math.max(0, Number(e.target.value) || 0) }));
+                        setStatus((current) => ({ ...current, [key]: "" }));
+                      }}
+                      className="w-full rounded-xl border border-border bg-background/70 px-3 py-2 text-sm"
                       placeholder="0"
                     />
-                  </label>
+                    <button
+                      type="button"
+                      onClick={() => saveCapital(name)}
+                      disabled={draft[key] === undefined}
+                      className="rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                    >
+                      Simpan
+                    </button>
+                  </div>
+                  {status[key] && <p className="mt-1 text-xs text-muted-foreground" role="status">{status[key]}</p>}
                   {modal > 0 && (
                     <p className="mt-1 text-xs text-muted-foreground">
                       Modal {rupiah.format(modal)} · untung semua periode {rupiah.format(allProfit)} ({((allProfit / modal) * 100).toFixed(1)}% dari modal)

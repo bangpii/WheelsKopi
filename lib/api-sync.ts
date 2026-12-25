@@ -2,6 +2,8 @@
 
 import { ApiError, fetchJson } from "@/lib/api";
 import { splitCarText } from "@/lib/car-catalog";
+import { parseDisplayDate } from "@/lib/display-date";
+import { ledgerFromRecord, ledgerTotals } from "@/lib/finance-store";
 import type { Product } from "@/lib/context/data-context";
 import type { DistribusiCategory, DistribusiPayment } from "@/lib/distribusi-data";
 import type {
@@ -160,6 +162,7 @@ export function mapServiceFromApi(row: RawRecord): ServiceRecord {
     id: str(row.id),
     name: str(row.name),
     serviceValue: num(row.service_value ?? row.serviceValue),
+    mechanicBonus: num(row.mechanic_bonus),
     createdAt: dateSlice(row.created_at),
     history: [],
   };
@@ -421,6 +424,9 @@ export function mapSelloutFromApi(row: RawRecord): SelloutRecord {
       price: num(it.price),
       kind: (str(it.item_kind) === "jasa" ? "jasa" : "barang") as "jasa" | "barang",
       note: str(it.note) || undefined,
+      mechanicId: str(it.mechanic_id) || undefined,
+      mechanicName: str(it.mechanic_name) || undefined,
+      bonus: num(it.bonus) || undefined,
     })),
     ...arr(row.services).map((it) => ({
       productId: str(it.service_id ?? it.productId),
@@ -501,6 +507,7 @@ export function mapDailySpendFromApi(row: RawRecord): DailySpendItemRecord {
   const statusRaw = str(row.status, "Pending");
   return {
     id: str(row.id),
+    number: str(row.number) || undefined,
     date: dateSlice(row.spend_date ?? row.created_at),
     dateISO: dateSlice(row.spend_date ?? row.created_at),
     store: str(row.store_name ?? row.store),
@@ -508,6 +515,7 @@ export function mapDailySpendFromApi(row: RawRecord): DailySpendItemRecord {
     amount: num(row.amount),
     spooring: num(row.spooring),
     salary: num(row.salary),
+    employeeId: str(row.employee_id) || undefined,
     employeeName: str(row.employee_name) || undefined,
     salaryPeriod: str(row.salary_period) || undefined,
     salaryPeriodType:
@@ -1040,7 +1048,7 @@ function buildPayload(
     }
     case "services": {
       const sv = item as ServiceRecord;
-      return { name: sv.name, service_value: sv.serviceValue, status: "Aktif" };
+      return { name: sv.name, service_value: sv.serviceValue, mechanic_bonus: sv.mechanicBonus ?? 0, status: "Aktif" };
     }
     case "libraryCars": {
       const lc = item as LibraryCarRecord;
@@ -1201,6 +1209,8 @@ function buildPayload(
           qty: it.qty,
           price: it.price,
           item_kind: it.kind ?? "barang",
+          mechanic_id: it.mechanicId ?? "",
+          mechanic_name: it.mechanicName ?? "",
           note: it.note ?? "",
         })),
       };
@@ -1233,6 +1243,8 @@ function buildPayload(
       const ds = item as DailySpendItemRecord;
       return {
         store_id: storeIdByName(stores, ds.store),
+        number: ds.number ?? "",
+        employee_id: ds.employeeId ?? "",
         spend_date: ds.dateISO ?? "",
         description: ds.description,
         amount: ds.amount,
@@ -1250,11 +1262,12 @@ function buildPayload(
       const f = item as FinanceStoreDayRecord;
       return {
         store_id: storeIdByName(stores, f.store),
+        day_date: parseDisplayDate(f.date),
         payments: f.payments,
         purchases: f.purchases,
         sales: f.sales,
         spends: f.spends,
-        adjustments: f.snapshot?.adjustments ?? 0,
+        adjustments: ledgerTotals(ledgerFromRecord(f)).adjustments,
         remainder: f.remainder,
         status: f.status,
       };

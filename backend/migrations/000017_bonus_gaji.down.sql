@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS salary_deductions;
+ALTER TABLE IF EXISTS daily_spends DROP COLUMN IF EXISTS finance_posted;
+ALTER TABLE IF EXISTS sellout_items DROP COLUMN IF EXISTS bonus, DROP COLUMN IF EXISTS mechanic_name, DROP COLUMN IF EXISTS mechanic_id;
+ALTER TABLE IF EXISTS services DROP COLUMN IF EXISTS mechanic_bonus;

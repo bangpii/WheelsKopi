@@ -466,6 +466,7 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		note      string
 	}
 	lines := make([]line, 0, len(items))
+	mechanics := []mechanicLine{}
 	for index, item := range items {
 		name := firstNonEmpty(pick(item, "name", "namaBarang"), "Item "+itoa(index+1))
 		productID := asString(item["product_id"])
@@ -498,6 +499,9 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		lines = append(lines, line{productID, name, qty, price, discount, total, kind, asString(item["note"])})
+		if kind == "jasa" {
+			mechanics = append(mechanics, mechanicLine{name: name, qty: qty, price: price, id: asString(item["mechanic_id"]), mechanic: asString(item["mechanic_name"])})
+		}
 	}
 	serviceSubtotal := 0.0
 	for _, item := range services {
@@ -560,10 +564,15 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		name := firstNonEmpty(pick(item, "name", "namaJasa"), "Jasa")
 		_, err := tx.Exec(r.Context(), `INSERT INTO sellout_items (sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note) VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 0, $6, 'jasa', NULLIF($7,''))`,
 			selloutID, asString(item["product_id"]), name, qty, price, price*float64(qty), asString(item["note"]))
+		mechanics = append(mechanics, mechanicLine{name: name, qty: qty, price: price, id: asString(item["mechanic_id"]), mechanic: asString(item["mechanic_name"])})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 			return
 		}
+	}
+	if err := assignMechanics(r.Context(), tx, selloutID, mechanics); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "commit_failed", err.Error())

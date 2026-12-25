@@ -55,7 +55,9 @@ export function upsertFinanceLedger(
   if (params.entries.length === 0) return records;
 
   const existing = records.find(
-    (row) => row.store === params.store && row.date === params.date,
+    (row) =>
+      row.store === params.store &&
+      (parseDisplayDate(row.date) || row.date) === (parseDisplayDate(params.date) || params.date),
   );
 
   if (existing) {

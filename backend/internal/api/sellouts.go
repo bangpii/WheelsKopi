@@ -98,6 +98,10 @@ type selloutLine struct {
 	Price     float64
 	Kind      string
 	Note      string
+
+	MechanicID   string
+	MechanicName string
+	MechanicSent bool
 }
 
 type selloutState struct {
@@ -308,6 +312,10 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 			Price:     asFloat(firstAny(item, "price", "harga")),
 			Kind:      firstNonEmpty(asString(item["item_kind"]), "barang"),
 			Note:      asString(item["note"]),
+
+			MechanicID:   asString(item["mechanic_id"]),
+			MechanicName: asString(item["mechanic_name"]),
+			MechanicSent: hasAny(item, "mechanic_id"),
 		})
 	}
 
@@ -477,6 +485,18 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 		}
 		add("subtotal", "?::numeric", subtotal)
 		add("total", "?::numeric", max(subtotal-asFloat(body["discount_amount"]), 0))
+	}
+	// Mekanik ditulis terpisah, sehingga ganti mekanik tidak menggerakkan stok.
+	if len(u.lines) > 0 {
+		mechanics := []mechanicLine{}
+		for _, l := range u.lines {
+			if l.Kind == "jasa" && l.MechanicSent {
+				mechanics = append(mechanics, mechanicLine{name: l.Name, qty: l.Qty, price: l.Price, id: l.MechanicID, mechanic: l.MechanicName})
+			}
+		}
+		if err := assignMechanics(ctx, tx, id, mechanics); err != nil {
+			return false, err
+		}
 	}
 
 	if _, err := tx.Exec(ctx, `UPDATE sellouts SET `+strings.Join(set, ", ")+` WHERE id = $1::uuid`, args...); err != nil {

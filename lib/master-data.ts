@@ -47,6 +47,8 @@ export interface PaymentRecord {
 }
 
 export interface ServiceRecord {
+  /** Bonus mekanik per 1x pengerjaan jasa. */
+  mechanicBonus?: number;
   id: string;
   name: string;
   serviceValue: number;

@@ -94,6 +94,7 @@ const NAV_ITEMS: NavItem[] = [
       { label: "Movement", href: "/transaction/movement", moduleId: "movement" },
       { label: "Daily Spend", href: "/transaction/daily-spend", moduleId: "daily-spend" },
       { label: "Finance Store", href: "/finance-store", moduleId: "finance-store" },
+      { label: "Gaji Karyawan", href: "/payroll", moduleId: "gaji" },
       { label: "Sales Orders", href: "/transaction/sales-orders", moduleId: "sales-order" },
       { label: "Sellout Global", href: "/transaction/sellout-global", moduleId: "sellout-global" },
       {

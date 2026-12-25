@@ -80,6 +80,8 @@ export function ledgerFromRecord(
   push("purchase", record.purchases);
   push("sales", record.sales);
   push("spend", record.spends);
+  // Penyesuaian tidak disimpan sebagai entri: hitung balik dari sisa.
+  push("adjustment", record.remainder - (record.payments - record.purchases - record.spends));
 
   return entries;
 }

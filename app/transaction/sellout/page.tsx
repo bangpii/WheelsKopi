@@ -5,6 +5,7 @@ import { Car, PackageMinus, Pencil, Plus, Search, Trash2, X } from "lucide-react
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
+import { mechanicsOf, usePayroll } from "@/lib/payroll";
 import { useCan } from "@/lib/permissions";
 import { rupiah } from "@/lib/dashboard-data";
 import { closeOnBackdrop } from "@/lib/modal";
@@ -213,6 +214,8 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   const [itemTab, setItemTab] = useState<ItemKind>("barang");
   const [productCategory, setProductCategory] = useState("All");
   const [serviceName, setServiceName] = useState("");
+  const [mechanicId, setMechanicId] = useState("");
+  const { employees } = usePayroll();
   const keepDraft = useRef(false);
 
   const resetForm = () => {
@@ -233,6 +236,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     setItemTab("barang");
     setProductCategory("All");
     setServiceName("");
+    setMechanicId("");
   };
 
   const softClose = () => {
@@ -361,6 +365,18 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     if (service) setPrice(String(service.serviceValue || 0));
   };
 
+  // Mekanik mengikuti toko pada form.
+  const mechanics = mechanicsOf(employees, form.store);
+
+  const setItemMechanic = (index: number, id: string) => {
+    const mechanic = employees.find((employee) => employee.id === id);
+    setItems((current) => current.map((item, i) => {
+      if (i !== index) return item;
+      const rate = services.find((service) => service.name === item.name)?.mechanicBonus ?? 0;
+      return { ...item, mechanicId: mechanic?.id, mechanicName: mechanic?.name, bonus: mechanic ? rate * item.qty : 0 };
+    }));
+  };
+
   const addItem = (kind: ItemKind) => {
     const quantity = Number(qty) || 0;
     if (quantity <= 0) { setError("Qty harus lebih dari 0."); return; }
@@ -389,7 +405,14 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     } else {
       const name = serviceName.trim();
       if (!name) { setError("Isi atau pilih nama jasa."); return; }
-      setItems((current) => [...current, { productId: "", name, qty: quantity, price: Number(price) || 0, kind: "jasa" }]);
+      const bonus = services.find((service) => service.name === name)?.mechanicBonus ?? 0;
+      const mechanic = mechanics.find((employee) => employee.id === mechanicId);
+      if (bonus > 0 && !mechanic) { setError("Pilih mekanik yang mengerjakan jasa ini."); return; }
+      setItems((current) => [...current, {
+        productId: "", name, qty: quantity, price: Number(price) || 0, kind: "jasa",
+        mechanicId: mechanic?.id, mechanicName: mechanic?.name,
+        bonus: mechanic ? bonus * quantity : 0,
+      }]);
       setServiceName("");
     }
     setPrice("0");
@@ -833,7 +856,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                     const shown = row.items.filter(matchesItem);
                     const qtyTotal = shown.reduce((n, i) => n + (i.qty || 0), 0);
                     const namesOf = (kind: ItemKind) =>
-                      shown.filter((i) => itemKindOf(i) === kind).map((i) => i.name).join(", ") || "-";
+                      shown.filter((i) => itemKindOf(i) === kind).map((i) => (i.mechanicName ? `${i.name} (${i.mechanicName})` : i.name)).join(", ") || "-";
                     return (
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={tdClass}>{row.date}</td>
@@ -1044,13 +1067,17 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                     <button type="button" onClick={() => addItem("barang")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Barang</button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_80px_130px_auto]">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_70px_110px_auto]">
                     <div>
                       <input list="daftar-jasa" value={serviceName} onChange={(event) => chooseService(event.target.value)} className={fieldClass} placeholder="Pilih / ketik nama jasa" aria-label="Nama jasa" />
                       <datalist id="daftar-jasa">
                         {services.map((service) => (<option key={service.id} value={service.name} />))}
                       </datalist>
                     </div>
+                    <select value={mechanicId} onChange={(event) => setMechanicId(event.target.value)} className={fieldClass} aria-label="Mekanik">
+                      <option value="">Pilih mekanik</option>
+                      {mechanics.map((employee) => (<option key={employee.id} value={employee.id}>{employee.name}</option>))}
+                    </select>
                     <input type="number" min={1} value={qty} onChange={(event) => { setQty(event.target.value); setForm((current) => ({ ...current, unit: event.target.value })); }} className={fieldClass} placeholder="Qty" aria-label="Qty" />
                     <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" aria-label="Harga" />
                     <button type="button" onClick={() => addItem("jasa")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Jasa</button>
@@ -1085,6 +1112,18 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                             </span>
                           )}
                         </span>
+                        {itemKindOf(item) === "jasa" && (
+                          <span className="ml-auto mr-3 flex items-center gap-2">
+                            <select value={item.mechanicId ?? ""} onChange={(event) => setItemMechanic(index, event.target.value)} className="rounded-lg border border-border bg-background px-2 py-1 text-xs" aria-label={`Mekanik ${item.name}`}>
+                              <option value="">Tanpa mekanik</option>
+                              {item.mechanicId && !mechanics.some((employee) => employee.id === item.mechanicId) && (
+                                <option value={item.mechanicId}>{item.mechanicName}</option>
+                              )}
+                              {mechanics.map((employee) => (<option key={employee.id} value={employee.id}>{employee.name}</option>))}
+                            </select>
+                            {!!item.bonus && <span className="text-xs text-muted-foreground">Bonus {rupiah.format(item.bonus)}</span>}
+                          </span>
+                        )}
                         <button
                           type="button"
                           onClick={() =>

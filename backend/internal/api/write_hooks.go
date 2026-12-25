@@ -38,6 +38,7 @@ var writeRules = []writeRule{
 	{"/daily-spends", "daily-spends", []string{"daily-spend", "daily-spend-global"}},
 	{"/finance-store-days", "finance-days", []string{"finance-store", "daily-spend"}},
 	{"/invoices", "invoices", []string{"invoice"}},
+	{"/payroll", "payroll", []string{"gaji"}},
 }
 
 func matchWriteRule(path string) (writeRule, bool) {

@@ -25,6 +25,7 @@ import (
 var startupMigrations = []string{
 	"000014_role_division.up.sql",
 	"000015_sellout_no_approval.up.sql",
+	"000017_bonus_gaji.up.sql",
 }
 
 var backofficeMu sync.Mutex

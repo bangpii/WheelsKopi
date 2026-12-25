@@ -5,6 +5,10 @@ export interface SelloutItem {
   price: number;
   kind?: "barang" | "jasa";
   note?: string;
+  /** Mekanik yang mengerjakan jasa, dan bonusnya (qty x bonus jasa). */
+  mechanicId?: string;
+  mechanicName?: string;
+  bonus?: number;
 }
 
 export type SelloutStatus =
@@ -63,6 +67,8 @@ export interface MovementRecord {
 
 export interface DailySpendItemRecord {
   id: string;
+  /** Nomor dokumen dari server (Number Daily). */
+  number?: string;
   date: string;
   dateISO?: string;
   store: string;

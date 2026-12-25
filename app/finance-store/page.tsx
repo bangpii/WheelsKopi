@@ -28,6 +28,8 @@ import {
   ledgerFromRecord,
   ledgerTotals,
 } from "@/lib/finance-store";
+import { parseDisplayDate } from "@/lib/display-date";
+import { upsertFinanceLedger } from "@/lib/integration";
 import {
   displayDate,
   todayInputDate,
@@ -101,7 +103,8 @@ export default function FinanceStorePage() {
   const [store, setStore] = useState("Semua Store");
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
-  const [date, setDate] = useState("");
+  // Default hari ini, seperti Sellout. Tombol "Semua tanggal" menampilkan riwayat.
+  const [date, setDate] = useState(() => todayInputDate());
   const [page, setPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
   const [editing, setEditing] = useState<FinanceStoreDayRecord | null>(null);
@@ -113,7 +116,7 @@ export default function FinanceStorePage() {
   const filtered = useMemo(() => {
     return records.filter((row) => {
       const matchStore = store === "Semua Store" || row.store === store;
-      const matchDate = !date || row.date === displayDate(date);
+      const matchDate = !date || parseDisplayDate(row.date) === date;
       return matchStore && matchDate;
     });
   }, [records, store, date]);
@@ -160,7 +163,7 @@ export default function FinanceStorePage() {
     setEditing(row);
     startEdit({
       store: row.store,
-      date: row.date,
+      date: parseDisplayDate(row.date),
       ledger: ledgerFromRecord(row).map((entry) => ({
         ...entry,
         amount: String(entry.amount),
@@ -249,10 +252,25 @@ export default function FinanceStorePage() {
       createdAt: editing?.createdAt ?? new Date().toLocaleDateString("id-ID"),
     };
 
+    // Satu toko + satu tanggal = satu baris. Input baru digabung ke baris hari itu.
+    const sameDay = records.find(
+      (row) => row.id !== editing?.id && row.store === form.store && parseDisplayDate(row.date) === form.date,
+    );
+    if (sameDay && (editing || sameDay.status === "Closed")) {
+      setError(
+        sameDay.status === "Closed"
+          ? "Finance Store tanggal ini sudah ditutup."
+          : "Sudah ada data Finance Store untuk toko dan tanggal ini.",
+      );
+      return;
+    }
+
     update(
       editing
         ? records.map((row) => (row.id === editing.id ? record : row))
-        : [record, ...records],
+        : sameDay
+          ? upsertFinanceLedger(records, { store: form.store, date: record.date, entries: ledger })
+          : [record, ...records],
     );
     discardDraft();
     setIsOpen(false);
@@ -346,7 +364,7 @@ export default function FinanceStorePage() {
                 onClick={() => { setDate(""); setPage(1); }}
                 className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
               >
-                Reset tanggal
+                Semua tanggal
               </button>
             )}
           </div>
@@ -447,7 +465,7 @@ export default function FinanceStorePage() {
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-medium`}>{row.store}</td>
                       <td className={`${tdClass} text-muted-foreground`}>
-                        {row.date}
+                        {displayDate(row.date)}
                       </td>
                       <td className={`${tdClass} text-right font-mono`}>
                         {rupiah.format(row.payments)}
@@ -535,7 +553,7 @@ export default function FinanceStorePage() {
               <div>
                 <p className="font-semibold">Finance Store - {store}</p>
                 <p className="text-muted-foreground">
-                  {date || "Semua tanggal"}
+                  {date ? displayDate(date) : "Semua tanggal"}
                 </p>
               </div>
               <div className="text-right">
@@ -774,7 +792,7 @@ export default function FinanceStorePage() {
             <dl className="space-y-3 text-sm">
               {[
                 ["Store", detail.store],
-                ["Date", detail.date],
+                ["Date", displayDate(detail.date)],
                 ["Payment", rupiah.format(detail.payments)],
                 ["Purchase", rupiah.format(detail.purchases)],
                 ["Sales", rupiah.format(detail.sales)],

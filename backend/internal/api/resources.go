@@ -25,7 +25,7 @@ func (h *Handler) registerResources() {
 	})
 	add(Resource{
 		Name: "services", Table: "services",
-		Fields: []Field{req("name", "name", "text"), f("service_value", "service_value", "numeric"), f("status", "status", "text")},
+		Fields: []Field{req("name", "name", "text"), f("service_value", "service_value", "numeric"), f("mechanic_bonus", "mechanic_bonus", "numeric"), f("status", "status", "text")},
 		Search: []string{"name"}, Order: "created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true,
 	})
 	add(Resource{

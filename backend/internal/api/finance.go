@@ -12,6 +12,7 @@ import (
 )
 
 func (h *Handler) mountFinance(r chi.Router) {
+	h.mountPayroll(r)
 	r.Route("/daily-spends", func(r chi.Router) {
 		r.Get("/", h.handleListDailySpends)
 		r.Post("/", h.handleCreateDailySpend)
@@ -64,142 +65,6 @@ func (h *Handler) handleListDailySpends(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(raw)})
-}
-
-func (h *Handler) handleCreateDailySpend(w http.ResponseWriter, r *http.Request) {
-	pool, claim, body, ok := h.transactionInput(w, r, 2<<20)
-	if !ok {
-		return
-	}
-	tx, err := pool.Begin(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "transaction_failed", err.Error())
-		return
-	}
-	defer tx.Rollback(r.Context())
-	tenantID := tenantFor(claim, body)
-	storeID := firstNonEmpty(asString(body["store_id"]), claim.StoreID)
-	number := firstNonEmpty(asString(body["number"]), asString(body["spend_number"]))
-	if number == "" {
-		number, err = documentNumber(r.Context(), tx, tenantID, "daily_spend", "DS")
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, "number_failed", err.Error())
-			return
-		}
-	}
-	var sectionID string
-	if err := tx.QueryRow(r.Context(), `
-		INSERT INTO daily_spend_sections (store_id, category_id, employee_id, approved_by, created_by)
-		VALUES (NULLIF($1,'')::uuid, NULLIF($2,'')::uuid, NULLIF($3,'')::uuid, NULLIF($4,'')::uuid, NULLIF($5,'')::uuid)
-		RETURNING id`,
-		storeID, asString(body["category_id"]), asString(body["employee_id"]), asString(body["approved_by"]), claim.UserID).Scan(&sectionID); err != nil {
-		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
-		return
-	}
-	amount := asFloat(firstAny(body, "amount", "nominal"))
-	spooring := asFloat(firstAny(body, "spooring"))
-	salary := asFloat(firstAny(body, "salary", "gaji"))
-	total := asFloat(firstAny(body, "total"))
-	if total == 0 {
-		total = amount + spooring + salary
-	}
-	var id string
-	err = tx.QueryRow(r.Context(), `
-		INSERT INTO daily_spends (
-			tenant_id, section_id, number, spend_date, description, amount, spooring, salary,
-			salary_period, salary_period_type, total, status, proof, category, employee_name
-		) VALUES (
-			NULLIF($1,'')::uuid, $2::uuid, $3, COALESCE(NULLIF($4,'')::date, CURRENT_DATE), NULLIF($5,''),
-			$6, $7, $8, NULLIF($9,''), NULLIF($10,''), $11, $12, NULLIF($13,''), NULLIF($14,''), NULLIF($15,'')
-		) RETURNING id`,
-		tenantID, sectionID, number, asString(body["spend_date"]), asString(body["description"]),
-		amount, spooring, salary, asString(body["salary_period"]), asString(body["salary_period_type"]),
-		total, firstNonEmpty(asString(body["status"]), "Pending"), asString(body["proof"]),
-		asString(body["category"]), asString(body["employee_name"])).Scan(&id)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
-		return
-	}
-	if err := tx.Commit(r.Context()); err != nil {
-		writeError(w, http.StatusInternalServerError, "commit_failed", err.Error())
-		return
-	}
-	h.broadcast("daily-spends.created", map[string]string{"id": id})
-	writeJSON(w, http.StatusCreated, map[string]any{"id": id, "number": number})
-}
-
-func (h *Handler) handleUpdateDailySpend(w http.ResponseWriter, r *http.Request) {
-	pool := h.db(r.Context())
-	if pool == nil {
-		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
-		return
-	}
-	id := chi.URLParam(r, "id")
-	var body map[string]any
-	if err := decodeBody(w, r, &body, 2<<20); err != nil {
-		writeError(w, http.StatusBadRequest, "invalid_body", "Body JSON tidak valid.")
-		return
-	}
-	args := []any{id}
-	set := []string{}
-	addText := func(column string, keys ...string) {
-		if value := pick(body, keys...); value != "" {
-			args = append(args, value)
-			set = append(set, column+" = $"+itoa(len(args)))
-		}
-	}
-	addNumber := func(column string, keys ...string) {
-		if hasAny(body, keys...) {
-			args = append(args, asFloat(firstAny(body, keys...)))
-			set = append(set, column+" = $"+itoa(len(args))+"::numeric")
-		}
-	}
-	addText("description", "description")
-	addText("salary_period", "salary_period")
-	addText("salary_period_type", "salary_period_type")
-	addText("status", "status")
-	addText("proof", "proof")
-	addText("category", "category")
-	addText("employee_name", "employee_name")
-	addNumber("amount", "amount", "nominal")
-	addNumber("spooring", "spooring")
-	addNumber("salary", "salary", "gaji")
-	addNumber("total", "total")
-	if date := asString(body["spend_date"]); date != "" {
-		args = append(args, date)
-		set = append(set, "spend_date = $"+itoa(len(args))+"::date")
-	}
-	if len(set) == 0 {
-		writeError(w, http.StatusBadRequest, "validation_error", "Tidak ada field yang diubah.")
-		return
-	}
-	set = append(set, "updated_at = now()")
-	if _, err := pool.Exec(r.Context(), `UPDATE daily_spends SET `+strings.Join(set, ", ")+` WHERE id = $1::uuid`, args...); err != nil {
-		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
-		return
-	}
-	h.broadcast("daily-spends.updated", map[string]string{"id": id})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
-func (h *Handler) handleDeleteDailySpend(w http.ResponseWriter, r *http.Request) {
-	pool := h.db(r.Context())
-	if pool == nil {
-		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
-		return
-	}
-	id := chi.URLParam(r, "id")
-	tag, err := pool.Exec(r.Context(), `DELETE FROM daily_spends WHERE id = $1::uuid`, id)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
-		return
-	}
-	if tag.RowsAffected() == 0 {
-		writeError(w, http.StatusNotFound, "not_found", "Daily spend tidak ditemukan.")
-		return
-	}
-	h.broadcast("daily-spends.deleted", map[string]string{"id": id})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 func (h *Handler) handleListFinanceDays(w http.ResponseWriter, r *http.Request) {
@@ -345,6 +210,10 @@ func (h *Handler) handleUpdateFinanceDay(w http.ResponseWriter, r *http.Request)
 			args = append(args, asFloat(body[column]))
 			set = append(set, column+" = $"+itoa(len(args))+"::numeric")
 		}
+	}
+	if value := asString(body["day_date"]); value != "" {
+		args = append(args, value)
+		set = append(set, "day_date = $"+itoa(len(args))+"::date")
 	}
 	for _, column := range []string{"status", "details", "closed_by_name"} {
 		if value := asString(body[column]); value != "" {

@@ -14,11 +14,12 @@ interface Service {
   id: string;
   name: string;
   serviceValue: number;
+  mechanicBonus?: number;
   createdAt: string;
   history: string[];
 }
 
-const emptyForm = { name: "", serviceValue: "" };
+const emptyForm = { name: "", serviceValue: "", mechanicBonus: "" };
 
 const PAGE_SIZE = 8;
 
@@ -44,7 +45,7 @@ export default function ServicesPage() {
 
   const handleEditClick = (service: Service) => {
     setEditingService(service);
-    startEdit({ name: service.name, serviceValue: service.serviceValue.toString() });
+    startEdit({ name: service.name, serviceValue: service.serviceValue.toString(), mechanicBonus: String(service.mechanicBonus || "") });
     setIsModalOpen(true);
   };
 
@@ -65,17 +66,20 @@ export default function ServicesPage() {
 
       if (editingService.serviceValue !== Number(formData.serviceValue)) changes.push(`Harga: Rp ${editingService.serviceValue.toLocaleString()} -> Rp ${Number(formData.serviceValue).toLocaleString()}`);
 
+      if ((editingService.mechanicBonus ?? 0) !== Number(formData.mechanicBonus)) changes.push(`Bonus: Rp ${(editingService.mechanicBonus ?? 0).toLocaleString()} -> Rp ${Number(formData.mechanicBonus).toLocaleString()}`);
+
       const newHistory = changes.length > 0 
         ? [`[${new Date().toLocaleString()}] Diubah: ${changes.join(", ")}`, ...editingService.history]
         : editingService.history;
 
-      setServices(services.map((s) => s.id === editingService.id ? { ...s, name: formData.name, serviceValue: Number(formData.serviceValue), history: newHistory } : s));
+      setServices(services.map((s) => s.id === editingService.id ? { ...s, name: formData.name, serviceValue: Number(formData.serviceValue), mechanicBonus: Number(formData.mechanicBonus) || 0, history: newHistory } : s));
     } else {
       // --- TAMBAH BARU ---
       const newService: Service = {
         id: Date.now().toString(),
         name: formData.name,
         serviceValue: Number(formData.serviceValue),
+        mechanicBonus: Number(formData.mechanicBonus) || 0,
         createdAt: new Date().toLocaleString(),
         history: ["Dibuat pada " + new Date().toLocaleString()]
       };
@@ -148,6 +152,7 @@ export default function ServicesPage() {
                 <tr>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Name</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Service Value</th>
+                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Bonus Mekanik</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Created At</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
                 </tr>
@@ -160,6 +165,9 @@ export default function ServicesPage() {
                     </td>
                     <td className="px-5 py-4 text-muted-foreground tabular-nums">
                       Rp {s.serviceValue.toLocaleString()}
+                    </td>
+                    <td className="px-5 py-4 text-muted-foreground tabular-nums">
+                      Rp {(s.mechanicBonus ?? 0).toLocaleString()}
                     </td>
                     <td className="px-5 py-4 text-xs text-muted-foreground">{s.createdAt}</td>
                     <td className="px-5 py-4">
@@ -182,7 +190,7 @@ export default function ServicesPage() {
                   </tr>
                 ))}
                 {filteredServices.length === 0 && (
-                  <tr><td colSpan={4} className="px-5 py-12 text-center text-muted-foreground">Belum ada data service. Silakan klik &ldquo;Create&rdquo;.</td></tr>
+                  <tr><td colSpan={5} className="px-5 py-12 text-center text-muted-foreground">Belum ada data service. Silakan klik &ldquo;Create&rdquo;.</td></tr>
                 )}
               </tbody>
             </table>
@@ -212,7 +220,15 @@ export default function ServicesPage() {
                   <input required type="number" value={formData.serviceValue} onChange={(e) => setFormData({...formData, serviceValue: e.target.value})} className="w-full rounded-lg border border-border bg-background pl-10 pr-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="0" />
                 </div>
               </div>
-              
+              <div>
+                <label className="mb-2 block text-sm font-medium text-foreground">Bonus Mekanik (per pengerjaan)</label>
+                <div className="relative">
+                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-medium">Rp</span>
+                  <input type="number" min="0" value={formData.mechanicBonus ?? ""} onChange={(e) => setFormData({...formData, mechanicBonus: e.target.value})} className="w-full rounded-lg border border-border bg-background pl-10 pr-3 py-2 text-foreground focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all" placeholder="0" />
+                </div>
+                <p className="mt-1 text-xs text-muted-foreground">Cth: Spooring 7000, Spooring Balancing 15000. Di luar gaji pokok.</p>
+              </div>
+
               <div className="mt-8 flex justify-end gap-3">
                 <button type="button" onClick={() => { discardDraft(); setIsModalOpen(false); }} className="rounded-lg px-5 py-2.5 text-sm font-medium text-muted-foreground hover:bg-muted transition-colors">Batal</button>
                 <button type="submit" className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-white hover:bg-primary/90 transition-colors shadow-sm">Simpan</button>
@@ -234,6 +250,7 @@ export default function ServicesPage() {
             <div className="mb-6 text-sm bg-muted/30 p-4 rounded-xl border border-border text-foreground space-y-2">
               <p><strong className="text-muted-foreground">Nama:</strong> {viewService.name}</p>
               <p><strong className="text-muted-foreground">Harga:</strong> Rp {viewService.serviceValue.toLocaleString()}</p>
+              <p><strong className="text-muted-foreground">Bonus Mekanik:</strong> Rp {(viewService.mechanicBonus ?? 0).toLocaleString()}</p>
               <p><strong className="text-muted-foreground">Dibuat:</strong> {viewService.createdAt}</p>
             </div>
 

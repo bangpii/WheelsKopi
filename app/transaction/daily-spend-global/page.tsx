@@ -51,7 +51,7 @@ export default function DailySpendGlobalPage() {
     setEditing(row);
     if (draftRowId.current !== row.id) {
       startEdit({
-        number: row.id,
+        number: row.number ?? "",
         date: row.dateISO ?? row.date,
         store: row.store,
         total: row.total,
@@ -88,6 +88,7 @@ export default function DailySpendGlobalPage() {
         row.id === editing.id
           ? {
               ...row,
+              number: form.number.trim() || row.number,
               date: displayDate(form.date),
               dateISO: form.date,
               store: form.store,
@@ -113,9 +114,9 @@ export default function DailySpendGlobalPage() {
           <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">Transaction Global</p>
           <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Daily Spend Global</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Revisi data daily spend yang sudah tercatat. Nomor daily boleh
-            dikosongkan pada revisi. Potongan spooring tetap 30% (akumulasi
-            bulanan = total potongan 30% dari total spooring bulan berjalan).
+            Revisi atau hapus daily spend yang sudah tercatat (data yang sama
+            dengan menu Daily Spend). Perubahan total dan tanggal ikut
+            menyesuaikan Finance Store.
           </p>
         </header>
 
@@ -159,10 +160,13 @@ export default function DailySpendGlobalPage() {
                         <span className="flex size-9 items-center justify-center rounded-xl bg-warning-soft text-warning">
                           <Wallet className="size-4" />
                         </span>
-                        <span className="font-mono font-medium">{row.id}</span>
+                        <span>
+                          <span className="block font-mono font-medium">{row.number || "-"}</span>
+                          <span className="block max-w-[260px] truncate text-xs text-muted-foreground">{row.description}</span>
+                        </span>
                       </div>
                     </td>
-                    <td className={`${tdClass} text-muted-foreground`}>{row.date}</td>
+                    <td className={`${tdClass} text-muted-foreground`}>{displayDate(row.date)}</td>
                     <td className={`${tdClass} font-medium`}>{row.store}</td>
                     <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(row.total)}</td>
                     <td className={tdClass}>
@@ -182,7 +186,7 @@ export default function DailySpendGlobalPage() {
                           </button>
                         )}
                         {can("daily-spend-global", "delete") && (
-                          <button type="button" onClick={() => setRows(rows.filter((entry) => entry.id !== row.id))} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700" title="Hapus">
+                          <button type="button" onClick={() => { if (window.confirm(`Hapus daily spend ${row.number ?? ""} (${rupiah.format(row.total)})?`)) setRows(rows.filter((entry) => entry.id !== row.id)); }} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700" title="Hapus">
                             <Trash2 className="size-4" />
                           </button>
                         )}
@@ -209,7 +213,7 @@ export default function DailySpendGlobalPage() {
             <form onSubmit={handleSave} className="space-y-4">
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Number Daily (opsional)</span>
+                  <span className="font-medium">Number Daily (kosong = tetap)</span>
                   <input value={form.number} onChange={(event) => setForm({ ...form, number: event.target.value })} className={fieldClass} />
                 </label>
                 <label className="space-y-1.5 text-sm">

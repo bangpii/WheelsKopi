@@ -422,6 +422,7 @@ export function mapSelloutFromApi(row: RawRecord): SelloutRecord {
       name: str(it.name ?? it.product_name),
       qty: num(it.qty, 1),
       price: num(it.price),
+      unitCost: num(it.unit_cost) || undefined,
       kind: (str(it.item_kind) === "jasa" ? "jasa" : "barang") as "jasa" | "barang",
       note: str(it.note) || undefined,
       mechanicId: str(it.mechanic_id) || undefined,

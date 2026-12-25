@@ -1,5 +1,5 @@
 import type { DistribusiItem } from "./distribusi-data";
-import type { SelloutRecord } from "./transaction-data";
+import type { SelloutItem, SelloutRecord } from "./transaction-data";
 
 const MONTH_SHORT = [
   "Jan",
@@ -74,7 +74,13 @@ export function dayLabel(value: string): string {
   return `${match[3]} ${MONTH_SHORT[Number(match[2]) - 1]}`;
 }
 
-function categoryOf(product: DistribusiItem | undefined): string {
+export function unitCostOf(item: SelloutItem, product: DistribusiItem | undefined): number {
+  if (item.kind === "jasa") return 0;
+  return item.unitCost || product?.hargaModalAsli || product?.modal1Set || product?.hargaModalToko || 0;
+}
+
+function categoryOf(product: DistribusiItem | undefined, kind?: string): string {
+  if (kind === "jasa") return "Jasa";
   if (!product) {
     return "Lain-lain";
   }
@@ -168,15 +174,11 @@ export function buildReportData(
     for (const item of sellout.items) {
       const product = productMap.get(item.productId);
       const itemRevenue = Math.round(item.qty * item.price * factor);
-      const modal =
-        product?.hargaModalAsli ||
-        product?.modal1Set ||
-        product?.hargaModalToko ||
-        0;
+      const modal = unitCostOf(item, product);
       const itemCogs = Math.round(item.qty * modal);
       const itemProfit = itemRevenue - itemCogs;
-      const categoryName = categoryOf(product);
-      const key = `${item.productId}::${sellout.store}`;
+      const categoryName = categoryOf(product, item.kind);
+      const key = `${item.productId || item.name}::${sellout.store}`;
 
       const row = productRows.get(key) ?? {
         id: key,

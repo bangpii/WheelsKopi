@@ -458,6 +458,12 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 		if err := restoreSelloutLines(ctx, tx, state, oldLines, userID, "Koreksi edit sellout"); err != nil {
 			return false, err
 		}
+		// Simpan modal lama supaya edit bon tidak mengubah untung.
+		var oldCosts []byte
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(json_object_agg(product_id, unit_cost), '{}'::json)
+			FROM sellout_items WHERE sellout_id = $1::uuid AND product_id IS NOT NULL`, id).Scan(&oldCosts); err != nil {
+			return false, err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM sellout_items WHERE sellout_id = $1::uuid`, id); err != nil {
 			return false, err
 		}
@@ -466,9 +472,9 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 			lineTotal := l.Price * float64(l.Qty)
 			subtotal += lineTotal
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO sellout_items (id, sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note)
-				VALUES ($1::uuid, $2::uuid, NULLIF($3,'')::uuid, $4, $5, $6, 0, $7, $8, NULLIF($9,''))`,
-				l.ID, id, l.ProductID, l.Name, l.Qty, l.Price, lineTotal, l.Kind, l.Note); err != nil {
+				INSERT INTO sellout_items (id, sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note, unit_cost)
+				VALUES ($1::uuid, $2::uuid, NULLIF($3,'')::uuid, $4, $5, $6, 0, $7, $8, NULLIF($9,''), ($10::jsonb ->> $3)::numeric)`,
+				l.ID, id, l.ProductID, l.Name, l.Qty, l.Price, lineTotal, l.Kind, l.Note, string(oldCosts)); err != nil {
 				return false, err
 			}
 			if l.ProductID != "" && l.Kind != "jasa" {

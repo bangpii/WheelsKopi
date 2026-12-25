@@ -7,6 +7,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import { OWNER_ROLE } from "@/lib/auth";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { getAccountCapitals, isApiMode, putAccountCapital } from "@/lib/api";
+import { unitCostOf } from "@/lib/report-data";
 import { accountOf, SALES_ACCOUNTS, type SalesAccount } from "@/lib/sales-account";
 
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
@@ -24,7 +25,10 @@ export function AccountSummary({
   sellouts,
   products,
   store,
+  allSellouts,
 }: {
+  /** Diisi bila periode sudah difilter oleh halaman. */
+  allSellouts?: SelloutRecord[];
   sellouts: SelloutRecord[];
   products: DistribusiItem[];
   store: string;
@@ -76,12 +80,12 @@ export function AccountSummary({
   };
 
   // Rumus omzet dan HPP sama dengan lib/report-data.ts.
-  const { months, lifetime } = useMemo(() => {
+  const summarize = (list: SelloutRecord[]) => {
     const productMap = new Map(products.map((p) => [p.id, p]));
     const months = new Map<string, Bucket>();
     const lifetime = emptyBucket();
 
-    for (const sellout of sellouts) {
+    for (const sellout of list) {
       const key = (sellout.dateISO ?? sellout.date).slice(0, 7);
       const bucket = months.get(key) ?? emptyBucket();
       months.set(key, bucket);
@@ -99,7 +103,7 @@ export function AccountSummary({
         const product = productMap.get(item.productId);
         const name = accountOf(product, item.kind);
         const revenue = Math.round(item.qty * item.price * factor);
-        const modal = product?.hargaModalAsli || product?.modal1Set || product?.hargaModalToko || 0;
+        const modal = unitCostOf(item, product);
         const cogs = Math.round(item.qty * modal);
         for (const target of [bucket[name], lifetime[name]]) {
           target.revenue += revenue;
@@ -109,7 +113,9 @@ export function AccountSummary({
     }
 
     return { months, lifetime };
-  }, [sellouts, products]);
+  };
+  const { months } = useMemo(() => summarize(sellouts), [sellouts, products]);
+  const { lifetime } = useMemo(() => summarize(allSellouts ?? sellouts), [allSellouts, sellouts, products]);
 
   const years = Array.from(new Set(Array.from(months.keys(), (key) => key.slice(0, 4)))).sort().reverse();
   const shownAccounts = SALES_ACCOUNTS.filter((name) => account === "Semua" || name === account);
@@ -134,6 +140,7 @@ export function AccountSummary({
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
+          {!allSellouts && (<>
           <select value={year} onChange={(e) => setYear(e.target.value)} className="field-select w-32" aria-label="Tahun">
             <option value="Semua">Semua Tahun</option>
             {years.map((y) => (<option key={y} value={y}>{y}</option>))}
@@ -142,6 +149,7 @@ export function AccountSummary({
             <option value="Semua">Semua Bulan</option>
             {MONTHS.map((label, i) => (<option key={label} value={String(i + 1).padStart(2, "0")}>{label}</option>))}
           </select>
+          </>)}
           <select value={account} onChange={(e) => setAccount(e.target.value as "Semua" | SalesAccount)} className="field-select w-52" aria-label="Akun">
             <option value="Semua">Semua Akun</option>
             {SALES_ACCOUNTS.map((name) => (<option key={name} value={name}>{name}</option>))}

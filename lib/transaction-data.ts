@@ -3,6 +3,8 @@ export interface SelloutItem {
   name: string;
   qty: number;
   price: number;
+  /** Modal per unit yang dikunci saat transaksi. */
+  unitCost?: number;
   kind?: "barang" | "jasa";
   note?: string;
   /** Mekanik yang mengerjakan jasa, dan bonusnya (qty x bonus jasa). */

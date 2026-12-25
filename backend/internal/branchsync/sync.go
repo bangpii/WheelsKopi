@@ -326,6 +326,11 @@ var excludedTables = map[string]struct{}{
 	"document_sequences": {},
 	"otp_codes":          {},
 	"permissions":        {},
+	// Daftar bersama Merek/Tipe/Ring/Kategori hanya ditulis di pusat.
+	"product_brand_types": {},
+	"product_brands":      {},
+	"product_categories":  {},
+	"product_rings":       {},
 	"refresh_tokens":     {},
 	"role_permissions":   {},
 	"roles":              {},

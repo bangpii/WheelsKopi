@@ -80,10 +80,6 @@ function slugify(value: string): string {
   );
 }
 
-function tenantMatches(row: { tenant_id?: string | null }, tenantId: string): boolean {
-  return str(row.tenant_id) === tenantId;
-}
-
 /**
  * Menentukan tenant database yang sedang dikelola.
  *
@@ -111,7 +107,12 @@ export async function resolveMasterTenantId(siteId: string, kind: TenantKind): P
   return str(match?.tenant_id);
 }
 
-export async function loadMasterData(tenantId: string): Promise<MasterDataBundle> {
+/** Buang nama kembar (data lama per tenant yang belum digabung). */
+function uniqueBy<T>(rows: T[], key: (row: T) => string): T[] {
+  return [...new Map(rows.map((row) => [key(row).trim().toLowerCase(), row])).values()];
+}
+
+export async function loadMasterData(): Promise<MasterDataBundle> {
   const [categories, brands, types, rings] = await Promise.all([
     fetchJson<ListResponse<RawCategory>>("/api/v1/product-categories?limit=500"),
     fetchJson<ListResponse<RawBrand>>("/api/v1/product-brands?limit=500"),
@@ -119,14 +120,19 @@ export async function loadMasterData(tenantId: string): Promise<MasterDataBundle
     fetchJson<ListResponse<RawRing>>("/api/v1/product-rings?limit=500"),
   ]);
 
-  const tenantCategories = (categories.data ?? []).filter((row) => tenantMatches(row, tenantId));
-  const tenantBrands = (brands.data ?? []).filter(
-    (row) => tenantMatches(row, tenantId) && (!row.kind || row.kind === "Ban"),
-  );
-  const tenantRings = (rings.data ?? []).filter((row) => tenantMatches(row, tenantId));
+  // Daftar bersama pusat dan semua cabang: tidak disaring per tenant.
+  const tenantCategories = categories.data ?? [];
+  const tenantBrands = (brands.data ?? []).filter((row) => !row.kind || row.kind === "Ban");
+  const tenantRings = uniqueBy(rings.data ?? [], (row) => row.size);
 
-  const others = tenantCategories.filter((row) => (row.kind ?? "Others") === "Others").sort(byOrderThenName);
-  const sorted = tenantCategories.filter((row) => row.kind === "Sorted").sort(byOrderThenName);
+  const others = uniqueBy(
+    tenantCategories.filter((row) => (row.kind ?? "Others") === "Others"),
+    (row) => row.name,
+  ).sort(byOrderThenName);
+  const sorted = uniqueBy(
+    tenantCategories.filter((row) => row.kind === "Sorted"),
+    (row) => row.name,
+  ).sort(byOrderThenName);
 
   tenantBrands.sort(byOrderThenName);
 
@@ -143,10 +149,12 @@ export async function loadMasterData(tenantId: string): Promise<MasterDataBundle
 
   for (const brand of tenantBrands) {
     const brandTypes = (typesByBrand.get(brand.id) ?? []).sort(byOrderThenName);
-    banData[brand.name] = brandTypes.map((type) => type.name);
-    brandIds[brand.name] = brand.id;
+    const names = (banData[brand.name] ??= []);
+    brandIds[brand.name] ??= brand.id;
 
     for (const type of brandTypes) {
+      if (names.includes(type.name)) continue;
+      names.push(type.name);
       typeIds[`${brand.name}::${type.name}`] = type.id;
     }
   }

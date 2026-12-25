@@ -63,6 +63,20 @@ func (h *Handler) registerResources() {
 		Search: []string{"code"}, Order: "created_at DESC", TenantColumn: "tenant_id", StoreColumn: "store_id", UpdatedAt: true,
 	})
 	add(Resource{
+		Name: "sales-orders", Table: "sales_orders",
+		Fields: []Field{
+			f("store_id", "store_id", "uuid"), req("number", "number", "text"), req("order_date", "order_date", "date"),
+			req("customer_name", "customer_name", "text"), f("contact_person", "contact_person", "text"),
+			f("address", "address", "text"), f("received_by", "received_by", "text"),
+			f("items", "items", "jsonb"), f("total", "total", "numeric"),
+			f("payment_system", "payment_system", "text"), f("approval", "approval", "text"),
+			f("delivery", "delivery", "text"), f("delivery_date", "delivery_date", "date"),
+			f("delivery_note_no", "delivery_note_no", "text"), f("invoice_no", "invoice_no", "text"),
+		},
+		Search: []string{"number", "customer_name"}, Order: "order_date DESC, created_at DESC",
+		StoreColumn: "store_id", UpdatedAt: true,
+	})
+	add(Resource{
 		Name: "spend-categories", Table: "spend_categories",
 		Fields: []Field{req("name", "name", "text")},
 		Search: []string{"name"}, Order: "created_at DESC", TenantColumn: "tenant_id",
@@ -70,19 +84,17 @@ func (h *Handler) registerResources() {
 	add(Resource{
 		Name: "product-categories", Table: "product_categories",
 		Fields: []Field{
-			f("tenant_id", "tenant_id", "uuid"),
 			f("parent_id", "parent_id", "uuid"), req("name", "name", "text"), req("slug", "slug", "text"),
 			f("kind", "kind", "text"), f("sort_order", "sort_order", "integer"),
 		},
-		Search: []string{"name", "slug"}, Order: "sort_order ASC, created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true,
+		Search: []string{"name", "slug"}, Order: "sort_order ASC, created_at DESC", UpdatedAt: true,
 	})
 	add(Resource{
 		Name: "product-brands", Table: "product_brands",
 		Fields: []Field{
-			f("tenant_id", "tenant_id", "uuid"),
 			f("kind", "kind", "text"), req("name", "name", "text"), f("sort_order", "sort_order", "integer"),
 		},
-		Search: []string{"name"}, Order: "sort_order ASC, created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true,
+		Search: []string{"name"}, Order: "sort_order ASC, created_at DESC", UpdatedAt: true,
 	})
 	add(Resource{
 		Name: "product-brand-types", Table: "product_brand_types",
@@ -92,10 +104,9 @@ func (h *Handler) registerResources() {
 	add(Resource{
 		Name: "product-rings", Table: "product_rings",
 		Fields: []Field{
-			f("tenant_id", "tenant_id", "uuid"),
 			req("size", "size", "text"), f("sort_order", "sort_order", "integer"),
 		},
-		Search: []string{"size"}, Order: "sort_order ASC, created_at DESC", TenantColumn: "tenant_id", UpdatedAt: true,
+		Search: []string{"size"}, Order: "sort_order ASC, created_at DESC", UpdatedAt: true,
 	})
 	add(Resource{
 		Name: "inventory-stocks", Table: "inventory_stocks",

@@ -64,7 +64,7 @@ export interface ReportData {
   products: ReportProduct[];
 }
 
-function dayLabel(value: string): string {
+export function dayLabel(value: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
 
   if (!match) {
@@ -169,9 +169,9 @@ export function buildReportData(
       const product = productMap.get(item.productId);
       const itemRevenue = Math.round(item.qty * item.price * factor);
       const modal =
-        product?.hargaModalAsli ??
-        product?.modal1Set ??
-        product?.hargaModalToko ??
+        product?.hargaModalAsli ||
+        product?.modal1Set ||
+        product?.hargaModalToko ||
         0;
       const itemCogs = Math.round(item.qty * modal);
       const itemProfit = itemRevenue - itemCogs;

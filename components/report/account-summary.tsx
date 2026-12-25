@@ -99,7 +99,7 @@ export function AccountSummary({
         const product = productMap.get(item.productId);
         const name = accountOf(product, item.kind);
         const revenue = Math.round(item.qty * item.price * factor);
-        const modal = product?.hargaModalAsli ?? product?.modal1Set ?? product?.hargaModalToko ?? 0;
+        const modal = product?.hargaModalAsli || product?.modal1Set || product?.hargaModalToko || 0;
         const cogs = Math.round(item.qty * modal);
         for (const target of [bucket[name], lifetime[name]]) {
           target.revenue += revenue;

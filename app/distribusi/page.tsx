@@ -205,7 +205,7 @@ function DistribusiContent() {
       const tenantId = await resolveMasterTenantId(tenant.id, tenant.kind);
       setMasterTenantId(tenantId);
       if (!tenantId) return;
-      const bundle = await loadMasterData(tenantId);
+      const bundle = await loadMasterData();
       setOtherCategories(bundle.otherCategories);
       setSortedCategories(bundle.sortedCategories);
       setBanData(bundle.banData);

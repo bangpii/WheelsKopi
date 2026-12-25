@@ -271,6 +271,14 @@ func (h *Handler) handleResourceCreate(resource Resource) http.HandlerFunc {
 			}
 		}
 
+		if sharedMasterTables[resource.Table] {
+			if existing := existingSharedRow(r.Context(), pool, resource.Table, body); existing != nil {
+				h.syncMasterWrite(r, resource.Table, idFromRow(existing), false, nil)
+				writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(existing)})
+				return
+			}
+		}
+
 		columns := []string{}
 		values := []any{}
 		placeholders := []string{}

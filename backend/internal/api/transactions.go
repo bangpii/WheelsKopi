@@ -39,6 +39,7 @@ func (h *Handler) mountTransactions(r chi.Router) {
 		r.Get("/movements", h.handleListMovements)
 		r.Post("/trades", h.handleCreateTrade)
 		r.Get("/trades", h.handleListTrades)
+		r.Put("/trades/{id}", h.handleUpdateTradeStatus)
 	})
 }
 
@@ -730,8 +731,66 @@ func (h *Handler) handleCreateTrade(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, map[string]any{"id": tradeID, "number": number})
 }
 
+// handleListTrades menyertakan nama toko (disimpan di trade_in_sections).
 func (h *Handler) handleListTrades(w http.ResponseWriter, r *http.Request) {
-	h.listTransactionTable(w, r, "trades", "trade_date")
+	pool := h.db(r.Context())
+	if pool == nil {
+		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
+		return
+	}
+	claim, _ := claims(r)
+	tenantID := ""
+	if claim != nil && !isCentralRole(claim.Role) {
+		tenantID = claim.TenantID
+	}
+	limit := queryInt(r, "limit", 100)
+	if limit <= 0 || limit > 500 {
+		limit = 100
+	}
+	var raw []byte
+	if err := pool.QueryRow(r.Context(), `SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM (
+		SELECT tr.*, sec.store_id, st.store_name
+		FROM trades tr
+		LEFT JOIN trade_in_sections sec ON sec.id = tr.section_id
+		LEFT JOIN stores st ON st.id = sec.store_id
+		WHERE ($1 = '' OR tr.tenant_id = NULLIF($1, '')::uuid)
+		ORDER BY tr.trade_date DESC, tr.created_at DESC
+		LIMIT $2 OFFSET $3
+	) t`, tenantID, limit, max(queryInt(r, "offset", 0), 0)).Scan(&raw); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(raw)})
+}
+
+// handleUpdateTradeStatus menyimpan tombol Set Sold / Set Available.
+func (h *Handler) handleUpdateTradeStatus(w http.ResponseWriter, r *http.Request) {
+	pool, claim, body, ok := h.transactionInput(w, r, 1<<20)
+	if !ok {
+		return
+	}
+	status := asString(body["status"])
+	if status != "Available" && status != "Sold" {
+		writeError(w, http.StatusBadRequest, "validation_error", "Status tidak valid.")
+		return
+	}
+	tenantID := ""
+	if claim != nil && !isCentralRole(claim.Role) {
+		tenantID = claim.TenantID
+	}
+	id := chi.URLParam(r, "id")
+	tag, err := pool.Exec(r.Context(), `UPDATE trades SET status = $2
+		WHERE id = $1::uuid AND ($3 = '' OR tenant_id = NULLIF($3, '')::uuid)`, id, status, tenantID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "not_found", "Data tidak ditemukan.")
+		return
+	}
+	h.broadcast("transactions.trade.updated", map[string]string{"id": id})
+	writeJSON(w, http.StatusOK, map[string]any{"id": id})
 }
 
 func (h *Handler) listTransactionTable(w http.ResponseWriter, r *http.Request, table, dateColumn string) {

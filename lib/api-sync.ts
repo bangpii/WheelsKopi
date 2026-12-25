@@ -1232,6 +1232,7 @@ function buildPayload(
       const t = item as TradeRecord;
       return {
         bon_number: t.bonNumber,
+        trade_date: parseDisplayDate(t.date),
         store_id: storeIdByName(stores, t.store),
         product: t.product,
         price: t.price,
@@ -1310,7 +1311,7 @@ const SUPPORTS_PUT: Record<SyncSliceName, boolean> = {
   receipts: true,
   sellouts: true,
   movements: false,
-  trades: false,
+  trades: true,
   dailySpends: true,
   financeStores: true,
 };

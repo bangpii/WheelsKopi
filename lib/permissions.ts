@@ -62,7 +62,7 @@ export const MODULE_GROUPS: PermissionGroup[] = [
       { id: "daily-spend", label: "Daily Spend", actions: ["view", "input", "edit", "delete"] },
       { id: "gaji", label: "Gaji Karyawan", actions: ["view", "input", "edit", "delete"] },
       { id: "finance-store", label: "Finance Store", actions: ["view", "input", "edit", "delete"] },
-      { id: "sales-order", label: "Sales Orders", actions: ["view"] },
+      { id: "sales-order", label: "Sales Orders", actions: ["view", "input", "edit", "delete"] },
       { id: "sellout-global", label: "Sellout Global", actions: ["view", "input", "edit", "delete"] },
       { id: "daily-spend-global", label: "Daily Spend Global", actions: ["view", "edit", "delete"] },
       { id: "trade-sellout", label: "Trade Sellout", actions: ["view", "input", "edit", "delete"] },

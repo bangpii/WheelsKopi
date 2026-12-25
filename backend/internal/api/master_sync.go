@@ -133,6 +133,16 @@ func (h *Handler) syncMasterWrite(r *http.Request, table, id string, deleted boo
 	}
 
 	refs := append([]masterChildRef{{Table: table, KeyColumn: childKeyColumn(table), Key: id}}, children...)
+	// Daftar bersama: disalin ke SEMUA cabang, siapa pun yang menginput.
+	if sharedMasterTables[table] {
+		for _, ref := range refs {
+			if err := h.deps.Branch.PropagateCentralRow(ctx, ref.Table, ref.Key, deleted); err != nil {
+				h.deps.Logger.Warn("propagasi master bersama gagal", "table", ref.Table, "id", ref.Key, "err", err)
+			}
+		}
+		return
+	}
+
 	central, storeID := h.masterWriteContext(r)
 	if !central && storeID != uuid.Nil && h.deps.Branch.Mode() != "database" {
 		return

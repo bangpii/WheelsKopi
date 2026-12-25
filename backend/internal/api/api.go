@@ -247,6 +247,8 @@ func centrallyManagedPath(path string) bool {
 		"/api/v1/permissions",
 		"/api/v1/branches",
 		"/api/v1/stores",
+		// Merek, Tipe, Ring & Kategori: satu daftar bersama di database pusat.
+		"/api/v1/product-",
 	} {
 		if strings.HasPrefix(path, prefix) {
 			return true

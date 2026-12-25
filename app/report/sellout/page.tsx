@@ -12,7 +12,7 @@ import { AccountSummary } from "@/components/report/account-summary";
 import { useData } from "@/lib/context/data-context";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
-import { buildReportData } from "@/lib/report-data";
+import { buildReportData, dayLabel } from "@/lib/report-data";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const thClass =
@@ -71,7 +71,15 @@ export default function ReportSelloutPage() {
     0,
   );
 
-  const dailyRows = days.map((day) => {
+  // Hari tanpa penjualan tetapi ada Daily Spend tetap tampil, supaya total
+  // laba bersih sama dengan Report Profit.
+  const saleKeys = new Set(days.map((day) => day.key));
+  const spendOnlyDays = Array.from(spendsByDate.keys())
+    .filter((key) => !saleKeys.has(key))
+    .map((key) => ({ key, label: dayLabel(key), revenue: 0, cogs: 0, profit: 0, orders: 0, qty: 0 }));
+  const allDays = [...days, ...spendOnlyDays].sort((a, b) => a.key.localeCompare(b.key));
+
+  const dailyRows = allDays.map((day) => {
     const spend = spendsByDate.get(day.key) ?? 0;
     const gross = day.revenue - day.cogs;
     return { ...day, gross, net: gross - spend, spend };

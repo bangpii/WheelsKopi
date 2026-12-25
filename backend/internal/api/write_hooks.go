@@ -37,6 +37,7 @@ var writeRules = []writeRule{
 	{"/library-cars", "library-cars", []string{"library"}},
 	{"/daily-spends", "daily-spends", []string{"daily-spend", "daily-spend-global"}},
 	{"/finance-store-days", "finance-days", []string{"finance-store", "daily-spend"}},
+	{"/sales-orders", "sales-orders", []string{"sales-order"}},
 	{"/invoices", "invoices", []string{"invoice"}},
 	{"/payroll", "payroll", []string{"gaji"}},
 }

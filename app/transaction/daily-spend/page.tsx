@@ -137,9 +137,6 @@ export default function DailySpendPage() {
 
   const inBranch = (store: string) => branchFilter === "All" || store === branchFilter;
   const bonusRows = summary.bonus.filter((row) => inBranch(row.store));
-  const spooringRows = summary.spooring.filter((row) => inBranch(row.store));
-  const spooringQty = spooringRows.reduce((sum, row) => sum + row.qty, 0);
-  const spooringTotal = spooringRows.reduce((sum, row) => sum + row.total, 0);
 
   // Data lama masih menyimpan potongan spooring; kolomnya hanya tampil bila ada.
   const hasLegacySpooring = filtered.some((row) => row.spooring > 0);
@@ -281,7 +278,7 @@ export default function DailySpendPage() {
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
               Input pengeluaran harian toko: belanja, gaji, dan bonus jasa
               mekanik. Total otomatis mengurangi Sisa di Finance Store pada
-              tanggal yang sama.
+              tanggal yang sama. Untuk jasa spooring, 70% menjadi bagian toko.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -314,48 +311,37 @@ export default function DailySpendPage() {
           </div>
         </header>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-          <div className="surface p-4 lg:col-span-2">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold">Bonus jasa mekanik</h2>
-              <input type="date" value={bonusDate} onChange={(event) => setBonusDate(event.target.value || todayInputDate())} className="rounded-xl border border-border bg-card px-3 py-1.5 text-sm" aria-label="Tanggal bonus" />
-            </div>
-            {bonusRows.length === 0 ? (
-              <p className="text-xs text-muted-foreground">Belum ada jasa berbonus di tanggal ini. Pilih mekanik saat input jasa di Sellout.</p>
-            ) : (
-              <ul className="space-y-2">
-                {bonusRows.map((row) => (
-                  <li key={`${row.store}-${row.mechanic}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 py-2 text-sm">
-                    <span>
-                      <span className="font-medium">{row.mechanic}</span>
-                      <span className="text-muted-foreground"> · {row.store} · {row.qty} jasa</span>
-                    </span>
-                    <span className="flex items-center gap-3">
-                      <span className="font-mono font-semibold">{rupiah.format(row.earned)}</span>
-                      {row.earned - row.paid <= 0 ? (
-                        <span className="rounded-full bg-success-soft px-2.5 py-1 text-[10px] font-semibold text-success">Sudah dibayar</span>
-                      ) : can("daily-spend", "input") ? (
-                        <button type="button" onClick={() => payBonus(row)} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
-                          Bayar {rupiah.format(row.earned - row.paid)}
-                        </button>
-                      ) : (
-                        <span className="text-xs text-muted-foreground">Belum dibayar</span>
-                      )}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            )}
+        <div className="surface p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-sm font-semibold">Bonus jasa mekanik</h2>
+            <input type="date" value={bonusDate} onChange={(event) => setBonusDate(event.target.value || todayInputDate())} className="rounded-xl border border-border bg-card px-3 py-1.5 text-sm" aria-label="Tanggal bonus" />
           </div>
-          <div className="surface p-4">
-            <h2 className="mb-3 text-sm font-semibold">Spooring bulan {bonusDate.slice(0, 7)}</h2>
-            <dl className="space-y-1.5 text-sm">
-              <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Jumlah jasa</dt><dd className="font-mono">{spooringQty}</dd></div>
-              <div className="flex justify-between gap-2"><dt className="text-muted-foreground">Total spooring</dt><dd className="font-mono">{rupiah.format(spooringTotal)}</dd></div>
-              <div className="flex justify-between gap-2 font-semibold"><dt>Bagian toko 70%</dt><dd className="font-mono">{rupiah.format(spooringTotal * 0.7)}</dd></div>
-            </dl>
-            <p className="mt-2 text-[11px] text-muted-foreground">Informasi saja, tidak mengurangi kas.</p>
-          </div>
+          {bonusRows.length === 0 ? (
+            <p className="text-xs text-muted-foreground">Belum ada jasa berbonus di tanggal ini. Pilih mekanik saat input jasa di Sellout.</p>
+          ) : (
+            <ul className="space-y-2">
+              {bonusRows.map((row) => (
+                <li key={`${row.store}-${row.mechanic}`} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 py-2 text-sm">
+                  <span>
+                    <span className="font-medium">{row.mechanic}</span>
+                    <span className="text-muted-foreground"> · {row.store} · {row.qty} jasa</span>
+                  </span>
+                  <span className="flex items-center gap-3">
+                    <span className="font-mono font-semibold">{rupiah.format(row.earned)}</span>
+                    {row.earned - row.paid <= 0 ? (
+                      <span className="rounded-full bg-success-soft px-2.5 py-1 text-[10px] font-semibold text-success">Sudah dibayar</span>
+                    ) : can("daily-spend", "input") ? (
+                      <button type="button" onClick={() => payBonus(row)} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
+                        Bayar {rupiah.format(row.earned - row.paid)}
+                      </button>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">Belum dibayar</span>
+                    )}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
 
         <div className="surface overflow-hidden">

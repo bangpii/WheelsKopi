@@ -112,6 +112,7 @@ func (h *Handler) Mount(r chi.Router) {
 	h.mountAccountCapitals(r)
 	h.mountDailyOpsLive(protected, unlocked)
 	h.mountClosings(protected)
+	h.mountStoreLock(r)
 
 	protected.Get("/reports/{report}", h.handleReport)
 
@@ -248,6 +249,7 @@ func centrallyManagedPath(path string) bool {
 		"/api/v1/permissions",
 		"/api/v1/branches",
 		"/api/v1/stores",
+		"/api/v1/store-lock",
 		// Merek, Tipe, Ring & Kategori: satu daftar bersama di database pusat.
 		"/api/v1/product-",
 	} {

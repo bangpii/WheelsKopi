@@ -1,5 +1,6 @@
 "use client";
 
+import { displayRole } from "@/lib/auth";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Bell, CheckCheck, LogOut, Search } from "lucide-react";
@@ -462,7 +463,7 @@ export function ProfileMenu() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const user = useCurrentUser();
   const displayName = user.name || "Pengguna";
-  const displayRole = user.role || "—";
+  const roleName = displayRole(user.role) || "—";
   const wrapRef = useRef<HTMLDivElement>(null);
 
   const close = () => setOpen(false);
@@ -489,7 +490,7 @@ export function ProfileMenu() {
           <Avatar user={user} size="size-9 text-xs" />
           <span className="hidden text-left leading-tight xl:block">
             <span className="block text-sm font-semibold">{displayName}</span>
-            <span className="block text-[11px] text-muted-foreground">{displayRole}</span>
+            <span className="block text-[11px] text-muted-foreground">{roleName}</span>
           </span>
         </button>
 
@@ -499,7 +500,7 @@ export function ProfileMenu() {
               <Avatar user={user} size="size-16 text-lg" />
               <div>
                 <p className="text-sm font-semibold">{displayName}</p>
-                <p className="text-xs text-muted-foreground">{displayRole}</p>
+                <p className="text-xs text-muted-foreground">{roleName}</p>
               </div>
             </div>
             <button

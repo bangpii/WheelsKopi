@@ -31,6 +31,16 @@ export function isOwnerRole(role: string | undefined): boolean {
   return /^owner(\s|$)/i.test(role?.trim() ?? "");
 }
 
+/** Nama role untuk ditampilkan: semua Owner cukup "Owner". */
+export function displayRole(role: string): string {
+  return isOwnerRole(role) ? OWNER_ROLE : role;
+}
+
+/** Role Owner sesuai penempatan: pusat = "Owner", cabang = "Owner <NAMA TOKO>". */
+export function ownerRoleFor(store: string, pusatStore: string): string {
+  return store === pusatStore ? OWNER_ROLE : `${OWNER_ROLE} ${store.trim().replace(/\s+/g, " ").toUpperCase()}`;
+}
+
 /** Role mekanik memakai halaman kerja terpisah. */
 export const MECHANIC_ROLE = "Mekanik";
 

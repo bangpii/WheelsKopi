@@ -1,5 +1,6 @@
 "use client";
 
+import { displayRole } from "@/lib/auth";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -154,7 +155,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
     `Halo, saya butuh bantuan terkait aplikasi ${tenant.name}.`,
   )}`;
   const displayName = currentUser.name || "Pengguna";
-  const displayRole = currentUser.role || "—";
+  const roleName = displayRole(currentUser.role) || "—";
 
   // Sidebar dibuat ulang di setiap halaman (AppShell ada di tiap page), jadi
   // state awalnya harus langsung benar: buka grup yang berisi halaman aktif.
@@ -422,7 +423,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
             {displayName}
           </span>
           <span className="block truncate text-[11px] text-muted-foreground">
-            {displayRole}
+            {roleName}
           </span>
         </span>
         <ChevronDown className="size-4 text-muted-foreground" />

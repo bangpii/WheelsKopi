@@ -19,7 +19,7 @@ import { fetchJson, isApiMode } from "@/lib/api";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useClientMounted } from "@/lib/use-client-mounted";
-import { hasFullAccessRole } from "@/lib/auth";
+import { hasFullAccessRole, isOwnerRole, OWNER_ROLE } from "@/lib/auth";
 import {
   MODULE_GROUPS,
   useIsAdministrator,
@@ -73,7 +73,8 @@ export default function UtilityPage() {
   // Satu sumber role dengan "Kelola Role" di Management User: data dari
   // backend (mode API) atau koleksi lokal (mode static), bukan gabungan
   // daftar default.
-  const allRoles = activeRoles;
+  // Owner cabang selalu akses penuh di tokonya, jadi tidak perlu diatur di sini.
+  const allRoles = activeRoles.filter((role) => role === OWNER_ROLE || !isOwnerRole(role));
   const { page: currentPage, rows: pagedRoles, start: pageStart } = paginateRows(allRoles, page, PAGE_SIZE);
 
   const getRolePermissions = (roleName: string) =>

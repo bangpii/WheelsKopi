@@ -1,8 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowUpRight, Megaphone, Package, Users } from "lucide-react";
-import { useClientReady, useData } from "@/lib/context/data-context";
+import { ArrowUpRight, IdCard, Megaphone, Users } from "lucide-react";
+import { useClientReady } from "@/lib/context/data-context";
+import { useDashboardData } from "@/lib/dashboard-scope";
+import { usePayroll } from "@/lib/payroll";
 import {
   countUniqueCustomers,
   filterTransactions,
@@ -18,10 +20,11 @@ export function OverviewHighlights({
   startDate,
   endDate,
 }: OverviewHighlightsProps) {
-  const { products, transactions } = useData();
+  const { transactions, store } = useDashboardData();
+  const { employees } = usePayroll();
   const hydrated = useClientReady();
 
-  const sourceProducts = hydrated ? products : [];
+  const staff = hydrated ? employees.filter((row) => store === "All" || row.store === store) : [];
   const sourceTransactions = hydrated ? transactions : [];
 
   const filteredTransactions = filterTransactions(
@@ -42,21 +45,21 @@ export function OverviewHighlights({
       aria-label="Ringkasan overview"
     >
       <Link
-        href="/distribusi"
+        href="/users"
         className="glow-surface surface group flex items-center gap-4 p-5 transition-transform hover:-translate-y-0.5 lg:col-span-3"
       >
         <span className="flex size-12 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-          <Package className="size-5" />
+          <IdCard className="size-5" />
         </span>
         <div>
           <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-            Total Produk
+            Pegawai
           </p>
           <p className="font-display mt-1 text-2xl font-semibold tabular-nums">
-            {sourceProducts.length}
+            {staff.length}
           </p>
           <p className="mt-0.5 text-[11px] text-muted-foreground">
-            produk aktif di distributor
+            {store === "All" ? "pegawai aktif di semua toko" : `pegawai aktif di ${store}`}
           </p>
         </div>
         <ArrowUpRight className="ml-auto size-4 text-muted-foreground transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />

@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useClientReady, useData } from "@/lib/context/data-context";
+import { useClientReady } from "@/lib/context/data-context";
+import { useDashboardData } from "@/lib/dashboard-scope";
 
 interface CategoryCardProps {
   startDate?: string;
@@ -9,7 +10,7 @@ interface CategoryCardProps {
 }
 
 export function CategoryCard({ startDate, endDate }: CategoryCardProps) {
-  const { products, transactions } = useData();
+  const { products, transactions } = useDashboardData();
   const hydrated = useClientReady();
 
   const sourceProducts = hydrated ? products : [];

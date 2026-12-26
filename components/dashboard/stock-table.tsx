@@ -5,7 +5,8 @@ import Link from "next/link";
 import { AlertTriangle, ArrowUpRight, Filter } from "lucide-react";
 import { rupiah } from "@/lib/dashboard-data";
 import { getDynamicMinStock } from "@/lib/analytics-data";
-import { useClientReady, useData } from "@/lib/context/data-context";
+import { useClientReady } from "@/lib/context/data-context";
+import { useDashboardData } from "@/lib/dashboard-scope";
 import { filterTransactions } from "@/lib/dashboard-filter";
 
 interface StockTableProps {
@@ -17,7 +18,7 @@ interface StockTableProps {
 const filters = ["Semua", "Ban", "Velg", "Aksesori"];
 
 export function StockTable({ startDate, endDate, branch }: StockTableProps) {
-  const { products, transactions } = useData();
+  const { products, transactions } = useDashboardData();
   const hydrated = useClientReady();
   const [activeFilter, setActiveFilter] = useState("Semua");
 

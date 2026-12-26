@@ -361,7 +361,7 @@ export default function ProfitPage() {
                     <div key={p.id} className="flex items-center justify-between gap-3 rounded-xl border border-border/70 bg-background/50 px-3 py-3">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium">{p.namaBarang}</p>
-                        <p className="mt-0.5 text-[11px] text-muted-foreground">Sisa stok: <span className="font-mono">{p.stok}</span> unit</p>
+                        <p className="mt-0.5 text-[11px] text-muted-foreground">Sisa stok: <span className="font-mono">{p.stok}</span> jumlah</p>
                       </div>
                       <div className="flex items-center gap-3 shrink-0">
                         <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${isHabis ? "bg-red-500/10 text-red-600 dark:text-red-400" : "bg-amber-500/10 text-amber-600 dark:text-amber-400"}`}>

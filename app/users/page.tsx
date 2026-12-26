@@ -18,7 +18,7 @@ import { GlowCard } from "@/components/glow-card";
 import { useData } from "@/lib/context/data-context";
 import { useCan, useIsAdministrator } from "@/lib/permissions";
 import { UserAvatar } from "@/components/user-avatar";
-import { ADMIN_ROLE, OWNER_ROLE, hasFullAccessRole, isOwnerRole } from "@/lib/auth";
+import { ADMIN_ROLE, OWNER_ROLE, hasFullAccessRole, isOwnerRole, ownerRoleFor } from "@/lib/auth";
 import { isBackdropClick } from "@/lib/modal";
 import { ApiError, isApiMode, revealUserPassword, uploadMedia } from "@/lib/api";
 import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
@@ -182,13 +182,18 @@ export default function UsersPage() {
   const defaultRole =
     roles.find((role) => role !== ADMIN_ROLE && role !== OWNER_ROLE) ?? "";
 
-  const roleOptions = roles.filter((role) => {
-    if (role === formData.role) return true;
+  // Semua role Owner digabung menjadi satu pilihan "Owner" mengikuti toko.
+  const roleOptions = [
+    ...roles.filter((role) => !isOwnerRole(role) && (role === formData.role || role !== ADMIN_ROLE || isAdministrator)),
+    ...(isOwnerRole(formData.role)
+      ? [formData.role]
+      : isAdministrator
+        ? [ownerRoleFor(formData.store || pusatStoreName, pusatStoreName)]
+        : []),
+  ];
 
-    return role !== ADMIN_ROLE && role !== OWNER_ROLE
-      ? true
-      : isAdministrator;
-  });
+  // Hanya Administrator dan Owner pusat yang penempatannya dikunci di pusat.
+  const lockedToPusat = (role: string) => hasFullAccessRole(role);
 
   const storeOptions =
     formData.store && !assignableStoreNames.includes(formData.store)
@@ -416,7 +421,8 @@ export default function UsersPage() {
 
   // Contoh: "Admin (Penjualan)", "Supervisor Backoffice" -> "Supervisor (Backoffice)".
   const roleLabel = (role: string) => {
-    if (!role || hasFullAccessRole(role) || isOwnerRole(role)) return role;
+    if (isOwnerRole(role)) return OWNER_ROLE;
+    if (!role || hasFullAccessRole(role)) return role;
     const label = DIVISION_LABEL[divisionOf(role)];
     const base = role.toLowerCase().endsWith(` ${label.toLowerCase()}`) ? role.slice(0, -label.length - 1) : role;
 
@@ -475,8 +481,9 @@ export default function UsersPage() {
     }
   };
 
-  // Tampilkan semua user (admin bisa kelola lintas cabang; filter store tersedia).
-  const visibleUsers = users;
+  // Pusat melihat semua cabang; website cabang hanya user tokonya sendiri.
+  const visibleUsers =
+    tenant.kind === "pusat" || !tenantStoreName ? users : users.filter((user) => user.store === tenantStoreName);
 
   const filteredUsers = visibleUsers.filter((u) => {
     const keyword = search.toLowerCase();
@@ -492,7 +499,7 @@ export default function UsersPage() {
   const { page: currentPage, rows: pagedUsers } = paginateRows(filteredUsers, page, PAGE_SIZE);
 
   const getRoleBadge = (role: string) => {
-    switch (role) {
+    switch (isOwnerRole(role) ? OWNER_ROLE : role) {
       case "Administrator":
         return "bg-red-100 text-red-700 dark:bg-red-900/30 dark:text-red-400 border border-red-200 dark:border-red-800";
       case "Owner":
@@ -823,7 +830,7 @@ export default function UsersPage() {
                         value={formData.role}
                         onChange={(e) => {
                           const nextRole = e.target.value;
-                          setFormData({ ...formData, role: nextRole, store: hasFullAccessRole(nextRole) ? pusatStoreName : formData.store });
+                          setFormData({ ...formData, role: nextRole, store: nextRole === ADMIN_ROLE ? pusatStoreName : formData.store });
                         }}
                         disabled={Boolean(editingUser && hasFullAccessRole(editingUser.role))}
                         className="field-select w-full px-3 py-2.5 disabled:cursor-not-allowed disabled:opacity-60"
@@ -837,17 +844,20 @@ export default function UsersPage() {
 <label className="block">
                       <span className="mb-1.5 block text-sm font-medium text-foreground">Store</span>
                       <select
-                        value={hasFullAccessRole(formData.role) ? pusatStoreName : formData.store}
-                        onChange={(e) => setFormData({ ...formData, store: e.target.value })}
-                        disabled={hasFullAccessRole(formData.role)}
+                        value={formData.role === ADMIN_ROLE ? pusatStoreName : formData.store}
+                        onChange={(e) => {
+                          const store = e.target.value;
+                          setFormData({ ...formData, store, role: isOwnerRole(formData.role) ? ownerRoleFor(store, pusatStoreName) : formData.role });
+                        }}
+                        disabled={formData.role === ADMIN_ROLE || Boolean(editingUser && lockedToPusat(editingUser.role))}
                         className="field-select w-full px-3 py-2.5 disabled:cursor-not-allowed disabled:opacity-60"
                       >
                         {storeOptions.map((s) => (
                           <option key={s} value={s}>{s}</option>
                         ))}
                       </select>
-                      {hasFullAccessRole(formData.role) && (
-                        <p className="mt-1.5 text-[11px] text-muted-foreground">Administrator/Owner otomatis ditempatkan di WheelsKopi.</p>
+                      {formData.role === ADMIN_ROLE && (
+                        <p className="mt-1.5 text-[11px] text-muted-foreground">Administrator otomatis ditempatkan di WheelsKopi.</p>
                       )}
                     </label>
 )}
@@ -997,7 +1007,7 @@ export default function UsersPage() {
 
             <div className="p-6 space-y-5">
               <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
-                {roles.map((role: string) => (
+                {roles.filter((role) => role === OWNER_ROLE || !isOwnerRole(role)).map((role: string) => (
                   <div
                     key={role}
                     className="flex items-center justify-between rounded-xl border border-border/60 bg-muted/20 px-3.5 py-3"

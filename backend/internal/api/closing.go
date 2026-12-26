@@ -188,7 +188,7 @@ func (h *Handler) divisionAllowed(w http.ResponseWriter, r *http.Request, divisi
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 		return actor{}, false
 	}
-	if !allowed || (division != "" && user.Division != division) {
+	if !allowed || (division != "" && user.Division != division && !isBranchOwner(claim.Role)) {
 		writeError(w, http.StatusForbidden, "forbidden", "Anda tidak punya akses untuk aksi ini.")
 		return actor{}, false
 	}

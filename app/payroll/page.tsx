@@ -1,5 +1,6 @@
 "use client";
 
+import { displayRole } from "@/lib/auth";
 import { useState } from "react";
 import { CalendarCheck, Eye, MinusCircle, Pencil, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -185,7 +186,7 @@ export default function PayrollPage() {
                       <tr key={employee.id} className="hover:bg-muted/30">
                         <td className={tdClass}>
                           <p className="font-medium">{employee.name}</p>
-                          <p className="text-[10px] text-muted-foreground">{employee.role}</p>
+                          <p className="text-[10px] text-muted-foreground">{displayRole(employee.role)}</p>
                         </td>
                         <td className={tdClass}>{employee.store || "-"}</td>
                         <td className={tdClass}>{employee.periodeGaji}</td>

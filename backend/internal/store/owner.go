@@ -54,7 +54,7 @@ func (s *Service) ensureOwner(ctx context.Context, st *Store, input OwnerInput) 
 		return nil, fmt.Errorf("buat role owner: %w", err)
 	}
 
-	// Akses owner cabang sengaja dikosongkan; Administrator yang mengatur lewat Utility.
+	// Izin owner cabang diberikan otomatis oleh trigger di migrasi 000022.
 
 
 	var existingID uuid.UUID

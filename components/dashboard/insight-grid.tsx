@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
-import { useClientReady, useData } from "@/lib/context/data-context";
+import { useClientReady } from "@/lib/context/data-context";
+import { useDashboardData, type DashboardScope } from "@/lib/dashboard-scope";
+import { buildReportData } from "@/lib/report-data";
 import {
   customerNameOf,
   filterTransactions,
@@ -41,32 +43,31 @@ function customerType(name: string): string {
   return "Perorangan";
 }
 
+// Nilai penjualan dihitung sama dengan Report Profit (harga di bon, sudah dipotong diskon).
 function buildTopProducts(
-  transactions: Transaction[],
-  products: ReturnType<typeof useData>["products"],
+  sellouts: DashboardScope["sellouts"],
+  products: DashboardScope["products"],
 ): ProductSales[] {
   const productMap = new Map(products.map((product) => [product.id, product]));
   const sales = new Map<string, ProductSales>();
 
-  for (const trx of transactions) {
-    for (const line of trx.lines ?? []) {
-      const product = productMap.get(line.productId);
+  for (const row of buildReportData(sellouts, products).products) {
+    const product = productMap.get(row.id.split("::")[0]);
 
-      if (!product) continue;
+    if (!product) continue;
 
-      const entry = sales.get(product.id) ?? {
-        id: product.id,
-        name: product.namaBarang,
-        brand: product.merekBan || product.merekProduk || product.subKategori,
-        category: product.kategoriUtama,
-        sold: 0,
-        revenue: 0,
-      };
+    const entry = sales.get(product.id) ?? {
+      id: product.id,
+      name: product.namaBarang,
+      brand: product.merekBan || product.merekProduk || product.subKategori,
+      category: product.kategoriUtama,
+      sold: 0,
+      revenue: 0,
+    };
 
-      entry.sold += line.qty;
-      entry.revenue += line.qty * (product.hargaModalToko || 0);
-      sales.set(product.id, entry);
-    }
+    entry.sold += row.qty;
+    entry.revenue += row.revenue;
+    sales.set(product.id, entry);
   }
 
   return Array.from(sales.values())
@@ -103,7 +104,7 @@ function buildCustomers(transactions: Transaction[]): CustomerSales[] {
 }
 
 export function InsightGrid({ startDate, endDate }: InsightGridProps) {
-  const { products, transactions, suppliers } = useData();
+  const { products, transactions, suppliers, sellouts } = useDashboardData();
   const hydrated = useClientReady();
 
   const sourceProducts = hydrated ? products : [];
@@ -116,7 +117,10 @@ export function InsightGrid({ startDate, endDate }: InsightGridProps) {
     endDate,
   );
 
-  const topProducts = buildTopProducts(filteredTransactions, sourceProducts);
+  const topProducts = buildTopProducts(
+    (hydrated ? sellouts : []).filter((row) => filteredTransactions.some((trx) => trx.uid === row.id)),
+    sourceProducts,
+  );
   const customers = buildCustomers(filteredTransactions);
   const achieved = filteredTransactions.reduce(
     (sum, trx) => sum + (trx.total || 0),
@@ -202,7 +206,7 @@ export function InsightGrid({ startDate, endDate }: InsightGridProps) {
             </p>
           </div>
           <Link
-            href="/profit"
+            href="/report/profit"
             className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-xs font-semibold text-success transition-colors hover:bg-success/15"
           >
             <ArrowUpRight className="size-3.5" />

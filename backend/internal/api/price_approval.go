@@ -126,7 +126,7 @@ func (h *Handler) verifySupervisor(w http.ResponseWriter, r *http.Request, reque
 		SELECT u.password_hash, COALESCE(r.name, ''), COALESCE(u.store_id::text, ''), COALESCE(r.division, 'penjualan')
 		FROM users u LEFT JOIN roles r ON r.id = u.role_id
 		WHERE lower(u.username) = lower($1) AND u.status = 'Aktif'`, username).Scan(&hash, &role, &store, &roleDivision)
-	allowed := isCentralRole(role) || (isSupervisorRole(role) && roleDivision == division && store == storeID)
+	allowed := isCentralRole(role) || (isBranchOwner(role) && store == storeID) || (isSupervisorRole(role) && roleDivision == division && store == storeID)
 	if err != nil || !auth.VerifyPassword(hash, password) || !allowed {
 		priceMu.Lock()
 		priceFails[requesterID] = append(priceFails[requesterID], time.Now())

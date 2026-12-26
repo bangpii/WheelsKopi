@@ -1,5 +1,6 @@
 "use client";
 
+import { displayRole } from "@/lib/auth";
 import { useMemo, useState } from "react";
 import { Plus, Wallet, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -644,7 +645,7 @@ export default function DailySpendPage() {
                     <option value="">Tanpa gaji / pilih karyawan</option>
                     {employees.map((employee) => (
                       <option key={employee.id} value={employee.id}>
-                        {employee.name} - {employee.role}
+                        {employee.name} - {displayRole(employee.role)}
                       </option>
                     ))}
                   </select>

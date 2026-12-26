@@ -280,6 +280,11 @@ func isCentralRole(role string) bool {
 	return strings.EqualFold(role, auth.RoleAdministrator) || strings.EqualFold(role, auth.RoleOwner)
 }
 
+// isBranchOwner: role "Owner <NAMA TOKO>", akses penuh hanya di tokonya sendiri.
+func isBranchOwner(role string) bool {
+	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(role)), "owner ")
+}
+
 func queryInt(r *http.Request, key string, fallback int) int {
 	raw := r.URL.Query().Get(key)
 	if raw == "" {

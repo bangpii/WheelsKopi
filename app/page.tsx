@@ -2,6 +2,7 @@
 
 import { isApiMode } from "@/lib/api";
 import { useState } from "react";
+import Link from "next/link";
 import { CalendarDays, RotateCcw, Trash2 } from "lucide-react"; // Tambahkan Trash2
 import { AppShell } from "@/components/app-shell";
 import { CategoryCard } from "@/components/dashboard/category-card";
@@ -11,8 +12,9 @@ import { OverviewHighlights } from "@/components/dashboard/overview-highlights";
 import { RecentTransactions } from "@/components/dashboard/recent-transactions";
 import { RevenueCard } from "@/components/dashboard/revenue-card";
 import { StockTable } from "@/components/dashboard/stock-table";
-import { ADMIN_ROLE } from "@/lib/auth";
+import { ADMIN_ROLE, displayRole } from "@/lib/auth";
 import { useCan } from "@/lib/permissions";
+import { DashboardContext, useScopedDashboard } from "@/lib/dashboard-scope";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useTenant } from "@/lib/use-tenant";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
@@ -32,6 +34,7 @@ export default function DashboardPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [branch, setBranch] = useState("All");
+  const scope = useScopedDashboard(branch);
 
   // Filter realtime: tanggal yang dipilih langsung dipakai semua konten.
   const handleResetFilter = () => {
@@ -67,10 +70,10 @@ export default function DashboardPage() {
         >
           <div>
             <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">
-              {tenant.name} {currentUser.role || "Admin"}
+              {tenant.name} {displayRole(currentUser.role) || "Admin"}
             </p>
             <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl lg:text-4xl">
-              Dashboard {currentUser.role || "Pengguna"}
+              Dashboard {displayRole(currentUser.role) || "Pengguna"}
             </h1>
             <p className="mt-2 max-w-2xl text-[15px] text-muted-foreground">
               {currentUser.name ? `Selamat datang, ${currentUser.name}. ` : ""}
@@ -143,6 +146,7 @@ export default function DashboardPage() {
           </div>
         </section>
 
+        <DashboardContext.Provider value={scope}>
         <OverviewHighlights startDate={startDate} endDate={endDate} />
         <KpiGrid startDate={startDate} endDate={endDate} />
 
@@ -152,13 +156,14 @@ export default function DashboardPage() {
         </section>
 
         <section id="stok" className="grid gap-4 lg:grid-cols-12">
-          <StockTable startDate={startDate} endDate={endDate} branch={branch} />
+          <StockTable startDate={startDate} endDate={endDate} branch="All" />
           <RecentTransactions startDate={startDate} endDate={endDate} />
         </section>
 
         <section id="pelanggan" className="grid gap-4">
           <InsightGrid startDate={startDate} endDate={endDate} />
         </section>
+        </DashboardContext.Provider>
 
         <section id="supplier" className="grid gap-4">
           <section
@@ -171,43 +176,27 @@ export default function DashboardPage() {
                 Aksi Cepat
               </h2>
               <p className="mt-1 text-[13px] text-muted-foreground">
-                Cetak nota, buat PO, cek aging piutang, atau input penerimaan
-                barang.
+                Buat penjualan, buat PO, input penerimaan barang, atau buka
+                laporan.
               </p>
             </div>
             <div className="flex flex-wrap gap-2">
-              {can("sellout", "input") && (
-                <button
-                  type="button"
-                  className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-transform hover:-translate-y-0.5"
+              {[
+                { show: can("sellout", "input"), href: "/transaction/sellout", label: "Buat Penjualan Baru" },
+                { show: can("purchase-order", "input"), href: "/purchase-orders", label: "Purchase Order" },
+                { show: can("receipt", "input"), href: "/transaction/receipt", label: "Penerimaan Barang" },
+                { show: can("report", "view"), href: "/report/sellout", label: "Laporan Penjualan" },
+              ].filter((action) => action.show).map((action, index) => (
+                <Link
+                  key={action.href}
+                  href={action.href}
+                  className={index === 0
+                    ? "rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground transition-transform hover:-translate-y-0.5"
+                    : "rounded-xl border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/60"}
                 >
-                  Buat Penjualan Baru
-                </button>
-              )}
-              {can("purchase-order", "input") && (
-                <button
-                  type="button"
-                  className="rounded-xl border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/60"
-                >
-                  Purchase Order
-                </button>
-              )}
-              {can("receipt", "input") && (
-                <button
-                  type="button"
-                  className="rounded-xl border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/60"
-                >
-                  Penerimaan Barang
-                </button>
-              )}
-              {can("report", "view") && (
-                <button
-                  type="button"
-                  className="rounded-xl border border-border px-4 py-2 text-sm font-medium transition-colors hover:bg-muted/60"
-                >
-                  Laporan Stok
-                </button>
-              )}
+                  {action.label}
+                </Link>
+              ))}
             </div>
           </section>
         </section>

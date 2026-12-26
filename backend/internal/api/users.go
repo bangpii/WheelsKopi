@@ -117,28 +117,42 @@ func (h *Handler) handleGetUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(raw)})
 }
 
-// guardCentralAccount: akun Administrator/Owner dan pemberian role tersebut
-// hanya boleh diurus oleh Administrator/Owner. Bila ditolak, respons sudah ditulis.
-func guardCentralAccount(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, userID, roleID string) bool {
+// guardUserAccess membatasi pengelolaan user oleh selain Administrator/Owner pusat:
+// hanya user tokonya sendiri, tidak boleh menyentuh akun pusat, dan akun/role
+// Owner cabang hanya boleh diurus Owner cabang. userID, roleID, storeID boleh
+// kosong bila tidak relevan. Bila ditolak, respons sudah ditulis.
+func guardUserAccess(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, userID, roleID, storeID string) bool {
 	claim, ok := claims(r)
 	if ok && isCentralRole(claim.Role) {
 		return true
 	}
-	var central bool
+	if !ok || claim.StoreID == "" || (storeID != "" && storeID != claim.StoreID) {
+		writeError(w, http.StatusForbidden, "forbidden", "Anda hanya bisa mengelola user di toko Anda sendiri.")
+		return false
+	}
+	var central, owner, otherStore bool
 	if err := pool.QueryRow(r.Context(), `
-		SELECT EXISTS (
-			SELECT 1 FROM roles ro
-			WHERE lower(ro.name) IN ('administrator', 'owner')
-				AND (ro.id::text = $1 OR ro.id IN (SELECT role_id FROM users WHERE id::text = $2))
-		)`, roleID, userID).Scan(&central); err != nil {
+		SELECT
+			COALESCE(bool_or(lower(ro.name) IN ('administrator', 'owner')), false),
+			COALESCE(bool_or(ro.name ~* '^owner\s'), false),
+			EXISTS (SELECT 1 FROM users WHERE id::text = $2 AND store_id::text IS DISTINCT FROM $3)
+		FROM roles ro
+		WHERE ro.id::text = $1 OR ro.id IN (SELECT role_id FROM users WHERE id::text = $2)`,
+		roleID, userID, claim.StoreID).Scan(&central, &owner, &otherStore); err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return false
 	}
-	if central {
-		writeError(w, http.StatusForbidden, "forbidden", "Akun Administrator/Owner hanya bisa diurus Administrator/Owner.")
-		return false
+	switch {
+	case central:
+		writeError(w, http.StatusForbidden, "forbidden", "Akun Administrator/Owner pusat hanya bisa diurus pusat.")
+	case owner && !isBranchOwner(claim.Role):
+		writeError(w, http.StatusForbidden, "forbidden", "Akun Owner hanya bisa diurus Owner.")
+	case otherStore:
+		writeError(w, http.StatusForbidden, "forbidden", "Anda hanya bisa mengelola user di toko Anda sendiri.")
+	default:
+		return true
 	}
-	return true
+	return false
 }
 
 func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
@@ -164,12 +178,17 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid_role", "Role tidak ditemukan: "+err.Error())
 		return
 	}
-	if !guardCentralAccount(w, r, pool, "", roleID) {
-		return
-	}
 	storeID, storeTenantID, err := resolveStore(r.Context(), pool, firstNonEmpty(input.StoreID, input.Store))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_store", "Toko tidak ditemukan: "+err.Error())
+		return
+	}
+	if claim != nil && !isCentralRole(claim.Role) {
+		storeID = firstNonEmpty(storeID, claim.StoreID)
+		storeTenantID = firstNonEmpty(storeTenantID, claim.TenantID)
+		input.TenantID = storeTenantID
+	}
+	if !guardUserAccess(w, r, pool, "", roleID, storeID) {
 		return
 	}
 	tenantID := firstNonEmpty(input.TenantID, storeTenantID)
@@ -222,7 +241,7 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	if !guardCentralAccount(w, r, pool, id, "") {
+	if !guardUserAccess(w, r, pool, id, "", "") {
 		return
 	}
 	var input userPayload
@@ -274,7 +293,7 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "invalid_role", "Role tidak ditemukan: "+err.Error())
 			return
 		}
-		if !guardCentralAccount(w, r, pool, "", roleID) {
+		if !guardUserAccess(w, r, pool, "", roleID, "") {
 			return
 		}
 		args = append(args, roleID)
@@ -284,6 +303,9 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		storeID, storeTenantID, err := resolveStore(r.Context(), pool, storeValue)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_store", "Toko tidak ditemukan: "+err.Error())
+			return
+		}
+		if !guardUserAccess(w, r, pool, id, "", storeID) {
 			return
 		}
 		args = append(args, storeID)
@@ -353,7 +375,7 @@ func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	if !guardCentralAccount(w, r, pool, id, "") {
+	if !guardUserAccess(w, r, pool, id, "", "") {
 		return
 	}
 	tag, err := pool.Exec(r.Context(), `DELETE FROM users WHERE id = $1::uuid`, id)
@@ -379,7 +401,7 @@ func (h *Handler) handleUserStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
-	if !guardCentralAccount(w, r, pool, id, "") {
+	if !guardUserAccess(w, r, pool, id, "", "") {
 		return
 	}
 	var body struct {
@@ -431,7 +453,7 @@ func (h *Handler) handleRevealPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetID := chi.URLParam(r, "id")
-	if !guardCentralAccount(w, r, pool, targetID, "") {
+	if !guardUserAccess(w, r, pool, targetID, "", "") {
 		return
 	}
 	var encrypted, name, email string

@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, Clock3, XCircle, Package } from "lucide-react";
 import { rupiah } from "@/lib/dashboard-data";
-import { useData } from "@/lib/context/data-context";
+import { useDashboardData } from "@/lib/dashboard-scope";
 
 interface RecentTransactionsProps {
   startDate?: string;
@@ -32,7 +32,7 @@ function shortDate(value?: string): string {
 }
 
 export function RecentTransactions({ startDate, endDate }: RecentTransactionsProps) {
-  const { transactions } = useData();
+  const { transactions } = useDashboardData();
   const [mounted, setMounted] = useState(false);
 
   // Fix Hydration Error
@@ -79,7 +79,7 @@ export function RecentTransactions({ startDate, endDate }: RecentTransactionsPro
           </p>
         </div>
         <Link
-          href="/profit"
+          href="/transaction/sellout"
           className="text-xs font-medium text-primary transition-colors hover:text-primary/80"
         >
           Lihat semua

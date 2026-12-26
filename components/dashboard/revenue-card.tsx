@@ -2,8 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight } from "lucide-react";
-import { useData } from "@/lib/context/data-context";
+import { useDashboardData } from "@/lib/dashboard-scope";
 import { rupiah } from "@/lib/dashboard-data";
 
 const WIDTH = 720;
@@ -29,13 +28,15 @@ function smoothPath(points: [number, number][]): string {
     const p2 = points[index + 1];
     const p3 = points[clamp(index + 2)];
     const k = 0.16;
-    path += `C${p1[0] + (p2[0] - p0[0]) * k},${p1[1] + (p2[1] - p0[1]) * k} ${p2[0] - (p3[0] - p1[0]) * k},${p2[1] - (p3[1] - p1[1]) * k} ${p2[0]},${p2[1]}`;
+    // Lengkungan tidak boleh turun di bawah garis nol.
+    const floor = HEIGHT - PAD_BOTTOM;
+    path += `C${p1[0] + (p2[0] - p0[0]) * k},${Math.min(floor, p1[1] + (p2[1] - p0[1]) * k)} ${p2[0] - (p3[0] - p1[0]) * k},${Math.min(floor, p2[1] - (p3[1] - p1[1]) * k)} ${p2[0]},${p2[1]}`;
   }
   return path;
 }
 
 export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
-  const { transactions } = useData();
+  const { transactions } = useDashboardData();
   const [mounted, setMounted] = useState(false);
   
   // Default statis untuk SSR, lalu disesuaikan di browser
@@ -68,8 +69,9 @@ export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
   const periodMonth = filterStart ? filterStart.getMonth() : currentMonth;
   const periodLabel = `${MONTHS[periodMonth]} ${periodYear}`;
 
-  // 3. HITUNG PENDAPATAN HARIAN TANGGAL 1-8
-  const dailyData = [1, 2, 3, 4, 5, 6, 7, 8].map((day) => {
+  // 3. HITUNG PENDAPATAN HARIAN SATU BULAN PENUH
+  const daysInMonth = new Date(periodYear, periodMonth + 1, 0).getDate();
+  const dailyData = Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
     const total = filteredTransactions.reduce((acc, trx) => {
       const dateStr = trx.tanggal || trx.date || trx.createdAt;
       if (!dateStr) return acc;
@@ -87,6 +89,15 @@ export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
   });
 
   const dynamicRevenue = dailyData.reduce((acc, point) => acc + point.value, 0);
+
+  const previous = new Date(periodYear, periodMonth - 1, 1);
+  const previousRevenue = sourceTransactions.reduce((acc, trx) => {
+    const date = new Date(trx.tanggal || trx.date || trx.createdAt || "");
+    return date.getFullYear() === previous.getFullYear() && date.getMonth() === previous.getMonth()
+      ? acc + (trx.total || 0)
+      : acc;
+  }, 0);
+  const change = previousRevenue > 0 ? ((dynamicRevenue - previousRevenue) / previousRevenue) * 100 : null;
 
   // 4. LOGIKA GRAFIK
   const values = dailyData.map((point) => point.value);
@@ -115,16 +126,16 @@ export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
           <h2 className="font-display text-base font-semibold tracking-tight">Performa Penjualan</h2>
           <p className="mt-1 text-[13px] text-muted-foreground">
             {mounted
-              ? `Pendapatan harian tanggal 1–8 · ${periodLabel}`
-              : "Pendapatan harian tanggal 1–8"}
+              ? `Pendapatan harian · ${periodLabel}`
+              : "Pendapatan harian"}
           </p>
         </div>
         <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/60 p-1 text-xs font-medium">
           <span className="rounded-lg bg-card px-3 py-1.5 text-foreground shadow-sm">
-            Tanggal 1–8
+            Per Hari
           </span>
           <Link
-            href="/profit"
+            href="/report/profit"
             className="rounded-lg px-3 py-1.5 text-muted-foreground transition-colors hover:text-foreground"
           >
             Detail Profit
@@ -136,10 +147,11 @@ export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
         <p className="font-display text-3xl leading-none font-semibold tracking-tight tabular-nums">
           {mounted ? rupiah.format(dynamicRevenue) : "Rp 0"}
         </p>
-        <span className="inline-flex items-center gap-1 rounded-full bg-success-soft px-2 py-0.5 text-xs font-semibold text-success">
-          <ArrowUpRight className="size-3.5" /> 12,8%
-        </span>
-        <span className="text-xs text-muted-foreground">vs. bulan lalu</span>
+        {change !== null && (
+          <span className="text-xs text-muted-foreground">
+            {change >= 0 ? "Naik" : "Turun"} {Math.abs(change).toFixed(1)}% dari bulan lalu
+          </span>
+        )}
       </div>
 
       <div className="mt-5 min-w-0 flex-1">
@@ -172,8 +184,8 @@ export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
           <circle cx={last[0]} cy={last[1]} r="4" fill="var(--chart-2)" stroke="var(--card)" strokeWidth="2" />
         </svg>
 
-        <div className="mt-3 grid grid-cols-5 gap-1 px-0.5 text-center text-[10px] font-medium text-muted-foreground sm:text-[11px]">
-          {dailyData.map((point) => (
+        <div className="mt-3 flex justify-between px-0.5 text-center text-[10px] font-medium text-muted-foreground sm:text-[11px]">
+          {dailyData.filter((_, i) => i % 5 === 0).map((point) => (
             <span key={point.day}>{point.day}</span>
           ))}
         </div>

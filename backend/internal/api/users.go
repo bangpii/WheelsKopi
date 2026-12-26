@@ -117,6 +117,30 @@ func (h *Handler) handleGetUser(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(raw)})
 }
 
+// guardCentralAccount: akun Administrator/Owner dan pemberian role tersebut
+// hanya boleh diurus oleh Administrator/Owner. Bila ditolak, respons sudah ditulis.
+func guardCentralAccount(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, userID, roleID string) bool {
+	claim, ok := claims(r)
+	if ok && isCentralRole(claim.Role) {
+		return true
+	}
+	var central bool
+	if err := pool.QueryRow(r.Context(), `
+		SELECT EXISTS (
+			SELECT 1 FROM roles ro
+			WHERE lower(ro.name) IN ('administrator', 'owner')
+				AND (ro.id::text = $1 OR ro.id IN (SELECT role_id FROM users WHERE id::text = $2))
+		)`, roleID, userID).Scan(&central); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
+		return false
+	}
+	if central {
+		writeError(w, http.StatusForbidden, "forbidden", "Akun Administrator/Owner hanya bisa diurus Administrator/Owner.")
+		return false
+	}
+	return true
+}
+
 func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	pool := h.db(r.Context())
 	if pool == nil {
@@ -138,6 +162,9 @@ func (h *Handler) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	roleID, err := resolveRole(r.Context(), pool, firstNonEmpty(input.RoleID, input.Role))
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_role", "Role tidak ditemukan: "+err.Error())
+		return
+	}
+	if !guardCentralAccount(w, r, pool, "", roleID) {
 		return
 	}
 	storeID, storeTenantID, err := resolveStore(r.Context(), pool, firstNonEmpty(input.StoreID, input.Store))
@@ -195,6 +222,9 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !guardCentralAccount(w, r, pool, id, "") {
+		return
+	}
 	var input userPayload
 	if err := decodeBody(w, r, &input, 1<<20); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid_body", "Body JSON tidak valid.")
@@ -242,6 +272,9 @@ func (h *Handler) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		roleID, err := resolveRole(r.Context(), pool, roleValue)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_role", "Role tidak ditemukan: "+err.Error())
+			return
+		}
+		if !guardCentralAccount(w, r, pool, "", roleID) {
 			return
 		}
 		args = append(args, roleID)
@@ -320,6 +353,9 @@ func (h *Handler) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !guardCentralAccount(w, r, pool, id, "") {
+		return
+	}
 	tag, err := pool.Exec(r.Context(), `DELETE FROM users WHERE id = $1::uuid`, id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
@@ -343,6 +379,9 @@ func (h *Handler) handleUserStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := chi.URLParam(r, "id")
+	if !guardCentralAccount(w, r, pool, id, "") {
+		return
+	}
 	var body struct {
 		Status string `json:"status"`
 	}
@@ -392,6 +431,9 @@ func (h *Handler) handleRevealPassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	targetID := chi.URLParam(r, "id")
+	if !guardCentralAccount(w, r, pool, targetID, "") {
+		return
+	}
 	var encrypted, name, email string
 	if err := pool.QueryRow(r.Context(), `SELECT COALESCE(password_encrypted,''), name, email FROM users WHERE id = $1::uuid`, targetID).Scan(&encrypted, &name, &email); err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "User tidak ditemukan.")

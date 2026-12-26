@@ -88,6 +88,14 @@ func (m *Manager) ApplyDivisions(ctx context.Context) error {
 		m.logger.Warn("migrasi pusat gagal", "err", centralErr)
 	}
 
+	// Role "Owner" (akses penuh) hanya dibuat di pusat; cabang menyalinnya lewat
+	// sinkron role di bawah, sehingga id-nya sama di semua database.
+	if _, err := m.central.Exec(ctx, `
+		INSERT INTO roles (name, is_system)
+		SELECT 'Owner', true WHERE NOT EXISTS (SELECT 1 FROM roles WHERE lower(name) = 'owner')`); err != nil {
+		centralErr = errors.Join(centralErr, fmt.Errorf("buat role Owner: %w", err))
+	}
+
 	if m.cfg.Mode != "database" {
 		return centralErr
 	}

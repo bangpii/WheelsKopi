@@ -1,5 +1,6 @@
 import type { DistribusiItem } from "./distribusi-data";
 import type { SelloutItem, SelloutRecord } from "./transaction-data";
+import { accountOf, type SalesAccount } from "./sales-account";
 
 const MONTH_SHORT = [
   "Jan",
@@ -45,6 +46,7 @@ export interface ReportProduct {
   id: string;
   product: string;
   category: string;
+  account: SalesAccount;
   store: string;
   qty: number;
   revenue: number;
@@ -80,7 +82,8 @@ export function unitCostOf(item: SelloutItem, product: DistribusiItem | undefine
 }
 
 function categoryOf(product: DistribusiItem | undefined, kind?: string): string {
-  if (kind === "jasa") return "Jasa";
+  // Jasa dan barang Sorted memakai satu nama kategori, sama seperti Report Sellout.
+  if (accountOf(product, kind) === "Sorted") return "Sorted";
   if (!product) {
     return "Lain-lain";
   }
@@ -146,6 +149,7 @@ export function buildReportData(
         id: key,
         product: "Lain-lain",
         category: "Lain-lain",
+        account: accountOf(undefined),
         store: sellout.store,
         qty: 0,
         revenue: 0,
@@ -184,6 +188,7 @@ export function buildReportData(
         id: key,
         product: product?.namaBarang ?? item.name,
         category: categoryName,
+        account: accountOf(product, item.kind),
         store: sellout.store,
         qty: 0,
         revenue: 0,

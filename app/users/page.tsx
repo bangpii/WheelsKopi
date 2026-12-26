@@ -18,7 +18,7 @@ import { GlowCard } from "@/components/glow-card";
 import { useData } from "@/lib/context/data-context";
 import { useCan, useIsAdministrator } from "@/lib/permissions";
 import { UserAvatar } from "@/components/user-avatar";
-import { ADMIN_ROLE, OWNER_ROLE, hasFullAccessRole } from "@/lib/auth";
+import { ADMIN_ROLE, OWNER_ROLE, hasFullAccessRole, isOwnerRole } from "@/lib/auth";
 import { isBackdropClick } from "@/lib/modal";
 import { ApiError, isApiMode, revealUserPassword, uploadMedia } from "@/lib/api";
 import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
@@ -416,7 +416,7 @@ export default function UsersPage() {
 
   // Contoh: "Admin (Penjualan)", "Supervisor Backoffice" -> "Supervisor (Backoffice)".
   const roleLabel = (role: string) => {
-    if (!role || hasFullAccessRole(role)) return role;
+    if (!role || hasFullAccessRole(role) || isOwnerRole(role)) return role;
     const label = DIVISION_LABEL[divisionOf(role)];
     const base = role.toLowerCase().endsWith(` ${label.toLowerCase()}`) ? role.slice(0, -label.length - 1) : role;
 
@@ -1006,7 +1006,7 @@ export default function UsersPage() {
                       {role}
                     </span>
                     <div className="ml-auto mr-2">
-                      {!hasFullAccessRole(role) && (
+                      {!hasFullAccessRole(role) && !isOwnerRole(role) && (
                         <select
                           value={divisionOf(role)}
                           onChange={(e) =>

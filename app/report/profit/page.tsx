@@ -16,6 +16,7 @@ import { useReportData } from "@/lib/use-report-data";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 import { buildReportData, unitCostOf } from "@/lib/report-data";
+import { SALES_ACCOUNTS, type SalesAccount } from "@/lib/sales-account";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const thClass =
@@ -34,6 +35,7 @@ export default function ReportProfitPage() {
   const showBranchFilter = useShowBranchFilter();
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
   const [search, setSearch] = useState("");
+  const [account, setAccount] = useState<"Semua" | SalesAccount>("Semua");
   const [page, setPage] = useState(1);
 
   const filteredSellouts = useMemo(
@@ -63,10 +65,11 @@ export default function ReportProfitPage() {
 
   const filtered = report.products.filter(
     (row) =>
-      keyword.length === 0 ||
-      row.product.toLowerCase().includes(keyword) ||
-      row.category.toLowerCase().includes(keyword) ||
-      row.store.toLowerCase().includes(keyword),
+      (account === "Semua" || row.account === account) &&
+      (keyword.length === 0 ||
+        row.product.toLowerCase().includes(keyword) ||
+        row.category.toLowerCase().includes(keyword) ||
+        row.store.toLowerCase().includes(keyword)),
   );
 
   const { page: currentPage, rows: pagedProducts } = paginateRows(filtered, page, PAGE_SIZE);
@@ -204,6 +207,19 @@ export default function ReportProfitPage() {
               />
             </div>
           </div>
+          <div className="flex flex-wrap gap-2 border-b border-border px-5 py-3" role="group" aria-label="Filter akun">
+            {(["Semua", ...SALES_ACCOUNTS] as const).map((name) => (
+              <button
+                key={name}
+                type="button"
+                aria-pressed={account === name}
+                onClick={() => { setAccount(name); setPage(1); }}
+                className={`rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${account === name ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60"}`}
+              >
+                {name}
+              </button>
+            ))}
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-left">
               <thead className="border-b border-border bg-muted/60">
@@ -225,7 +241,7 @@ export default function ReportProfitPage() {
                       colSpan={8}
                       className="px-6 py-16 text-center text-sm text-muted-foreground"
                     >
-                      Tidak ada produk yang cocok dengan pencarian.
+                      Tidak ada produk yang cocok dengan filter atau pencarian.
                     </td>
                   </tr>
                 ) : (

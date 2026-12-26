@@ -334,7 +334,8 @@ export default function DailySpendPage() {
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
               Input pengeluaran harian toko: belanja, gaji, dan bonus jasa
               mekanik. Total otomatis mengurangi Sisa di Finance Store pada
-              tanggal yang sama. Untuk jasa spooring, 70% menjadi bagian toko.
+              tanggal yang sama. Untuk jasa selain spooring, 30% untuk Kepala
+              Toko dan 70% menjadi bagian toko.
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -427,7 +428,7 @@ export default function DailySpendPage() {
                       <span className="font-medium">{row.store}</span>
                       <span className="text-muted-foreground"> · {head ? head.name : "Belum ada Kepala Toko"}</span>
                       <span className="block text-xs text-muted-foreground">
-                        Total {rupiah.format(row.total)} · Omset toko {rupiah.format(row.total - share)}
+                        Total jasa {rupiah.format(row.total)} · Kepala Toko 30% {rupiah.format(share)} · Bagian toko 70% {rupiah.format(row.total - share)}
                       </span>
                     </span>
                     <span className="flex items-center gap-3">

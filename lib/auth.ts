@@ -26,6 +26,11 @@ export function hasFullAccessRole(role: string | undefined): boolean {
   return FULL_ACCESS_ROLES.some((entry) => entry === role);
 }
 
+/** "Owner" dan "Owner <NAMA TOKO>" berdiri sendiri, bukan divisi Penjualan/Backoffice. */
+export function isOwnerRole(role: string | undefined): boolean {
+  return /^owner(\s|$)/i.test(role?.trim() ?? "");
+}
+
 /** Role mekanik memakai halaman kerja terpisah. */
 export const MECHANIC_ROLE = "Mekanik";
 

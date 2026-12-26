@@ -207,7 +207,7 @@ export default function ProductsPage() {
                     Harga Modal
                   </th>
                   <th className="px-5 py-3.5 text-right font-semibold">
-                    Harga Jual
+                    Tagihan Toko
                   </th>
                   <th className="px-5 py-3.5 text-right font-semibold">Stok</th>
                   <th className="px-5 py-3.5 text-center font-semibold">
@@ -426,7 +426,7 @@ export default function ProductsPage() {
                   </p>
                 </div>
                 <div>
-                  <p className="text-[11px] text-muted-foreground">Harga Jual</p>
+                  <p className="text-[11px] text-muted-foreground">Tagihan Toko</p>
                   <p className="mt-0.5 font-mono font-semibold text-primary tabular-nums">
                     {rupiah.format(viewProduct.hargaModalToko)}
                   </p>

@@ -17,11 +17,26 @@ export interface SelloutLine {
   sub: string;
   account: SalesAccount;
   qty: number;
+  /** Harga per unit dari menu Distribusi; null untuk jasa. */
+  distribusi: DistribusiPrices | null;
   /** Harga jual per unit seperti di bon sellout. */
   price: number;
   /** Selisih total bon terhadap harga x qty (diskon, dll). */
   adjustment: number;
   total: number;
+}
+
+export interface DistribusiPrices {
+  hargaAsli: number;
+  hargaJual: number;
+}
+
+/** Sama dengan kolom Harga Asli dan Harga Jual di menu Distribusi (0 = belum diisi). */
+export function distribusiPrices(product: DistribusiItem | undefined): DistribusiPrices {
+  return {
+    hargaAsli: product?.standarPrice || product?.hargaModalAsli || 0,
+    hargaJual: product?.hargaModalToko || 0,
+  };
 }
 
 function classify(product: DistribusiItem | undefined, kind?: string): { group: SelloutGroup; sub: string } {
@@ -41,7 +56,7 @@ export function buildSelloutLines(sellouts: SelloutRecord[], products: Distribus
     if (sellout.items.length === 0) {
       return [{
         ...base, id: sellout.id, name: "Tanpa rincian barang", group: "Other" as const, sub: "Lain-lain",
-        account: accountOf(undefined), qty: 0, price: 0, adjustment: 0, total: sellout.total,
+        account: accountOf(undefined), qty: 0, distribusi: distribusiPrices(undefined), price: 0, adjustment: 0, total: sellout.total,
       }];
     }
 
@@ -64,6 +79,7 @@ export function buildSelloutLines(sellouts: SelloutRecord[], products: Distribus
         ...classify(product, item.kind),
         account: accountOf(product, item.kind),
         qty: item.qty,
+        distribusi: item.kind === "jasa" ? null : distribusiPrices(product),
         price: item.price,
         adjustment: total - subtotal,
         total,

@@ -18,7 +18,7 @@ import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-
 import { formToItem } from "@/lib/distribusi-data";
 import { computeReceiptTagihan, findOrderForReceipt, resolveArrivalDate, syncPurchaseOrderCodes } from "@/lib/integration";
 import { useCan } from "@/lib/permissions";
-import { useDivision } from "@/lib/use-division";
+import { useCanSeeHargaAsli, useDivision } from "@/lib/use-division";
 import { useStockAges } from "@/lib/use-stock-ages";
 import { StockAgeBadge } from "@/components/stock/stock-age-badge";
 import { isOldStock, oldestDate, summarizeByYear, yearOf, type StockLayer } from "@/lib/stock-age";
@@ -81,7 +81,7 @@ function getDetailColumns(priceLabel: string, arrivalDateOf: (item: Product) => 
     { label: "Tgl PO Terlama", value: (item) => { const date = oldestDate(layersOf(item)); return date ? displayDate(date) : "-"; } },
     { label: "Stok per Tahun PO", value: (item) => summarizeByYear(layersOf(item)) || "-" },
     { label: priceLabel, value: (item) => money(item.standarPrice || item.hargaModalAsli), align: "right" },
-    { label: "Harga Jual", value: (item) => money(item.hargaModalToko), align: "right" },
+    { label: "Tagihan Toko", value: (item) => money(item.hargaModalToko), align: "right" },
     { label: "Nomor Bon", value: (item) => item.nomorBon || "-", align: "left" },
     { label: "Arrival Date", value: arrivalDateOf },
     { label: "Stock Owner", value: (item) => item.stockOwner || "-" },
@@ -119,6 +119,7 @@ function DistribusiContent() {
   const { storeNames } = useFormStores();
   const can = useCan();
   const division = useDivision();
+  const showHargaAsli = useCanSeeHargaAsli();
   const { confirmDelete, dialog: deleteDialog } = useDeleteApproval();
   // Registrasi barang tugas Backoffice; divisi lain di cabang wajib OTP.
   const needsOtp = isApiMode() && division !== "admin" && division !== "backoffice";
@@ -794,8 +795,12 @@ function DistribusiContent() {
   const openEdit = (item: Product) => { setEditItem(item); setRegisterOpen(true); };
 
   const detailColumns = useMemo(
-    () => getDetailColumns(`Harga Asli ${category}`, (item) => resolveArrivalDate(item, purchaseOrders), layersOf),
-    [category, purchaseOrders, layersOf],
+    () => {
+      const priceLabel = `Harga Asli ${category}`;
+      return getDetailColumns(priceLabel, (item) => resolveArrivalDate(item, purchaseOrders), layersOf)
+        .filter((column) => showHargaAsli || column.label !== priceLabel);
+    },
+    [category, purchaseOrders, layersOf, showHargaAsli],
   );
 
   const handleExportExcel = () => {

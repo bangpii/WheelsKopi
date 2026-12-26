@@ -4,6 +4,7 @@ import { useState, useSyncExternalStore } from "react";
 import { AppShell } from "@/components/app-shell";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { useReportData } from "@/lib/use-report-data";
+import { useCanSeeHargaAsli } from "@/lib/use-division";
 import { rupiah } from "@/lib/dashboard-data";
 import { displayDate, todayInputDate } from "@/lib/transaction-data";
 import { buildSelloutLines, type SelloutGroup, type SelloutLine } from "@/lib/sellout-lines";
@@ -37,6 +38,11 @@ const shiftDay = (iso: string, amount: number) => {
 const sumOf = (list: SelloutLine[]) =>
   list.reduce((acc, l) => ({ qty: acc.qty + l.qty, total: acc.total + l.total }), { qty: 0, total: 0 });
 
+const priceCell = (line: SelloutLine, key: "hargaAsli" | "hargaJual") => {
+  if (!line.distribusi) return "Jasa Toko";
+  return line.distribusi[key] ? rupiah.format(line.distribusi[key]) : "-";
+};
+
 const chipClass = (active: boolean) =>
   `rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${
     active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60"
@@ -46,6 +52,7 @@ export default function ReportSelloutPage() {
   const { sellouts, products, loadError } = useReportData();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
+  const showHargaAsli = useCanSeeHargaAsli();
   const today = useSyncExternalStore(subscribeToday, todayInputDate, () => "");
 
   const [mode, setMode] = useState<Mode>("hari");
@@ -181,7 +188,7 @@ export default function ReportSelloutPage() {
             <p className="mt-1 text-xs text-muted-foreground">{periodLabel}</p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[960px] text-left">
+            <table className="w-full min-w-[1200px] text-left">
               <thead className="border-b border-border bg-muted/60">
                 <tr>
                   <th className={thClass}>Tanggal</th>
@@ -191,7 +198,9 @@ export default function ReportSelloutPage() {
                   <th className={thClass}>Toko</th>
                   <th className={thClass}>Akun</th>
                   <th className={`${thClass} text-right`}>Qty</th>
-                  <th className={`${thClass} text-right`}>Harga Jual</th>
+                  {showHargaAsli && <th className={`${thClass} text-right`}>Harga Asli Ban</th>}
+                  <th className={`${thClass} text-right`}>Tagihan Toko</th>
+                  <th className={`${thClass} text-right`}>Harga di Bon</th>
                   {showAdjustment && <th className={`${thClass} text-right`}>Diskon / Selisih</th>}
                   <th className={`${thClass} text-right`}>Total</th>
                 </tr>
@@ -199,7 +208,7 @@ export default function ReportSelloutPage() {
               <tbody className="divide-y divide-border/70">
                 {lines.length === 0 ? (
                   <tr>
-                    <td colSpan={showAdjustment ? 10 : 9} className="px-6 py-16 text-center text-sm text-muted-foreground">
+                    <td colSpan={(showAdjustment ? 11 : 10) + (showHargaAsli ? 1 : 0)} className="px-6 py-16 text-center text-sm text-muted-foreground">
                       Belum ada penjualan {menuLabel === "Semua" ? "" : menuLabel} pada {periodLabel}.
                       {mode === "hari" && lastSaleDate && lastSaleDate !== day && (
                         <button type="button" onClick={() => { setPickedDay(lastSaleDate); setPage(1); }} className="ml-2 font-semibold text-primary underline">
@@ -218,6 +227,8 @@ export default function ReportSelloutPage() {
                       <td className={`${tdClass} text-muted-foreground`}>{line.store}</td>
                       <td className={`${tdClass} text-muted-foreground`}>{line.account}</td>
                       <td className={`${tdClass} text-right font-mono tabular-nums`}>{line.qty}</td>
+                      {showHargaAsli && <td className={`${tdClass} text-right font-mono tabular-nums`}>{priceCell(line, "hargaAsli")}</td>}
+                      <td className={`${tdClass} text-right font-mono tabular-nums`}>{priceCell(line, "hargaJual")}</td>
                       <td className={`${tdClass} text-right font-mono tabular-nums`}>{rupiah.format(line.price)}</td>
                       {showAdjustment && <td className={`${tdClass} text-right font-mono tabular-nums`}>{rupiah.format(line.adjustment)}</td>}
                       <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(line.total)}</td>
@@ -229,7 +240,7 @@ export default function ReportSelloutPage() {
                 <tr>
                   <td className={tdClass} colSpan={6}>Total Keseluruhan {menuLabel === "Semua" ? "" : menuLabel}</td>
                   <td className={`${tdClass} text-right font-mono tabular-nums`}>{total.qty}</td>
-                  <td colSpan={showAdjustment ? 2 : 1} />
+                  <td colSpan={(showAdjustment ? 3 : 2) + (showHargaAsli ? 1 : 0)} />
                   <td className={`${tdClass} text-right font-mono tabular-nums`}>{rupiah.format(total.total)}</td>
                 </tr>
               </tfoot>

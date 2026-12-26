@@ -7,7 +7,9 @@ import { AppShell } from "@/components/app-shell";
 import { closeOnBackdrop } from "@/lib/modal";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
+import { distribusiPrices } from "@/lib/sellout-lines";
 import { useCan } from "@/lib/permissions";
+import { useCanSeeHargaAsli } from "@/lib/use-division";
 import { useTenant } from "@/lib/use-tenant";
 import {
   invoiceFinanceEntries,
@@ -32,10 +34,25 @@ export default function InvoicePage() {
     sellouts: records,
     setSellouts: setRecords,
     services,
+    products,
     setFinanceStores,
   } = useData();
 
+  const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
+
+  // Hanya untuk tabel daftar invoice, tidak ikut ke preview / cetakan pelanggan.
+  const priceLines = (row: SelloutRecord, key: "hargaAsli" | "hargaJual") =>
+    row.items.map((item, index) => {
+      const value = item.kind === "jasa" ? 0 : distribusiPrices(productMap.get(item.productId))[key];
+      return (
+        <div key={`${item.productId}-${index}`}>
+          {item.kind === "jasa" ? "Jasa Toko" : value ? rupiah.format(value) : "-"}
+        </div>
+      );
+    });
+
   const can = useCan();
+  const showHargaAsli = useCanSeeHargaAsli();
   const tenant = useTenant();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
@@ -154,7 +171,7 @@ export default function InvoicePage() {
 
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[1050px]">
+            <table className="w-full min-w-[1300px]">
               <thead className="bg-muted/50">
                 <tr>
                   <th className={thClass}>Nomor Bon</th>
@@ -162,6 +179,8 @@ export default function InvoicePage() {
                   <th className={thClass}>Customer</th>
                   <th className={thClass}>Store</th>
                   <th className={thClass}>Produk</th>
+                  {showHargaAsli && <th className={`${thClass} text-right`}>Harga Asli Ban</th>}
+                  <th className={`${thClass} text-right`}>Tagihan Toko</th>
                   <th className={`${thClass} text-right`}>Total</th>
                   <th className={thClass}>Status</th>
                   <th className={`${thClass} text-center`}>Aksi</th>
@@ -171,7 +190,7 @@ export default function InvoicePage() {
                 {invoices.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={showHargaAsli ? 10 : 9}
                       className="px-4 py-14 text-center text-sm text-muted-foreground"
                     >
                       Belum ada invoice. Buat sellout terlebih dahulu.
@@ -189,9 +208,19 @@ export default function InvoicePage() {
                       <td className={`${tdClass} font-medium`}>{row.customer}</td>
                       <td className={tdClass}>{row.store}</td>
                       <td className={tdClass}>
-                        {row.items
-                          .map((item) => `${item.name} x${item.qty}`)
-                          .join(", ")}
+                        {row.items.map((item, index) => (
+                          <div key={`${item.productId}-${index}`}>
+                            {item.name} x{item.qty}
+                          </div>
+                        ))}
+                      </td>
+                      {showHargaAsli && (
+                        <td className={`${tdClass} text-right font-mono tabular-nums`}>
+                          {priceLines(row, "hargaAsli")}
+                        </td>
+                      )}
+                      <td className={`${tdClass} text-right font-mono tabular-nums`}>
+                        {priceLines(row, "hargaJual")}
                       </td>
                       <td
                         className={`${tdClass} text-right font-mono font-semibold tabular-nums`}

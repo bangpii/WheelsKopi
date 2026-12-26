@@ -1,5 +1,6 @@
 "use client";
 
+import { toRoleDivision } from "@/lib/master-data";
 import { ApiError, fetchJson } from "@/lib/api";
 import { splitCarText } from "@/lib/car-catalog";
 import { parseDisplayDate } from "@/lib/display-date";
@@ -637,7 +638,7 @@ export async function fetchAllApiData(): Promise<ApiHydratedPayload> {
   const roles = rawRoles.map((r) => str(r.name)).filter(Boolean);
   const rolePermissions: RolePermission[] = rawRoles.map((r) => ({
     roleName: str(r.name),
-    division: r.division === "backoffice" ? "backoffice" : "penjualan",
+    division: toRoleDivision(r.division),
     permissions: Array.isArray(r.permissions)
       ? (r.permissions.filter((p) => typeof p === "string") as string[])
       : [],
@@ -807,7 +808,7 @@ export async function loadApiSlices(
           roles: rows.map((r) => str(r.name)).filter(Boolean),
           rolePermissions: rows.map((r) => ({
             roleName: str(r.name),
-            division: r.division === "backoffice" ? "backoffice" : "penjualan",
+            division: toRoleDivision(r.division),
             permissions: Array.isArray(r.permissions)
               ? (r.permissions.filter((p) => typeof p === "string") as string[])
               : [],

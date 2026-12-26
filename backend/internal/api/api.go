@@ -66,6 +66,7 @@ func (h *Handler) Mount(r chi.Router) {
 	centralAdmin := r.With(h.deps.Auth.RequireAuth, h.deps.Auth.RequireRole(auth.RoleAdministrator, auth.RoleOwner))
 
 	protected.Post("/media/upload", h.handleUpload)
+	protected.Post("/approvals/product-delete", h.handleProductDeleteApproval)
 
 	centralAdmin.Get("/branches", h.handleListBranches)
 	centralAdmin.Post("/admin/reset-data", h.handleResetData)

@@ -2,7 +2,7 @@
 // tidak mengubah stok, harga, metode pembayaran, atau Debit/Kredit.
 import type { DistribusiItem } from "./distribusi-data";
 
-export const SALES_ACCOUNTS = ["BCA", "CV Koko Wheels (OCBC)", "Cash (Jasa)"] as const;
+export const SALES_ACCOUNTS = ["BCA", "CV Koko Wheels (OCBC)", "Sorted"] as const;
 
 export type SalesAccount = (typeof SALES_ACCOUNTS)[number];
 
@@ -15,7 +15,8 @@ export function isVelgProduct(product: DistribusiItem | undefined): boolean {
   );
 }
 
+/** Jasa dan barang kategori Sorted masuk akun Sorted. */
 export function accountOf(product: DistribusiItem | undefined, kind?: string): SalesAccount {
-  if (kind === "jasa") return SALES_ACCOUNTS[2];
+  if (kind === "jasa" || (product?.kategori === "Sorted" && !isVelgProduct(product))) return SALES_ACCOUNTS[2];
   return isVelgProduct(product) ? SALES_ACCOUNTS[1] : SALES_ACCOUNTS[0];
 }

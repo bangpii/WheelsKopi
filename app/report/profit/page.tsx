@@ -12,10 +12,10 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { AccountSummary } from "@/components/report/account-summary";
-import { useData } from "@/lib/context/data-context";
+import { useReportData } from "@/lib/use-report-data";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
-import { buildReportData } from "@/lib/report-data";
+import { buildReportData, unitCostOf } from "@/lib/report-data";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const thClass =
@@ -24,9 +24,12 @@ const thClass =
 const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 
 const PAGE_SIZE = 8;
+const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
 export default function ReportProfitPage() {
-  const { sellouts, products, dailySpends } = useData();
+  const { sellouts, products, dailySpends, loadError } = useReportData();
+  const [year, setYear] = useState("Semua");
+  const [month, setMonth] = useState("Semua");
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
@@ -41,18 +44,20 @@ export default function ReportProfitPage() {
     [sellouts, selectedStore],
   );
 
-  const report = useMemo(
-    () => buildReportData(filteredSellouts, products),
-    [filteredSellouts, products],
-  );
+  const inPeriod = (date: string) =>
+    (year === "Semua" || date.slice(0, 4) === year) && (month === "Semua" || date.slice(5, 7) === month);
+  const years = Array.from(new Set(sellouts.map((s) => (s.dateISO ?? s.date).slice(0, 4)))).sort().reverse();
+  const periodSellouts = filteredSellouts.filter((s) => inPeriod(s.dateISO ?? s.date));
+  const report = buildReportData(periodSellouts, products);
 
-  const totalSpend = useMemo(
-    () =>
-      dailySpends
-        .filter((row) => selectedStore === "Semua Toko" || row.store === selectedStore)
-        .reduce((sum, row) => sum + (row.total || row.amount || 0), 0),
-    [dailySpends, selectedStore],
-  );
+  const totalSpend = dailySpends
+    .filter((row) => (selectedStore === "Semua Toko" || row.store === selectedStore) && inPeriod(row.dateISO || row.date))
+    .reduce((sum, row) => sum + (row.total || row.amount || 0), 0);
+
+  const productMap = new Map(products.map((p) => [p.id, p]));
+  const noCost = Array.from(new Set(periodSellouts.flatMap((s) => s.items)
+    .filter((i) => i.kind !== "jasa" && !unitCostOf(i, productMap.get(i.productId)))
+    .map((i) => i.name)));
 
   const keyword = search.trim().toLowerCase();
 
@@ -70,11 +75,6 @@ export default function ReportProfitPage() {
   const netProfit = profit - totalSpend;
   const margin = revenue === 0 ? 0 : (profit / revenue) * 100;
   const netMargin = revenue === 0 ? 0 : (netProfit / revenue) * 100;
-  const maxProfit = Math.max(1, ...report.days.map((day) => day.profit));
-  const byCategory = [...report.categories].sort(
-    (a, b) => b.profit - a.profit,
-  );
-
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -90,27 +90,36 @@ export default function ReportProfitPage() {
               Omzet - HPP/Modal = Laba Kotor. Laba Bersih = Laba Kotor - Biaya (Daily Spend).
             </p>
           </div>
-          {showBranchFilter && (
-            <label className="space-y-1 text-sm">
-              <span className="text-xs font-medium text-muted-foreground">Filter Toko</span>
-              <select
-                value={selectedStore}
-                onChange={(e) => {
-                  setSelectedStore(e.target.value);
-                  setPage(1);
-                }}
-                className="field-select w-full sm:w-56"
-              >
-                <option value="Semua Toko">Semua Cabang</option>
-                {branchOptions.map((s) => (
-                  <option key={s} value={s}>{s}</option>
-                ))}
-              </select>
-            </label>
-          )}
         </header>
 
-        <AccountSummary sellouts={filteredSellouts} products={products} store={selectedStore} />
+        <div className="surface flex flex-wrap gap-2 p-4">
+          <select value={year} onChange={(e) => { setYear(e.target.value); setPage(1); }} className="field-select w-full sm:w-40" aria-label="Tahun">
+            <option value="Semua">Semua Tahun</option>
+            {years.map((y) => (<option key={y} value={y}>{y}</option>))}
+          </select>
+          <select value={month} onChange={(e) => { setMonth(e.target.value); setPage(1); }} className="field-select w-full sm:w-40" aria-label="Bulan">
+            <option value="Semua">Semua Bulan</option>
+            {MONTHS.map((label, i) => (<option key={label} value={String(i + 1).padStart(2, "0")}>{label}</option>))}
+          </select>
+          {showBranchFilter && (
+            <select value={selectedStore} onChange={(e) => { setSelectedStore(e.target.value); setPage(1); }} className="field-select w-full sm:w-56" aria-label="Toko">
+              <option value="Semua Toko">Semua Cabang</option>
+              {branchOptions.map((s) => (<option key={s} value={s}>{s}</option>))}
+            </select>
+          )}
+        </div>
+
+        {loadError && (
+          <p role="alert" className="surface p-4 text-sm text-danger">Gagal memuat semua data. Angka di bawah mungkin belum lengkap.</p>
+        )}
+        {noCost.length > 0 && (
+          <p role="alert" className="surface p-4 text-sm text-warning">
+            Harga modal masih kosong, jadi untung terlihat terlalu besar: {noCost.slice(0, 8).join(", ")}
+            {noCost.length > 8 ? ` dan ${noCost.length - 8} lainnya` : ""}. Isi Harga Modal di data produk.
+          </p>
+        )}
+
+        <AccountSummary sellouts={periodSellouts} allSellouts={filteredSellouts} products={products} store={selectedStore} />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <div className="surface flex items-center gap-4 p-5">
@@ -169,76 +178,6 @@ export default function ReportProfitPage() {
               <p className="font-display mt-1 text-xl font-semibold tabular-nums">{margin.toFixed(1)}% / {netMargin.toFixed(1)}%</p>
             </div>
           </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_1fr]">
-          <section className="surface p-5 sm:p-6">
-            <h2 className="font-display text-base font-semibold tracking-tight">
-              Laba Harian
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Perbandingan laba kotor per hari.
-            </p>
-            <div className="mt-5 flex h-44 items-end gap-3">
-              {report.days.map((day) => (
-                <div
-                  key={day.key}
-                  className="flex flex-1 flex-col items-center gap-2"
-                >
-                  <span className="font-mono text-[10px] text-muted-foreground">
-                    {(day.profit / 1_000_000).toFixed(1)}jt
-                  </span>
-                  <div className="flex h-32 w-full items-end rounded-lg bg-muted/50">
-                    <div
-                      className="w-full rounded-lg bg-gradient-to-t from-success to-success/50"
-                      style={{
-                        height: `${Math.round((day.profit / maxProfit) * 100)}%`,
-                      }}
-                      title={rupiah.format(day.profit)}
-                    />
-                  </div>
-                  <span className="text-[10px] font-medium text-muted-foreground">
-                    {day.label}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          <section className="surface p-5 sm:p-6">
-            <h2 className="font-display text-base font-semibold tracking-tight">
-              Laba per Kategori
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Kontribusi laba kotor tiap kategori.
-            </p>
-            <div className="mt-5 space-y-4">
-              {byCategory.map((row) => {
-                const share =
-                  profit === 0 ? 0 : Math.round((row.profit / profit) * 100);
-
-                return (
-                  <div key={row.category}>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="font-medium">{row.category}</span>
-                      <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                        {share}%
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-success"
-                        style={{ width: `${share}%` }}
-                      />
-                    </div>
-                    <p className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {rupiah.format(row.profit)} · {row.qty} unit
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
         </div>
 
         <div className="surface overflow-hidden">

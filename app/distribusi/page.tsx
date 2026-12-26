@@ -30,6 +30,7 @@ import { useTenant } from "@/lib/use-tenant";
 import { useClientMounted } from "@/lib/use-client-mounted";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { isApiMode, uploadMedia } from "@/lib/api";
+import { useDeleteApproval } from "@/components/delete-approval";
 import {
   createBrand,
   createBrandType,
@@ -118,6 +119,7 @@ function DistribusiContent() {
   const { storeNames } = useFormStores();
   const can = useCan();
   const division = useDivision();
+  const { confirmDelete, dialog: deleteDialog } = useDeleteApproval();
   // Registrasi barang tugas Backoffice; divisi lain di cabang wajib OTP.
   const needsOtp = isApiMode() && division !== "admin" && division !== "backoffice";
   const [otpAction, setOtpAction] = useState<(() => void) | null>(null);
@@ -539,8 +541,8 @@ function DistribusiContent() {
     setBanData(prev => { const current = prev[brand] || []; if (current.includes(type)) return prev; return { ...prev, [brand]: [...current, type] }; });
   };
 
-  const handleDeleteBrand = (brand: string) => {
-    if (!window.confirm(`Hapus merek "${brand}" beserta semua tipenya?`)) return;
+  const handleDeleteBrand = async (brand: string) => {
+    if (!(await confirmDelete(brandIds[brand] ?? "", `merek ${brand}`, `Hapus merek "${brand}" beserta semua tipenya?`))) return;
     if (expandedBrand === brand) setExpandedBrand(null);
 
     if (isApiMode()) {
@@ -555,9 +557,11 @@ function DistribusiContent() {
     setBanData(prev => { const copy = { ...prev }; delete copy[brand]; return copy; });
   };
 
-  const handleDeleteType = (brand: string, typeIndex: number) => {
+  const handleDeleteType = async (brand: string, typeIndex: number) => {
     const type = banData[brand]?.[typeIndex];
     if (!type) return;
+    // Tanpa konfirmasi untuk divisi lain, sama seperti sebelumnya.
+    if (division === "backoffice" && !(await confirmDelete(typeIds[`${brand}::${type}`] ?? "", `tipe ${type}`, `Hapus tipe "${type}"?`))) return;
 
     if (isApiMode()) {
       runMaster(async () => {
@@ -624,9 +628,10 @@ function DistribusiContent() {
     setRingData(prev => Array.from(new Set([...prev, ring])).sort((a, b) => Number(a) - Number(b)));
   };
 
-  const handleDeleteRing = (index: number) => {
+  const handleDeleteRing = async (index: number) => {
     const ring = ringData[index];
     if (!ring) return;
+    if (division === "backoffice" && !(await confirmDelete(ringIds[ring] ?? "", `ring ${ring}`, `Hapus ring "${ring}"?`))) return;
 
     if (isApiMode()) {
       runMaster(async () => {
@@ -679,11 +684,12 @@ function DistribusiContent() {
     }
   };
 
-  const handleDeleteMasterCategory = (type: "Others" | "Sorted", index: number) => {
-    if (!window.confirm("Hapus kategori ini?")) return;
+  const handleDeleteMasterCategory = async (type: "Others" | "Sorted", index: number) => {
     const list = type === "Others" ? otherCategories : sortedCategories;
     const name = list[index];
     if (!name) return;
+    const categoryId = (type === "Others" ? otherCategoryIds : sortedCategoryIds)[name] ?? "";
+    if (!(await confirmDelete(categoryId, `kategori ${name}`, "Hapus kategori ini?"))) return;
 
     if (isApiMode()) {
       const ids = type === "Others" ? otherCategoryIds : sortedCategoryIds;
@@ -742,8 +748,8 @@ function DistribusiContent() {
     setNotice(`Kategori "${name}" ditambahkan ke ${category}.`);
   };
 
-  const handleDelete = (item: Product) => {
-    if (!window.confirm(`Hapus "${item.namaBarang}" dari stock list?`)) return;
+  const handleDelete = async (item: Product) => {
+    if (!(await confirmDelete(item.id, item.namaBarang, `Hapus "${item.namaBarang}" dari stock list?`))) return;
     const code = (item.kodeBarang ?? item.id ?? "").trim().toLowerCase();
     const name = (item.namaBarang ?? "").trim().toLowerCase();
 
@@ -1480,6 +1486,7 @@ function DistribusiContent() {
           </div>
         </div>
       )}
+      {deleteDialog}
     </AppShell>
   );
 }

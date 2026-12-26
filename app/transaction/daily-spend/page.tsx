@@ -13,7 +13,19 @@ import { dailySpendFinanceEntry, upsertFinanceLedger } from "@/lib/integration";
 import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { isApiMode } from "@/lib/api";
 import { parseDisplayDate } from "@/lib/display-date";
-import { BONUS_CATEGORY, useBonusSummary, usePayroll, type BonusRow } from "@/lib/payroll";
+import {
+  BONUS_CATEGORY,
+  KEPALA_CATEGORY,
+  KEPALA_SHARE,
+  isSaturday,
+  lastDayOfMonth,
+  saturdayOf,
+  useBonusSummary,
+  usePayroll,
+  weekStartOf,
+  type BonusRow,
+  type RandomRow,
+} from "@/lib/payroll";
 import {
   displayDate,
   todayInputDate,
@@ -84,8 +96,9 @@ function isoWeekKey(value: string) {
 export default function DailySpendPage() {
   const { dailySpends: records, setDailySpends: setRecords, financeStores, setFinanceStores } = useData();
   const { employees: allEmployees, deductions } = usePayroll();
-  const [bonusDate, setBonusDate] = useState(() => todayInputDate());
-  const summary = useBonusSummary(bonusDate);
+  const [bonusMonth, setBonusMonth] = useState(() => todayInputDate().slice(0, 7));
+  const [week, setWeek] = useState(() => saturdayOf(todayInputDate()));
+  const summary = useBonusSummary(bonusMonth, week);
   const { storeNames, pickStore } = useFormStores();
 
   const can = useCan();
@@ -137,6 +150,13 @@ export default function DailySpendPage() {
 
   const inBranch = (store: string) => branchFilter === "All" || store === branchFilter;
   const bonusRows = summary.bonus.filter((row) => inBranch(row.store));
+  const randomRows = summary.random.filter((row) => inBranch(row.store));
+  const today = todayInputDate();
+  // Bonus bulanan dibayar akhir bulan; jasa random hanya hari Sabtu.
+  const bonusDue = today >= lastDayOfMonth(bonusMonth);
+  const weekPayable = isSaturday(today) && week <= today;
+  const headOf = (store: string) =>
+    allEmployees.find((user) => user.store === store && user.role.trim().toLowerCase() === "kepala toko");
 
   // Data lama masih menyimpan potongan spooring; kolomnya hanya tampil bila ada.
   const hasLegacySpooring = filtered.some((row) => row.spooring > 0);
@@ -161,24 +181,54 @@ export default function DailySpendPage() {
 
   const payBonus = (row: BonusRow) => {
     const unpaid = row.earned - row.paid;
-    if (unpaid <= 0) return;
-    if (isDayClosed(row.store, bonusDate)) {
-      window.alert("Finance Store tanggal ini sudah ditutup.");
+    if (unpaid <= 0 || !bonusDue) return;
+    if (isDayClosed(row.store, today)) {
+      window.alert("Finance Store hari ini sudah ditutup.");
       return;
     }
-    if (!window.confirm(`Bayar bonus ${row.mechanic} ${rupiah.format(unpaid)}?`)) return;
+    if (!window.confirm(`Bayar bonus ${row.mechanic} bulan ${bonusMonth} ${rupiah.format(unpaid)}?`)) return;
     addRecord({
       id: `DS-BONUS-${records.length + 1}-${row.mechanic}`,
-      date: displayDate(bonusDate),
-      dateISO: bonusDate,
+      date: displayDate(today),
+      dateISO: today,
       store: row.store,
-      description: `Bonus jasa ${row.mechanic} (${row.qty} pengerjaan)`,
+      description: `Bonus jasa ${row.mechanic} ${bonusMonth} (${row.qty} pengerjaan)`,
       category: BONUS_CATEGORY,
       amount: unpaid,
       spooring: 0,
       salary: 0,
       employeeName: row.mechanic,
-      salaryPeriod: bonusDate,
+      salaryPeriod: bonusMonth,
+      salaryPeriodType: "Bulanan",
+      total: unpaid,
+      status: "Approved",
+      createdAt: new Date().toLocaleDateString("id-ID"),
+    });
+  };
+
+  const payHead = (row: RandomRow) => {
+    const head = headOf(row.store);
+    const unpaid = Math.round(row.total * KEPALA_SHARE) - row.paid;
+    if (!head || unpaid <= 0 || !weekPayable) return;
+    if (isDayClosed(row.store, today)) {
+      window.alert("Finance Store hari ini sudah ditutup.");
+      return;
+    }
+    if (!window.confirm(`Bayar jasa Kepala Toko ${head.name} ${rupiah.format(unpaid)}?`)) return;
+    addRecord({
+      id: `DS-KEPALA-${records.length + 1}-${head.name}`,
+      date: displayDate(today),
+      dateISO: today,
+      store: row.store,
+      description: `Jasa random 30% ${displayDate(weekStartOf(week))} - ${displayDate(week)}`,
+      category: KEPALA_CATEGORY,
+      amount: unpaid,
+      spooring: 0,
+      salary: 0,
+      employeeId: head.id,
+      employeeName: head.name,
+      salaryPeriod: week,
+      salaryPeriodType: "Mingguan",
       total: unpaid,
       status: "Approved",
       createdAt: new Date().toLocaleDateString("id-ID"),
@@ -212,6 +262,12 @@ export default function DailySpendPage() {
 
     if (salary > 0 && !selectedEmployee) {
       setError("Pilih karyawan dari List Karyawan jika mengisi gaji.");
+
+      return;
+    }
+
+    if (salary > 0 && selectedEmployee?.periodeGaji === "Mingguan" && !isSaturday(form.date)) {
+      setError("Gaji mingguan keluar di hari Sabtu. Pilih tanggal Sabtu.");
 
       return;
     }
@@ -313,11 +369,14 @@ export default function DailySpendPage() {
 
         <div className="surface p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">Bonus jasa mekanik</h2>
-            <input type="date" value={bonusDate} onChange={(event) => setBonusDate(event.target.value || todayInputDate())} className="rounded-xl border border-border bg-card px-3 py-1.5 text-sm" aria-label="Tanggal bonus" />
+            <div>
+              <h2 className="text-sm font-semibold">Bonus spooring mekanik (bulanan)</h2>
+              <p className="text-xs text-muted-foreground">Dibayar akhir bulan, mulai {displayDate(lastDayOfMonth(bonusMonth))}.</p>
+            </div>
+            <input type="month" value={bonusMonth} onChange={(event) => setBonusMonth(event.target.value || today.slice(0, 7))} className="rounded-xl border border-border bg-card px-3 py-1.5 text-sm" aria-label="Bulan bonus" />
           </div>
           {bonusRows.length === 0 ? (
-            <p className="text-xs text-muted-foreground">Belum ada jasa berbonus di tanggal ini. Pilih mekanik saat input jasa di Sellout.</p>
+            <p className="text-xs text-muted-foreground">Belum ada bonus di bulan ini. Pilih mekanik saat input Spooring di Sellout.</p>
           ) : (
             <ul className="space-y-2">
               {bonusRows.map((row) => (
@@ -330,7 +389,7 @@ export default function DailySpendPage() {
                     <span className="font-mono font-semibold">{rupiah.format(row.earned)}</span>
                     {row.earned - row.paid <= 0 ? (
                       <span className="rounded-full bg-success-soft px-2.5 py-1 text-[10px] font-semibold text-success">Sudah dibayar</span>
-                    ) : can("daily-spend", "input") ? (
+                    ) : can("daily-spend", "input") && bonusDue ? (
                       <button type="button" onClick={() => payBonus(row)} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
                         Bayar {rupiah.format(row.earned - row.paid)}
                       </button>
@@ -340,6 +399,52 @@ export default function DailySpendPage() {
                   </span>
                 </li>
               ))}
+            </ul>
+          )}
+        </div>
+
+        <div className="surface p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold">Jasa random: 30% Kepala Toko (mingguan)</h2>
+              <p className="text-xs text-muted-foreground">
+                Periode {displayDate(weekStartOf(week))} - {displayDate(week)}. Pembayaran hanya hari Sabtu.
+              </p>
+            </div>
+            <input type="date" value={week} onChange={(event) => setWeek(saturdayOf(event.target.value || today))} className="rounded-xl border border-border bg-card px-3 py-1.5 text-sm" aria-label="Minggu jasa random" />
+          </div>
+          {randomRows.length === 0 ? (
+            <p className="text-xs text-muted-foreground">Belum ada jasa random di minggu ini.</p>
+          ) : (
+            <ul className="space-y-2">
+              {randomRows.map((row) => {
+                const share = Math.round(row.total * KEPALA_SHARE);
+                const unpaid = share - row.paid;
+                const head = headOf(row.store);
+                return (
+                  <li key={row.store} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-background/70 px-3 py-2 text-sm">
+                    <span>
+                      <span className="font-medium">{row.store}</span>
+                      <span className="text-muted-foreground"> · {head ? head.name : "Belum ada Kepala Toko"}</span>
+                      <span className="block text-xs text-muted-foreground">
+                        Total {rupiah.format(row.total)} · Omset toko {rupiah.format(row.total - share)}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-3">
+                      <span className="font-mono font-semibold">{rupiah.format(share)}</span>
+                      {unpaid <= 0 ? (
+                        <span className="rounded-full bg-success-soft px-2.5 py-1 text-[10px] font-semibold text-success">Sudah dibayar</span>
+                      ) : can("daily-spend", "input") && weekPayable && head ? (
+                        <button type="button" onClick={() => payHead(row)} className="rounded-lg bg-primary px-3 py-1.5 text-xs font-semibold text-primary-foreground">
+                          Bayar {rupiah.format(unpaid)}
+                        </button>
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Belum dibayar</span>
+                      )}
+                    </span>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </div>
@@ -444,9 +549,16 @@ export default function DailySpendPage() {
                     type="date"
                     required
                     value={form.date}
-                    onChange={(event) =>
-                      setForm({ ...form, date: event.target.value })
-                    }
+                    onChange={(event) => {
+                      const date = event.target.value;
+                      setForm({
+                        ...form,
+                        date,
+                        salary: selectedEmployee
+                          ? String(Math.max(0, selectedEmployee.gajiPokok - deductionFor(selectedEmployee.id, date, selectedEmployee.periodeGaji)))
+                          : form.salary,
+                      });
+                    }}
                     className={fieldClass}
                   />
                 </label>

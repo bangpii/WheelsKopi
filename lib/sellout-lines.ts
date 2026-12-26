@@ -1,0 +1,73 @@
+// Baris barang & jasa yang terjual, untuk Report Sellout.
+// Pembagian menu ini khusus laporan penjualan, berbeda dengan menu Distribusi.
+import type { DistribusiItem } from "./distribusi-data";
+import type { SelloutRecord } from "./transaction-data";
+import { accountOf, isVelgProduct, type SalesAccount } from "./sales-account";
+
+export type SelloutGroup = "Velg" | "Other" | "Sorted";
+
+export interface SelloutLine {
+  id: string;
+  date: string;
+  number: string;
+  store: string;
+  name: string;
+  group: SelloutGroup;
+  /** Sub menu: Ban, Per, Parfum, Jasa, dan seterusnya. */
+  sub: string;
+  account: SalesAccount;
+  qty: number;
+  /** Harga jual per unit seperti di bon sellout. */
+  price: number;
+  /** Selisih total bon terhadap harga x qty (diskon, dll). */
+  adjustment: number;
+  total: number;
+}
+
+function classify(product: DistribusiItem | undefined, kind?: string): { group: SelloutGroup; sub: string } {
+  if (kind === "jasa") return { group: "Sorted", sub: "Jasa" };
+  if (isVelgProduct(product)) return { group: "Velg", sub: "Velg" };
+  if (product?.kategori === "Sorted") return { group: "Sorted", sub: product.subKategori || "Lain-lain" };
+  if (product?.kategori === "Ban") return { group: "Other", sub: "Ban" };
+  return { group: "Other", sub: product?.subKategori || "Lain-lain" };
+}
+
+export function buildSelloutLines(sellouts: SelloutRecord[], products: DistribusiItem[]): SelloutLine[] {
+  const productMap = new Map(products.map((p) => [p.id, p]));
+
+  return sellouts.flatMap((sellout) => {
+    const base = { date: sellout.dateISO ?? sellout.date, number: sellout.number, store: sellout.store };
+
+    if (sellout.items.length === 0) {
+      return [{
+        ...base, id: sellout.id, name: "Tanpa rincian barang", group: "Other" as const, sub: "Lain-lain",
+        account: accountOf(undefined), qty: 0, price: 0, adjustment: 0, total: sellout.total,
+      }];
+    }
+
+    const gross = sellout.items.reduce((sum, item) => sum + item.qty * item.price, 0);
+    let remaining = sellout.total;
+
+    return sellout.items.map((item, index) => {
+      const product = productMap.get(item.productId);
+      const subtotal = item.qty * item.price;
+      // Baris terakhir menampung sisa pembulatan supaya total sama dengan bon.
+      const total = index === sellout.items.length - 1
+        ? remaining
+        : Math.round(gross > 0 ? (subtotal * sellout.total) / gross : 0);
+      remaining -= total;
+
+      return {
+        ...base,
+        id: `${sellout.id}-${index}`,
+        name: product?.namaBarang || item.name,
+        ...classify(product, item.kind),
+        account: accountOf(product, item.kind),
+        qty: item.qty,
+        price: item.price,
+        adjustment: total - subtotal,
+        total,
+      };
+    });
+  });
+}

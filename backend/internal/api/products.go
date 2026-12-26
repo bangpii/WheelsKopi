@@ -372,6 +372,9 @@ func (h *Handler) handleDeleteProduct(w http.ResponseWriter, r *http.Request) {
 		tenantID = claim.TenantID
 	}
 	targets := branchScopeTargets(r.Context(), pool, r.URL.Query().Get("branch_scope"), "", tenantID)
+	if !h.allowDelete(w, r, id) {
+		return
+	}
 	tag, err := pool.Exec(r.Context(), `DELETE FROM products WHERE id = $1::uuid`, id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))

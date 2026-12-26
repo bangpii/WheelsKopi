@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -157,6 +158,12 @@ func (h *Handler) handleCreateDailySpend(w http.ResponseWriter, r *http.Request)
 	if s.Date == "" {
 		writeError(w, http.StatusBadRequest, "validation_error", "Tanggal spend wajib diisi.")
 		return
+	}
+	if s.Category == kepalaTokoCategory {
+		if day, err := time.Parse("2006-01-02", s.Date); err != nil || day.Weekday() != time.Saturday {
+			writeError(w, http.StatusBadRequest, "validation_error", "Jasa Kepala Toko hanya bisa dibayar hari Sabtu.")
+			return
+		}
 	}
 	pools, err := h.spendPools(ctx, pool, s.StoreID)
 	if err != nil {

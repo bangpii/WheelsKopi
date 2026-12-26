@@ -1,6 +1,8 @@
 package api
 
-// Jual di bawah modal toko wajib disetujui Supervisor cabang (atau Owner/Administrator).
+// Persetujuan Supervisor cabang (atau Owner/Administrator):
+//   - jual di bawah modal toko  -> Supervisor divisi Penjualan
+//   - Backoffice hapus produk   -> Supervisor divisi Backoffice
 
 import (
 	"context"
@@ -14,6 +16,9 @@ import (
 
 	"github.com/jackc/pgx/v5"
 )
+
+// Masa berlaku persetujuan harga: cukup untuk mengisi sisa form lalu menyimpan.
+const priceGrantTTL = 30 * time.Minute
 
 var (
 	priceMu     sync.Mutex
@@ -85,39 +90,59 @@ func (h *Handler) handlePriceApproval(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	priceMu.Lock()
-	recent := []time.Time{}
-	for _, at := range priceFails[claim.UserID] {
-		if time.Since(at) < 10*time.Minute {
-			recent = append(recent, at)
-		}
-	}
-	priceFails[claim.UserID] = recent
-	priceMu.Unlock()
-	if len(recent) >= 5 {
-		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "Terlalu banyak percobaan. Coba lagi 10 menit lagi.")
-		return
-	}
-
-	var hash, role, store string
-	err = h.deps.DB.Pool().QueryRow(r.Context(), `
-		SELECT u.password_hash, COALESCE(r.name, ''), COALESCE(u.store_id::text, '')
-		FROM users u LEFT JOIN roles r ON r.id = u.role_id
-		WHERE lower(u.username) = lower($1) AND u.status = 'Aktif'`, username).Scan(&hash, &role, &store)
 	storeID := firstNonEmpty(asString(body["store_id"]), claim.StoreID)
-	allowed := isCentralRole(role) || (strings.EqualFold(strings.TrimSpace(role), "Supervisor") && store == storeID)
-	if err != nil || !auth.VerifyPassword(hash, asString(body["password"])) || !allowed {
-		priceMu.Lock()
-		priceFails[claim.UserID] = append(priceFails[claim.UserID], time.Now())
-		priceMu.Unlock()
-		writeError(w, http.StatusForbidden, "approval_denied", "Username/password Supervisor cabang ini salah.")
+	if !h.verifySupervisor(w, r, claim.UserID, username, asString(body["password"]), storeID, "penjualan") {
 		return
 	}
 	priceMu.Lock()
 	for _, key := range keys {
-		priceGrants[key] = time.Now().Add(5 * time.Minute)
+		priceGrants[key] = time.Now().Add(priceGrantTTL)
 	}
 	priceMu.Unlock()
 	h.audit(r.Context(), claim.TenantID, claim.UserID, "approve", "sellout_price", "", "Jual di bawah modal disetujui "+username, map[string]any{"items": names})
 	writeJSON(w, http.StatusOK, map[string]any{"needed": []string{}})
+}
+
+// verifySupervisor memeriksa akun penyetuju. Akun harus Owner/Administrator,
+// atau Supervisor toko yang sama pada divisi yang diminta. Bila gagal, respons
+// error sudah ditulis.
+func (h *Handler) verifySupervisor(w http.ResponseWriter, r *http.Request, requesterID, username, password, storeID, division string) bool {
+	priceMu.Lock()
+	recent := []time.Time{}
+	for _, at := range priceFails[requesterID] {
+		if time.Since(at) < 10*time.Minute {
+			recent = append(recent, at)
+		}
+	}
+	priceFails[requesterID] = recent
+	priceMu.Unlock()
+	if len(recent) >= 5 {
+		writeError(w, http.StatusTooManyRequests, "too_many_attempts", "Terlalu banyak percobaan. Coba lagi 10 menit lagi.")
+		return false
+	}
+
+	var hash, role, store, roleDivision string
+	err := h.deps.DB.Pool().QueryRow(r.Context(), `
+		SELECT u.password_hash, COALESCE(r.name, ''), COALESCE(u.store_id::text, ''), COALESCE(r.division, 'penjualan')
+		FROM users u LEFT JOIN roles r ON r.id = u.role_id
+		WHERE lower(u.username) = lower($1) AND u.status = 'Aktif'`, username).Scan(&hash, &role, &store, &roleDivision)
+	allowed := isCentralRole(role) || (isSupervisorRole(role) && roleDivision == division && store == storeID)
+	if err != nil || !auth.VerifyPassword(hash, password) || !allowed {
+		priceMu.Lock()
+		priceFails[requesterID] = append(priceFails[requesterID], time.Now())
+		priceMu.Unlock()
+		label := "Penjualan"
+		if division == "backoffice" {
+			label = "Backoffice"
+		}
+		writeError(w, http.StatusForbidden, "approval_denied", "Username/password Supervisor "+label+" cabang ini salah.")
+		return false
+	}
+	return true
+}
+
+// isSupervisorRole: "Supervisor", "Supervisor Backoffice", "SPV Gudang", dst.
+func isSupervisorRole(role string) bool {
+	name := strings.ToLower(strings.TrimSpace(role))
+	return strings.HasPrefix(name, "supervisor") || strings.HasPrefix(name, "spv")
 }

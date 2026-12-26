@@ -51,7 +51,8 @@ func (h *Handler) actorOf(ctx context.Context, userID string) (actor, error) {
 		return a, errors.New("database belum siap")
 	}
 	err := h.deps.DB.Pool().QueryRow(ctx, `
-		SELECT u.email, u.name, COALESCE(r.division, 'penjualan')
+		SELECT u.email, u.name,
+			CASE WHEN r.division = 'backoffice' THEN 'backoffice' ELSE 'penjualan' END
 		FROM users u LEFT JOIN roles r ON r.id = u.role_id
 		WHERE u.id = $1::uuid AND u.status = 'Aktif'`, userID).Scan(&a.Email, &a.Name, &a.Division)
 

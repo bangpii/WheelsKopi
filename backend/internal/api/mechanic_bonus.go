@@ -39,6 +39,11 @@ func assignMechanics(ctx context.Context, tx pgx.Tx, selloutID string, lines []m
 			return err
 		}
 		used = append(used, itemID)
+		// Jasa random tidak boleh diberi nama karyawan baru. Data lama yang
+		// sudah terlanjur punya mekanik dibiarkan.
+		if !isSpooring(l.name) && previous != id {
+			id, l.mechanic = "", ""
+		}
 		if id != "" && previous == id && bonus > 0 {
 			continue
 		}
@@ -46,6 +51,9 @@ func assignMechanics(ctx context.Context, tx pgx.Tx, selloutID string, lines []m
 		if id != "" {
 			if err := tx.QueryRow(ctx, `SELECT COALESCE(MAX(mechanic_bonus), 0)::float8 FROM services WHERE lower(name) = lower($1)`, l.name).Scan(&bonus); err != nil {
 				return err
+			}
+			if bonus == 0 {
+				bonus = defaultMechanicBonus(l.name)
 			}
 		}
 		if _, err := tx.Exec(ctx, `

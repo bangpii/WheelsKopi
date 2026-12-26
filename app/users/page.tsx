@@ -24,7 +24,7 @@ import { ApiError, isApiMode, revealUserPassword, uploadMedia } from "@/lib/api"
 import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
-import { DIVISION_LABEL, type RoleDivision, type UserRecord as User } from "@/lib/master-data";
+import { DIVISION_LABEL, toRoleDivision, type RoleDivision, type UserRecord as User } from "@/lib/master-data";
 import { useClientMounted } from "@/lib/use-client-mounted";
 import { usernameFromEmail } from "@/lib/username";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -414,9 +414,14 @@ export default function UsersPage() {
   const divisionOf = (role: string): RoleDivision =>
     rolePermissions.find((entry) => entry.roleName === role)?.division ?? "penjualan";
 
-  // Contoh: "Admin (Penjualan)", "Inventory (Backoffice)".
-  const roleLabel = (role: string) =>
-    !role || hasFullAccessRole(role) ? role : `${role} (${DIVISION_LABEL[divisionOf(role)]})`;
+  // Contoh: "Admin (Penjualan)", "Supervisor Backoffice" -> "Supervisor (Backoffice)".
+  const roleLabel = (role: string) => {
+    if (!role || hasFullAccessRole(role)) return role;
+    const label = DIVISION_LABEL[divisionOf(role)];
+    const base = role.toLowerCase().endsWith(` ${label.toLowerCase()}`) ? role.slice(0, -label.length - 1) : role;
+
+    return `${base} (${label})`;
+  };
 
   const saveRoleDivision = (role: string, division: RoleDivision) => {
     setRolePermissions((current) =>
@@ -429,12 +434,25 @@ export default function UsersPage() {
   const handleAddRole = (e: React.FormEvent) => {
     e.preventDefault();
 
-    if (newRoleName.trim() !== "" && !roles.includes(newRoleName.trim())) {
-      saveRoleDivision(newRoleName.trim(), newRoleDivision);
-      setRoles([...roles, newRoleName.trim()]);
-      keepRoleDraft.current = false;
-      setNewRoleName("");
+    let name = newRoleName.trim();
+    if (!name) return;
+    const taken = (value: string) => roles.some((role) => role.toLowerCase() === value.toLowerCase());
+    const existing = roles.find((role) => role.toLowerCase() === name.toLowerCase());
+
+    // Nama role harus unik. Nama yang sama di divisi lain diberi akhiran divisi.
+    if (existing && !hasFullAccessRole(existing) && divisionOf(existing) !== newRoleDivision) {
+      name = `${existing} ${DIVISION_LABEL[newRoleDivision]}`;
     }
+    if (taken(name)) {
+      alert(`Role "${name}" sudah ada.`);
+
+      return;
+    }
+
+    saveRoleDivision(name, newRoleDivision);
+    setRoles([...roles, name]);
+    keepRoleDraft.current = false;
+    setNewRoleName("");
   };
 
   const handleDeleteRole = (roleToDelete: string) => {
@@ -992,13 +1010,14 @@ export default function UsersPage() {
                         <select
                           value={divisionOf(role)}
                           onChange={(e) =>
-                            saveRoleDivision(role, e.target.value === "backoffice" ? "backoffice" : "penjualan")
+                            saveRoleDivision(role, toRoleDivision(e.target.value))
                           }
                           className="field-select w-36 px-2 py-1.5 text-xs"
                           aria-label={`Divisi role ${role}`}
                         >
                           <option value="penjualan">Penjualan</option>
                           <option value="backoffice">Backoffice</option>
+                          <option value="mekanik">Mekanik</option>
                         </select>
                       )}
                     </div>
@@ -1019,12 +1038,13 @@ export default function UsersPage() {
               >
                 <select
                   value={newRoleDivision}
-                  onChange={(e) => setNewRoleDivision(e.target.value === "backoffice" ? "backoffice" : "penjualan")}
+                  onChange={(e) => setNewRoleDivision(toRoleDivision(e.target.value))}
                   className="field-select w-full px-3 py-2.5"
                   aria-label="Divisi role baru"
                 >
                   <option value="penjualan">Role untuk Penjualan</option>
                   <option value="backoffice">Role untuk Backoffice</option>
+                  <option value="mekanik">Role untuk Mekanik</option>
                 </select>
                 <input
                   type="text"

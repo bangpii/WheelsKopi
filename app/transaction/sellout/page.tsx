@@ -5,7 +5,7 @@ import { Car, PackageMinus, Pencil, Plus, Search, Trash2, X } from "lucide-react
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
-import { mechanicsOf, usePayroll } from "@/lib/payroll";
+import { isSpooring, mechanicsOf, serviceBonus, usePayroll } from "@/lib/payroll";
 import { useCan } from "@/lib/permissions";
 import { rupiah } from "@/lib/dashboard-data";
 import { closeOnBackdrop } from "@/lib/modal";
@@ -32,6 +32,7 @@ import {
 } from "@/lib/use-branch-options";
 import { isVelgProduct } from "@/lib/sales-account";
 import { usePriceApproval } from "@/components/sellout/price-approval";
+import { PriceInput } from "@/components/sellout/price-input";
 import { useAppStore } from "@/lib/store/app-store";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { CarCombobox } from "@/components/car-combobox";
@@ -206,7 +207,9 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   const [items, setItems] = useState<SelloutItem[]>([]);
   const [selectedProduct, setSelectedProduct] = useState("");
   const [qty, setQty] = useState("1");
-  const [price, setPrice] = useState("0");
+  // null = mengikuti harga master (ikut berubah bila master diperbarui).
+  const [price, setPrice] = useState<number | null>(null);
+  const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | ItemKind>("all");
   const [categoryFilter, setCategoryFilter] = useState("All");
@@ -231,7 +234,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     setItems([]);
     setSelectedProduct("");
     setQty("1");
-    setPrice("0");
+    setPrice(null);
     setError("");
     setItemTab("barang");
     setProductCategory("All");
@@ -353,31 +356,37 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
 
   const chooseProduct = (productId: string) => {
     setSelectedProduct(productId);
-    const product = products.find((item) => item.id === productId);
-    if (!product) return;
-
-    setPrice(String(product.hargaModalToko || product.standarPrice || 0));
+    setPrice(null);
   };
 
   const chooseService = (name: string) => {
     setServiceName(name);
-    const service = services.find((item) => item.name === name);
-    if (service) setPrice(String(service.serviceValue || 0));
+    if (services.some((item) => item.name === name)) setPrice(null);
   };
+
+  const chosenProduct = products.find((item) => item.id === selectedProduct);
+  const masterPrice = itemTab === "barang"
+    ? chosenProduct?.hargaModalToko || chosenProduct?.standarPrice || 0
+    : services.find((item) => item.name === serviceName)?.serviceValue || 0;
+  const unitPrice = price ?? masterPrice;
+  const belowCost = itemTab === "barang" && !!chosenProduct && unitPrice < (chosenProduct.hargaModalToko || 0);
 
   // Mekanik mengikuti toko pada form.
   const mechanics = mechanicsOf(employees, form.store);
+  // Pilihan mekanik hanya untuk Spooring / Spooring Balancing.
+  const needsMechanic = isSpooring(serviceName);
 
   const setItemMechanic = (index: number, id: string) => {
     const mechanic = employees.find((employee) => employee.id === id);
     setItems((current) => current.map((item, i) => {
       if (i !== index) return item;
-      const rate = services.find((service) => service.name === item.name)?.mechanicBonus ?? 0;
+      const rate = serviceBonus(services, item.name);
       return { ...item, mechanicId: mechanic?.id, mechanicName: mechanic?.name, bonus: mechanic ? rate * item.qty : 0 };
     }));
   };
 
-  const addItem = (kind: ItemKind) => {
+  const addItem = async (kind: ItemKind) => {
+    if (adding) return;
     const quantity = Number(qty) || 0;
     if (quantity <= 0) { setError("Qty harus lebih dari 0."); return; }
     if (kind === "barang") {
@@ -390,7 +399,23 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
           : `Stok ${product.namaBarang} tidak cukup, sisa ${available}.`);
         return;
       }
-      const unitPrice = Number(price) || 0;
+      // Harga di bawah modal harus disetujui sebelum barang masuk daftar.
+      if (isApiMode()) {
+        setAdding(true);
+        try {
+          const approved = await ensureApproved({
+            store_id: stores.find((row) => row.storeName === (!editingId && ownStore ? ownStore : form.store))?.id ?? "",
+            sellout_id: editingId ?? "",
+            items: [{ name: product.namaBarang, product_id: product.id, price: unitPrice, qty: quantity, item_kind: "barang" }],
+          });
+          if (!approved) return;
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Gagal memeriksa harga.");
+          return;
+        } finally {
+          setAdding(false);
+        }
+      }
       // Barang yang sama digabung menjadi satu baris.
       setItems((current) =>
         current.some((item) => item.productId === product.id && itemKindOf(item) === "barang")
@@ -405,17 +430,22 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     } else {
       const name = serviceName.trim();
       if (!name) { setError("Isi atau pilih nama jasa."); return; }
-      const bonus = services.find((service) => service.name === name)?.mechanicBonus ?? 0;
-      const mechanic = mechanics.find((employee) => employee.id === mechanicId);
-      if (bonus > 0 && !mechanic) { setError("Pilih mekanik yang mengerjakan jasa ini."); return; }
+      const bonus = serviceBonus(services, name);
+      // Jasa random tidak memakai nama karyawan.
+      const mechanic = isSpooring(name) ? mechanics.find((employee) => employee.id === mechanicId) : undefined;
+      if (isSpooring(name) && !mechanic) {
+        setError(mechanics.length === 0 ? "Belum ada karyawan dengan role Mekanik di toko ini." : "Pilih mekanik yang mengerjakan jasa ini.");
+        return;
+      }
       setItems((current) => [...current, {
-        productId: "", name, qty: quantity, price: Number(price) || 0, kind: "jasa",
+        productId: "", name, qty: quantity, price: unitPrice, kind: "jasa",
         mechanicId: mechanic?.id, mechanicName: mechanic?.name,
         bonus: mechanic ? bonus * quantity : 0,
       }]);
       setServiceName("");
+      setMechanicId("");
     }
-    setPrice("0");
+    setPrice(null);
     setError("");
   };
 
@@ -638,7 +668,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     setItems(row.items.map((item) => ({ ...item })));
     setSelectedProduct("");
     setQty(row.unit && Number(row.unit) > 0 ? row.unit : "1");
-    setPrice("0");
+    setPrice(null);
     setError("");
     setItemTab("barang");
     setProductCategory("All");
@@ -1034,7 +1064,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                     <button
                       key={kind}
                       type="button"
-                      onClick={() => { setItemTab(kind); setPrice("0"); setSelectedProduct(""); setServiceName(""); setError(""); }}
+                      onClick={() => { setItemTab(kind); setPrice(null); setSelectedProduct(""); setServiceName(""); setError(""); }}
                       aria-pressed={itemTab === kind}
                       className={`rounded-xl border px-3 py-2 text-sm font-semibold ${itemTab === kind ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background"}`}
                     >
@@ -1044,7 +1074,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                 </div>
 
                 {itemTab === "barang" ? (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[130px_1fr_80px_130px_auto]">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[110px_1fr_70px_170px_auto]">
                     <select value={productCategory} onChange={(event) => { setProductCategory(event.target.value); setSelectedProduct(""); }} className={fieldClass} aria-label="Kategori barang">
                       <option value="All">Semua</option>
                       {productCategories.map((name) => (<option key={name} value={name}>{name}</option>))}
@@ -1063,25 +1093,36 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                         })}
                     </select>
                     <input type="number" min={1} value={qty} onChange={(event) => { setQty(event.target.value); setForm((current) => ({ ...current, unit: event.target.value })); }} className={fieldClass} placeholder="Qty" aria-label="Qty" />
-                    <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" aria-label="Harga" />
-                    <button type="button" onClick={() => addItem("barang")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Barang</button>
+                    <PriceInput value={unitPrice} onChange={setPrice} />
+                    <button type="button" onClick={() => addItem("barang")} disabled={adding} className="disabled:opacity-60 rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Barang</button>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_70px_110px_auto]">
+                  <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_70px_170px_auto]">
                     <div>
                       <input list="daftar-jasa" value={serviceName} onChange={(event) => chooseService(event.target.value)} className={fieldClass} placeholder="Pilih / ketik nama jasa" aria-label="Nama jasa" />
                       <datalist id="daftar-jasa">
                         {services.map((service) => (<option key={service.id} value={service.name} />))}
                       </datalist>
                     </div>
-                    <select value={mechanicId} onChange={(event) => setMechanicId(event.target.value)} className={fieldClass} aria-label="Mekanik">
-                      <option value="">Pilih mekanik</option>
-                      {mechanics.map((employee) => (<option key={employee.id} value={employee.id}>{employee.name}</option>))}
+                    <select value={needsMechanic ? mechanicId : ""} onChange={(event) => setMechanicId(event.target.value)} disabled={!needsMechanic} className={`${fieldClass} disabled:cursor-not-allowed disabled:opacity-50`} aria-label="Mekanik">
+                      <option value="">{needsMechanic ? "Pilih mekanik" : "Tanpa nama karyawan"}</option>
+                      {needsMechanic && mechanics.map((employee) => (<option key={employee.id} value={employee.id}>{employee.name}</option>))}
                     </select>
                     <input type="number" min={1} value={qty} onChange={(event) => { setQty(event.target.value); setForm((current) => ({ ...current, unit: event.target.value })); }} className={fieldClass} placeholder="Qty" aria-label="Qty" />
-                    <input type="number" min={0} value={price} onChange={(event) => setPrice(event.target.value)} className={fieldClass} placeholder="Harga" aria-label="Harga" />
+                    <PriceInput value={unitPrice} onChange={setPrice} />
                     <button type="button" onClick={() => addItem("jasa")} className="rounded-xl bg-primary px-3 py-2.5 text-sm font-semibold text-primary-foreground">+ Jasa</button>
                   </div>
+                )}
+
+                {unitPrice > 0 && (
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    {rupiah.format(unitPrice)} × {Number(qty) || 0} = <span className="font-semibold text-foreground">{rupiah.format(unitPrice * (Number(qty) || 0))}</span>
+                  </p>
+                )}
+                {belowCost && (
+                  <p className="mt-1 text-xs font-semibold text-danger">
+                    Di bawah modal toko, perlu persetujuan Supervisor Penjualan.
+                  </p>
                 )}
 
                 {itemTab === "barang" && selectedProduct && oldStockNote(selectedProduct) && (
@@ -1112,7 +1153,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                             </span>
                           )}
                         </span>
-                        {itemKindOf(item) === "jasa" && (
+                        {itemKindOf(item) === "jasa" && isSpooring(item.name) && (
                           <span className="ml-auto mr-3 flex items-center gap-2">
                             <select value={item.mechanicId ?? ""} onChange={(event) => setItemMechanic(index, event.target.value)} className="rounded-lg border border-border bg-background px-2 py-1 text-xs" aria-label={`Mekanik ${item.name}`}>
                               <option value="">Tanpa mekanik</option>

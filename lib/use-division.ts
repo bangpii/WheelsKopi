@@ -24,5 +24,8 @@ export function useDivision(): UserDivision | null {
 
   const entry = rolePermissions.find((item) => item.roleName === role);
 
-  return entry ? (entry.division ?? "penjualan") : null;
+  if (!entry) return null;
+
+  // Role Mekanik memakai akses yang sama dengan Penjualan.
+  return entry.division === "backoffice" ? "backoffice" : "penjualan";
 }

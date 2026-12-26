@@ -140,7 +140,7 @@ export default function SalesOrdersPage() {
     if (!isApiMode()) return;
     fetchJson<{ data: Partial<SalesOrder>[] }>("/api/v1/sales-orders?limit=500")
       .then((res) => setRemote(res.data.map(fromRow)))
-      .catch(() => setError("Gagal memuat sales order."));
+      .catch((err) => setError(`Gagal memuat sales order. ${err instanceof Error ? err.message : ""}`));
   }, []);
 
   useEffect(load, [load]);

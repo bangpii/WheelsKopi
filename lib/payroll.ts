@@ -7,13 +7,60 @@ import { parseDisplayDate } from "@/lib/display-date";
 import type { DailySpendItemRecord, SelloutRecord } from "@/lib/transaction-data";
 
 export const BONUS_CATEGORY = "Bonus Jasa";
+export const KEPALA_CATEGORY = "Jasa Kepala Toko";
+/** Bagian Kepala Toko dari jasa random; sisanya omset toko. */
+export const KEPALA_SHARE = 0.3;
 export const DEDUCTION_KINDS = ["Terlambat", "Tidak Masuk", "Kasbon", "Lainnya"];
+export const ATTENDANCE_STATUSES = ["Masuk", "Izin", "Sakit", "Tidak Masuk"] as const;
+/** Gaji mingguan dibagi 6 hari kerja (Senin-Sabtu). */
+const WORK_DAYS_PER_WEEK = 6;
+
+/** Spooring & Spooring Balancing. Jasa lainnya disebut "jasa random". */
+export function isSpooring(name: string): boolean {
+  return /spoo?ring/i.test(name);
+}
+
+/** Bonus mekanik per jasa: dari master Service, atau nilai bawaan bila kosong. */
+export function serviceBonus(services: { name: string; mechanicBonus?: number }[], name: string): number {
+  if (!isSpooring(name)) return 0;
+  const master = services.find((service) => service.name.trim().toLowerCase() === name.trim().toLowerCase())?.mechanicBonus ?? 0;
+  if (master > 0) return master;
+  return /balanc/i.test(name) ? 15000 : 7000;
+}
+
+const utcDay = (iso: string) => new Date(`${iso}T00:00:00Z`);
+
+function shiftDays(iso: string, days: number): string {
+  const date = utcDay(iso);
+  date.setUTCDate(date.getUTCDate() + days);
+  return date.toISOString().slice(0, 10);
+}
+
+export function isSaturday(iso: string): boolean {
+  return utcDay(iso).getUTCDay() === 6;
+}
+
+/** Sabtu penutup minggu (Minggu s/d Sabtu) dari sebuah tanggal. */
+export function saturdayOf(iso: string): string {
+  return shiftDays(iso, 6 - utcDay(iso).getUTCDay());
+}
+
+export function weekStartOf(saturday: string): string {
+  return shiftDays(saturday, -6);
+}
+
+export function lastDayOfMonth(month: string): string {
+  const [year, value] = month.split("-").map(Number);
+  return new Date(Date.UTC(year, value, 0)).toISOString().slice(0, 10);
+}
 
 export interface Employee {
   id: string;
   name: string;
   role: string;
   store: string;
+  /** Role bertanda Mekanik, mis. "Kepala Toko (Mekanik)". */
+  isMechanic: boolean;
   gajiPokok: number;
   periodeGaji: "Mingguan" | "Bulanan";
 }
@@ -27,6 +74,25 @@ export interface SalaryDeduction {
   kind: string;
   amount: number;
   note: string;
+  /** Potongan otomatis dari absensi; dihapus lewat menu Absensi. */
+  fromAttendance?: boolean;
+}
+
+export interface Attendance {
+  id: string;
+  userId: string;
+  userName: string;
+  store: string;
+  date: string;
+  status: (typeof ATTENDANCE_STATUSES)[number];
+  amount: number;
+  note: string;
+}
+
+export interface RandomRow {
+  store: string;
+  total: number;
+  paid: number;
 }
 
 export interface BonusRow {
@@ -46,13 +112,30 @@ export interface SpooringRow {
 type Raw = Record<string, unknown>;
 
 const DEDUCTION_KEY = "wheelskopi_v5_salary_deductions";
+const ATTENDANCE_KEY = "wheelskopi_v5_attendances";
 
-function readLocalDeductions(): SalaryDeduction[] {
+function readLocal<T>(key: string): T[] {
   try {
-    return JSON.parse(window.localStorage.getItem(DEDUCTION_KEY) ?? "[]");
+    return JSON.parse(window.localStorage.getItem(key) ?? "[]");
   } catch {
     return [];
   }
+}
+
+const readLocalDeductions = () => readLocal<SalaryDeduction>(DEDUCTION_KEY);
+const readLocalAttendances = () => readLocal<Attendance>(ATTENDANCE_KEY);
+
+function toAttendance(row: Raw): Attendance {
+  return {
+    id: String(row.id ?? ""),
+    userId: String(row.user_id ?? ""),
+    userName: String(row.user_name ?? ""),
+    store: String(row.store_name ?? ""),
+    date: String(row.work_date ?? "").slice(0, 10),
+    status: String(row.status ?? "Masuk") as Attendance["status"],
+    amount: Number(row.amount) || 0,
+    note: String(row.note ?? ""),
+  };
 }
 
 function toDeduction(row: Raw): SalaryDeduction {
@@ -70,15 +153,17 @@ function toDeduction(row: Raw): SalaryDeduction {
 
 /** Karyawan aktif (cabang: hanya toko sendiri) dan potongan gajinya. */
 export function usePayroll() {
-  const { users, setUsers } = useData();
+  const { users, setUsers, rolePermissions } = useData();
   const api = isApiMode();
   const [remote, setRemote] = useState<Employee[]>([]);
-  const [deductions, setDeductions] = useState<SalaryDeduction[]>([]);
+  const [manualDeductions, setDeductions] = useState<SalaryDeduction[]>([]);
+  const [attendances, setAttendances] = useState<Attendance[]>([]);
   const [error, setError] = useState("");
 
   const reload = useCallback(async () => {
     if (!isApiMode()) {
       setDeductions(readLocalDeductions());
+      setAttendances(readLocalAttendances());
       return;
     }
     try {
@@ -89,6 +174,7 @@ export function usePayroll() {
           name: String(row.name ?? ""),
           role: String(row.role ?? ""),
           store: String(row.store ?? ""),
+          isMechanic: isMechanicStaff(String(row.role ?? ""), String(row.division ?? "")),
           gajiPokok: Number(row.base_salary) || 0,
           periodeGaji: row.salary_period === "Mingguan" ? "Mingguan" : "Bulanan",
         })),
@@ -103,6 +189,12 @@ export function usePayroll() {
     } catch {
       // Tanpa izin gaji: cukup daftar nama untuk memilih mekanik.
       setDeductions([]);
+    }
+    try {
+      const res = await fetchJson<{ data: Raw[] }>("/api/v1/payroll/attendance");
+      setAttendances((res?.data ?? []).map(toAttendance));
+    } catch {
+      setAttendances([]);
     }
   }, []);
 
@@ -120,11 +212,70 @@ export function usePayroll() {
           name: user.name,
           role: user.role,
           store: user.store,
+          isMechanic: isMechanicStaff(user.role, rolePermissions.find((entry) => entry.roleName === user.role)?.division),
           gajiPokok: user.gajiPokok,
           periodeGaji: user.periodeGaji,
         })),
-    [users],
+    [users, rolePermissions],
   );
+
+  // Potongan absensi ikut dihitung sebagai potongan gaji.
+  const deductions = useMemo<SalaryDeduction[]>(
+    () => [
+      ...manualDeductions,
+      ...attendances
+        .filter((row) => row.amount > 0)
+        .map((row) => ({
+          id: `ABS-${row.id}`,
+          userId: row.userId,
+          userName: row.userName,
+          store: row.store,
+          date: row.date,
+          kind: row.status,
+          amount: row.amount,
+          note: row.note,
+          fromAttendance: true,
+        })),
+    ],
+    [manualDeductions, attendances],
+  );
+
+  const saveAttendance = async (employee: Employee, date: string, status: Attendance["status"], note: string) => {
+    if (api) {
+      await fetchJson("/api/v1/payroll/attendance", {
+        method: "POST",
+        body: JSON.stringify({ user_id: employee.id, work_date: date, status, note }),
+      });
+    } else {
+      const absent = status !== "Masuk" && employee.periodeGaji === "Mingguan" && utcDay(date).getUTCDay() !== 0;
+      window.localStorage.setItem(
+        ATTENDANCE_KEY,
+        JSON.stringify([
+          {
+            id: `${employee.id}-${date}`,
+            userId: employee.id,
+            userName: employee.name,
+            store: employee.store,
+            date,
+            status,
+            amount: absent ? Math.round(employee.gajiPokok / WORK_DAYS_PER_WEEK) : 0,
+            note,
+          },
+          ...readLocalAttendances().filter((row) => !(row.userId === employee.id && row.date === date)),
+        ]),
+      );
+    }
+    await reload();
+  };
+
+  const removeAttendance = async (id: string) => {
+    if (api) {
+      await fetchJson(`/api/v1/payroll/attendance/${id}`, { method: "DELETE" });
+    } else {
+      window.localStorage.setItem(ATTENDANCE_KEY, JSON.stringify(readLocalAttendances().filter((row) => row.id !== id)));
+    }
+    await reload();
+  };
 
   const addDeduction = async (row: Omit<SalaryDeduction, "id">) => {
     if (api) {
@@ -171,31 +322,49 @@ export function usePayroll() {
     await reload();
   };
 
-  return { employees: api ? remote : local, deductions, error, addDeduction, removeDeduction, saveSalary };
+  return { employees: api ? remote : local, deductions, attendances, error, addDeduction, removeDeduction, saveSalary, saveAttendance, removeAttendance };
 }
 
-/** Mekanik toko tersebut; bila tidak ada role Mekanik, semua karyawan toko. */
+function isMechanicStaff(role: string, division?: string): boolean {
+  return division === "mekanik" || role.trim().toLowerCase() === "mekanik";
+}
+
+/** Karyawan toko tersebut yang role-nya Mekanik atau bertanda (Mekanik). */
 export function mechanicsOf(employees: Employee[], store: string): Employee[] {
-  const inStore = employees.filter((employee) => !store || employee.store === store);
-  const mechanics = inStore.filter((employee) => employee.role.trim().toLowerCase() === "mekanik");
-  return mechanics.length > 0 ? mechanics : inStore;
+  return employees.filter((employee) => (!store || employee.store === store) && employee.isMechanic);
 }
 
-function localSummary(date: string, sellouts: SelloutRecord[], spends: DailySpendItemRecord[]) {
+interface Summary {
+  bonus: BonusRow[];
+  random: RandomRow[];
+  spooring: SpooringRow[];
+}
+
+const emptySummary: Summary = { bonus: [], random: [], spooring: [] };
+
+function localSummary(month: string, week: string, sellouts: SelloutRecord[], spends: DailySpendItemRecord[]): Summary {
   const bonus = new Map<string, BonusRow>();
+  const random = new Map<string, RandomRow>();
   const spooring = new Map<string, SpooringRow>();
+  const weekStart = weekStartOf(week);
   for (const sellout of sellouts) {
     const day = sellout.dateISO ?? parseDisplayDate(sellout.date);
-    if (day.slice(0, 7) !== date.slice(0, 7)) continue;
+    const inMonth = day.slice(0, 7) === month;
     for (const item of sellout.items) {
       if (item.kind !== "jasa") continue;
-      if (/spooring/i.test(item.name)) {
+      if (!isSpooring(item.name) && day >= weekStart && day <= week) {
+        const row = random.get(sellout.store) ?? { store: sellout.store, total: 0, paid: 0 };
+        row.total += item.qty * item.price;
+        random.set(sellout.store, row);
+      }
+      if (!inMonth) continue;
+      if (isSpooring(item.name)) {
         const row = spooring.get(sellout.store) ?? { store: sellout.store, qty: 0, total: 0 };
         row.qty += item.qty;
         row.total += item.qty * item.price;
         spooring.set(sellout.store, row);
       }
-      if (day !== date || !item.mechanicName || !item.bonus) continue;
+      if (!item.mechanicName || !item.bonus) continue;
       const key = `${sellout.store}|${item.mechanicName}`;
       const row = bonus.get(key) ?? { store: sellout.store, mechanic: item.mechanicName, qty: 0, earned: 0, paid: 0 };
       row.qty += item.qty;
@@ -204,22 +373,27 @@ function localSummary(date: string, sellouts: SelloutRecord[], spends: DailySpen
     }
   }
   for (const spend of spends) {
-    if (spend.category !== BONUS_CATEGORY || spend.salaryPeriod !== date) continue;
-    const row = bonus.get(`${spend.store}|${spend.employeeName}`);
-    if (row) row.paid += spend.total;
+    if (spend.category === BONUS_CATEGORY && spend.salaryPeriod?.slice(0, 7) === month) {
+      const row = bonus.get(`${spend.store}|${spend.employeeName}`);
+      if (row) row.paid += spend.total;
+    }
+    if (spend.category === KEPALA_CATEGORY && spend.salaryPeriod === week) {
+      const row = random.get(spend.store);
+      if (row) row.paid += spend.total;
+    }
   }
-  return { bonus: [...bonus.values()], spooring: [...spooring.values()] };
+  return { bonus: [...bonus.values()], random: [...random.values()], spooring: [...spooring.values()] };
 }
 
-/** Bonus mekanik pada satu tanggal dan jasa spooring pada bulan tersebut. */
-export function useBonusSummary(date: string) {
+/** Bonus mekanik dan spooring per bulan, serta jasa random per minggu (Sabtu). */
+export function useBonusSummary(month: string, week: string) {
   const { sellouts, dailySpends } = useData();
-  const [remote, setRemote] = useState<{ bonus: BonusRow[]; spooring: SpooringRow[] }>({ bonus: [], spooring: [] });
+  const [remote, setRemote] = useState<Summary>(emptySummary);
 
   useEffect(() => {
-    if (!isApiMode() || !date) return;
+    if (!isApiMode() || !month || !week) return;
     let cancelled = false;
-    fetchJson<{ data: { bonus: Raw[]; spooring: Raw[] } }>(`/api/v1/payroll/bonus?date=${date}`)
+    fetchJson<{ data: { bonus: Raw[]; random: Raw[]; spooring: Raw[] } }>(`/api/v1/payroll/bonus?month=${month}&week=${week}`)
       .then((res) => {
         if (cancelled || !res?.data) return;
         setRemote({
@@ -230,6 +404,11 @@ export function useBonusSummary(date: string) {
             earned: Number(row.earned) || 0,
             paid: Number(row.paid) || 0,
           })),
+          random: res.data.random.map((row) => ({
+            store: String(row.store ?? ""),
+            total: Number(row.total) || 0,
+            paid: Number(row.paid) || 0,
+          })),
           spooring: res.data.spooring.map((row) => ({
             store: String(row.store ?? ""),
             qty: Number(row.qty) || 0,
@@ -238,17 +417,17 @@ export function useBonusSummary(date: string) {
         });
       })
       .catch(() => {
-        if (!cancelled) setRemote({ bonus: [], spooring: [] });
+        if (!cancelled) setRemote(emptySummary);
       });
     return () => {
       cancelled = true;
     };
     // Muat ulang setiap daftar sellout / daily spend berubah.
-  }, [date, sellouts, dailySpends]);
+  }, [month, week, sellouts, dailySpends]);
 
   const local = useMemo(
-    () => (isApiMode() ? null : localSummary(date, sellouts, dailySpends)),
-    [date, sellouts, dailySpends],
+    () => (isApiMode() ? null : localSummary(month, week, sellouts, dailySpends)),
+    [month, week, sellouts, dailySpends],
   );
 
   return local ?? remote;

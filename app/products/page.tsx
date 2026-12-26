@@ -1,5 +1,6 @@
 "use client";
 
+import { useDeleteApproval } from "@/components/delete-approval";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
@@ -42,6 +43,7 @@ function basePriceLabel(category: CategoryFilter) {
 
 export default function ProductsPage() {
   const { products, setProducts } = useData();
+  const { confirmDelete, dialog: deleteDialog } = useDeleteApproval();
   const can = useCan();
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState<CategoryFilter>("Semua");
@@ -62,14 +64,16 @@ export default function ProductsPage() {
     setMounted(true);
   }, []);
 
-  const handleDelete = (product: Product) => {
-    const confirmed = window.confirm(
+  const handleDelete = async (product: Product) => {
+    const confirmed = await confirmDelete(
+      product.id,
+      product.namaBarang,
       `Hapus produk "${product.namaBarang}" dari inventaris?`,
     );
 
     if (!confirmed) return;
 
-    setProducts(products.filter((entry) => entry.id !== product.id));
+    setProducts((current) => current.filter((entry) => entry.id !== product.id));
   };
 
   const keyword = search.trim().toLowerCase();
@@ -457,6 +461,7 @@ export default function ProductsPage() {
           </div>
         </div>
       )}
+      {deleteDialog}
     </AppShell>
   );
 }

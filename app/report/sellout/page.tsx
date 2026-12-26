@@ -1,21 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import {
-  Building2,
-  CircleDollarSign,
-  ReceiptText,
-  ShoppingBag,
-} from "lucide-react";
+import { useState, useSyncExternalStore } from "react";
 import { AppShell } from "@/components/app-shell";
-import { AccountSummary } from "@/components/report/account-summary";
-import { useData } from "@/lib/context/data-context";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useReportData } from "@/lib/use-report-data";
 import { rupiah } from "@/lib/dashboard-data";
-import { buildReportData, dayLabel, unitCostOf } from "@/lib/report-data";
-import { fetchAll } from "@/lib/report-fetch";
-import { isApiMode } from "@/lib/api";
-import { mapDailySpendFromApi, mapProductFromApi, mapSelloutFromApi } from "@/lib/api-sync";
+import { displayDate, todayInputDate } from "@/lib/transaction-data";
+import { buildSelloutLines, type SelloutGroup, type SelloutLine } from "@/lib/sellout-lines";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const thClass =
@@ -23,138 +14,127 @@ const thClass =
 
 const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 
-const PAGE_SIZE = 8;
+const PAGE_SIZE = 20;
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
+const MODES = [["hari", "Per Hari"], ["bulan", "Per Bulan"], ["tahun", "Per Tahun"]] as const;
+const GROUPS = ["Semua", "Velg", "Other", "Sorted"] as const;
+
+type Mode = (typeof MODES)[number][0];
+type Group = "Semua" | SelloutGroup;
+
+// Tanggal hari ini, ikut berganti sendiri saat lewat tengah malam.
+const subscribeToday = (notify: () => void) => {
+  const timer = setInterval(notify, 30_000);
+  return () => clearInterval(timer);
+};
+
+const shiftDay = (iso: string, amount: number) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d + amount));
+  return date.toISOString().slice(0, 10);
+};
+
+const sumOf = (list: SelloutLine[]) =>
+  list.reduce((acc, l) => ({ qty: acc.qty + l.qty, total: acc.total + l.total }), { qty: 0, total: 0 });
+
+const chipClass = (active: boolean) =>
+  `rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${
+    active ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60"
+  }`;
 
 export default function ReportSelloutPage() {
-  const data = useData();
-  // Ambil SEMUA data (bukan hanya 500 pertama) khusus untuk report.
-  const [full, setFull] = useState<Pick<typeof data, "sellouts" | "products" | "dailySpends"> | null>(null);
-  const [loadError, setLoadError] = useState(false);
-  useEffect(() => {
-    if (!isApiMode()) return;
-    let active = true;
-    Promise.all([
-      fetchAll("/api/v1/transactions/sellouts"),
-      fetchAll("/api/v1/products"),
-      fetchAll("/api/v1/daily-spends"),
-    ])
-      .then(([s, p, d]) => {
-        if (!active) return;
-        setFull({
-          sellouts: s.map(mapSelloutFromApi),
-          products: p.map((row) => mapProductFromApi(row, new Map(), new Map())),
-          dailySpends: d.map(mapDailySpendFromApi),
-        });
-        setLoadError(false);
-      })
-      .catch(() => active && setLoadError(true));
-    return () => { active = false; };
-  }, [data.sellouts, data.products, data.dailySpends]);
-  const { sellouts, products, dailySpends } = full ?? data;
-  const [year, setYear] = useState("Semua");
-  const [month, setMonth] = useState("Semua");
-  const inPeriod = (date: string) =>
-    (year === "Semua" || date.slice(0, 4) === year) && (month === "Semua" || date.slice(5, 7) === month);
-  const years = Array.from(new Set(sellouts.map((s) => (s.dateISO ?? s.date).slice(0, 4)))).sort().reverse();
-  const resetPages = () => { setStorePage(1); setDailyPage(1); };
+  const { sellouts, products, loadError } = useReportData();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
-  const [selectedStore, setSelectedStore] = useState("Semua Toko");
-  const [storePage, setStorePage] = useState(1);
-  const [dailyPage, setDailyPage] = useState(1);
+  const today = useSyncExternalStore(subscribeToday, todayInputDate, () => "");
 
-  const filteredSellouts = useMemo(
-    () =>
-      selectedStore === "Semua Toko"
-        ? sellouts
-        : sellouts.filter((row) => row.store === selectedStore),
-    [sellouts, selectedStore],
+  const [mode, setMode] = useState<Mode>("hari");
+  // null = selalu ikut hari / bulan / tahun berjalan.
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const [pickedMonth, setPickedMonth] = useState<string | null>(null);
+  const [pickedYear, setPickedYear] = useState<string | null>(null);
+  const [store, setStore] = useState("Semua Toko");
+  const [group, setGroup] = useState<Group>("Semua");
+  const [sub, setSub] = useState("Semua");
+  const [page, setPage] = useState(1);
+
+  const day = pickedDay ?? today;
+  const year = pickedYear ?? today.slice(0, 4);
+  const month = pickedMonth ?? today.slice(5, 7);
+  const prefix = mode === "hari" ? day : mode === "bulan" ? `${year}-${month}` : year;
+
+  const allLines = buildSelloutLines(
+    store === "Semua Toko" ? sellouts : sellouts.filter((s) => s.store === store),
+    products,
   );
+  const periodLines = prefix
+    ? allLines.filter((l) => l.date.startsWith(prefix)).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))
+    : [];
+  const groupLines = group === "Semua" ? periodLines : periodLines.filter((l) => l.group === group);
 
-  const periodSellouts = filteredSellouts.filter((s) => inPeriod(s.dateISO ?? s.date));
-  const report = buildReportData(periodSellouts, products);
-  const productMap = new Map(products.map((p) => [p.id, p]));
-  const noCost = Array.from(new Set(periodSellouts.flatMap((s) => s.items)
-    .filter((i) => i.kind !== "jasa" && !unitCostOf(i, productMap.get(i.productId)))
-    .map((i) => i.name)));
+  // Sub menu Other: Ban, Per, dan kategori lain yang dibuat di data barang.
+  const otherSubs = Array.from(new Set([
+    "Ban",
+    ...products
+      .filter((p) => p.kategori === "Others" && (p.subKategori ?? "").trim().toLowerCase() !== "velg")
+      .map((p) => p.subKategori || "Lain-lain"),
+    ...allLines.filter((l) => l.group === "Other").map((l) => l.sub),
+  ])).sort((a, b) => a.localeCompare(b));
 
-  const spendsByDate = useMemo(() => {
-    const map = new Map<string, number>();
-    for (const spend of dailySpends) {
-      if (selectedStore !== "Semua Toko" && spend.store !== selectedStore) continue;
-      const key = spend.dateISO || spend.date;
-      if (!inPeriod(key)) continue;
-      map.set(key, (map.get(key) ?? 0) + (spend.total || spend.amount || 0));
-    }
-    return map;
-  }, [dailySpends, selectedStore, year, month]);
+  const lines = group === "Other" && sub !== "Semua" ? groupLines.filter((l) => l.sub === sub) : groupLines;
+  const total = sumOf(lines);
+  const showAdjustment = lines.some((l) => l.adjustment !== 0);
+  const { page: currentPage, rows } = paginateRows(lines, page, PAGE_SIZE);
 
-  const {
-    revenue: totalRevenue,
-    orders: totalOrders,
-    qty: totalQty,
-    days,
-    stores: byStore,
-    categories: byCategory,
-  } = report;
+  const years = Array.from(new Set([...sellouts.map((s) => (s.dateISO ?? s.date).slice(0, 4)), today.slice(0, 4)]))
+    .filter(Boolean).sort().reverse();
+  const lastSaleDate = allLines.reduce((last, l) => (l.date > last ? l.date : last), "");
 
-  const totalSpend = Array.from(spendsByDate.values()).reduce((a, b) => a + b, 0);
-  const netTotal = totalRevenue - report.cogs - totalSpend;
-  const averageOrder =
-    totalOrders === 0 ? 0 : Math.round(totalRevenue / totalOrders);
-  const maxRevenue = Math.max(1, ...days.map((day) => day.revenue));
-  const cityRevenue = byStore.reduce((sum, row) => sum + row.revenue, 0);
-  const categoryRevenue = byCategory.reduce(
-    (sum, row) => sum + row.revenue,
-    0,
-  );
-
-  // Hari tanpa penjualan tetapi ada Daily Spend tetap tampil, supaya total
-  // laba bersih sama dengan Report Profit.
-  const saleKeys = new Set(days.map((day) => day.key));
-  const spendOnlyDays = Array.from(spendsByDate.keys())
-    .filter((key) => !saleKeys.has(key))
-    .map((key) => ({ key, label: dayLabel(key), revenue: 0, cogs: 0, profit: 0, orders: 0, qty: 0 }));
-  const allDays = [...days, ...spendOnlyDays].sort((a, b) => a.key.localeCompare(b.key));
-
-  const dailyRows = allDays.map((day) => {
-    const spend = spendsByDate.get(day.key) ?? 0;
-    const gross = day.revenue - day.cogs;
-    return { ...day, gross, net: gross - spend, spend };
-  });
-
-  const { page: currentStorePage, rows: pagedStores } = paginateRows(byStore, storePage, PAGE_SIZE);
-  const { page: currentDailyPage, rows: pagedDailyRows } = paginateRows(dailyRows, dailyPage, PAGE_SIZE);
+  const periodLabel = mode === "hari"
+    ? `${displayDate(day)}${day === today ? " (hari ini)" : ""}`
+    : mode === "bulan" ? `${MONTHS[Number(month) - 1] ?? ""} ${year}` : `Tahun ${year}`;
+  const menuLabel = group === "Other" && sub !== "Semua" ? `Other · ${sub}` : group === "Semua" ? "Semua" : group;
 
   return (
     <AppShell>
       <div className="w-full space-y-6">
-        <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-          <div>
-            <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">
-              Report
-            </p>
-            <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-              Report Sellout
-            </h1>
-            <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Pilih periode dan toko; seluruh halaman ikut berubah.
-            </p>
-          </div>
+        <header>
+          <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">Report</p>
+          <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Report Sellout</h1>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Barang dan jasa yang berhasil terjual.</p>
         </header>
 
-        <div className="surface flex flex-wrap gap-2 p-4">
-          <select value={year} onChange={(e) => { setYear(e.target.value); resetPages(); }} className="field-select w-full sm:w-40" aria-label="Tahun">
-            <option value="Semua">Semua Tahun</option>
-            {years.map((y) => (<option key={y} value={y}>{y}</option>))}
-          </select>
-          <select value={month} onChange={(e) => { setMonth(e.target.value); resetPages(); }} className="field-select w-full sm:w-40" aria-label="Bulan">
-            <option value="Semua">Semua Bulan</option>
-            {MONTHS.map((label, i) => (<option key={label} value={String(i + 1).padStart(2, "0")}>{label}</option>))}
-          </select>
+        <div className="surface flex flex-wrap items-center gap-2 p-4">
+          {MODES.map(([value, label]) => (
+            <button key={value} type="button" aria-pressed={mode === value} onClick={() => { setMode(value); setPage(1); }} className={chipClass(mode === value)}>
+              {label}
+            </button>
+          ))}
+          {mode === "hari" && (
+            <>
+              <input
+                type="date"
+                value={day}
+                onChange={(e) => { setPickedDay(e.target.value && e.target.value !== today ? e.target.value : null); setPage(1); }}
+                className="field-select w-full sm:w-44"
+                aria-label="Tanggal"
+              />
+              <button type="button" onClick={() => { setPickedDay(shiftDay(today, -1)); setPage(1); }} className={chipClass(!!today && day === shiftDay(today, -1))}>Kemarin</button>
+              <button type="button" onClick={() => { setPickedDay(null); setPage(1); }} className={chipClass(day === today)}>Hari Ini</button>
+            </>
+          )}
+          {mode === "bulan" && (
+            <select value={month} onChange={(e) => { setPickedMonth(e.target.value); setPage(1); }} className="field-select w-full sm:w-40" aria-label="Bulan">
+              {MONTHS.map((label, i) => (<option key={label} value={String(i + 1).padStart(2, "0")}>{label}</option>))}
+            </select>
+          )}
+          {mode !== "hari" && (
+            <select value={year} onChange={(e) => { setPickedYear(e.target.value); setPage(1); }} className="field-select w-full sm:w-32" aria-label="Tahun">
+              {years.map((y) => (<option key={y} value={y}>{y}</option>))}
+            </select>
+          )}
           {showBranchFilter && (
-            <select value={selectedStore} onChange={(e) => { setSelectedStore(e.target.value); resetPages(); }} className="field-select w-full sm:w-56" aria-label="Toko">
+            <select value={store} onChange={(e) => { setStore(e.target.value); setPage(1); }} className="field-select w-full sm:ml-auto sm:w-56" aria-label="Toko">
               <option value="Semua Toko">Semua Cabang</option>
               {branchOptions.map((s) => (<option key={s} value={s}>{s}</option>))}
             </select>
@@ -164,266 +144,98 @@ export default function ReportSelloutPage() {
         {loadError && (
           <p role="alert" className="surface p-4 text-sm text-danger">Gagal memuat semua data. Angka di bawah mungkin belum lengkap.</p>
         )}
-        {noCost.length > 0 && (
-          <p role="alert" className="surface p-4 text-sm text-warning">
-            Harga modal masih kosong, jadi untung terlihat terlalu besar: {noCost.slice(0, 8).join(", ")}
-            {noCost.length > 8 ? ` dan ${noCost.length - 8} lainnya` : ""}. Isi Harga Modal di data produk.
-          </p>
-        )}
 
-        <section className="surface grid grid-cols-2 gap-4 p-5 lg:grid-cols-4">
-          {([
-            ["Omzet (uang masuk)", totalRevenue],
-            ["− HPP (Modal Barang)", report.cogs],
-            ["− Biaya (Daily Spend)", totalSpend],
-            [netTotal < 0 ? "= RUGI" : "= UNTUNG", Math.abs(netTotal)],
-          ] as const).map(([label, value], i) => (
-            <div key={i}>
-              <p className="text-xs text-muted-foreground">{label}</p>
-              <p className={`font-display mt-1 text-xl font-semibold tabular-nums ${i === 3 ? (netTotal < 0 ? "text-danger" : "text-success") : ""}`}>{rupiah.format(value)}</p>
-            </div>
-          ))}
-        </section>
-
-        <AccountSummary sellouts={periodSellouts} allSellouts={filteredSellouts} products={products} store={selectedStore} />
-
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="surface flex items-center gap-4 p-5">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-              <CircleDollarSign className="size-5" />
-            </span>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Total Omzet
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {rupiah.format(totalRevenue)}
-              </p>
-            </div>
-          </div>
-          <div className="surface flex items-center gap-4 p-5">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-success-soft text-success">
-              <ReceiptText className="size-5" />
-            </span>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Total Order
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {totalOrders} order
-              </p>
-            </div>
-          </div>
-          <div className="surface flex items-center gap-4 p-5">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-warning-soft text-warning">
-              <ShoppingBag className="size-5" />
-            </span>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Qty Terjual
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {totalQty} unit
-              </p>
-            </div>
-          </div>
-          <div className="surface flex items-center gap-4 p-5">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
-              <Building2 className="size-5" />
-            </span>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Rata-rata Order
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {rupiah.format(averageOrder)}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1.4fr_1fr]">
-          <section className="surface p-5 sm:p-6">
-            <h2 className="font-display text-base font-semibold tracking-tight">
-              Omzet Harian
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Perbandingan omzet dan jumlah order per hari.
-            </p>
-            <div className="mt-5 flex h-44 items-end gap-3 overflow-x-auto">
-              {days.map((day) => (
-                <div
-                  key={day.key}
-                  className="flex min-w-12 flex-1 flex-col items-center gap-2"
+        <div className="surface space-y-3 p-4">
+          <p className="text-xs font-semibold text-muted-foreground uppercase">Filter Kategori</p>
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+            {GROUPS.map((name) => {
+              const summary = sumOf(name === "Semua" ? periodLines : periodLines.filter((l) => l.group === name));
+              return (
+                <button
+                  key={name}
+                  type="button"
+                  aria-pressed={group === name}
+                  onClick={() => { setGroup(name); setSub("Semua"); setPage(1); }}
+                  className={`${chipClass(group === name)} text-left`}
                 >
-                  <span className="font-mono text-[10px] text-muted-foreground">
-                    {new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 }).format(day.revenue)}
-                  </span>
-                  <div className="flex h-32 w-full items-end rounded-lg bg-muted/50">
-                    <div
-                      className="w-full rounded-lg bg-gradient-to-t from-primary to-primary/55"
-                      style={{
-                        height: `${Math.round((day.revenue / maxRevenue) * 100)}%`,
-                      }}
-                      title={rupiah.format(day.revenue)}
-                    />
-                  </div>
-                  <span className="text-[10px] font-medium text-muted-foreground">
-                    {day.label}
-                  </span>
-                </div>
+                  <span className="block text-base">{name}</span>
+                  <span className="block text-xs font-normal tabular-nums opacity-80">{rupiah.format(summary.total)} · {summary.qty} terjual</span>
+                </button>
+              );
+            })}
+          </div>
+          {group === "Other" && (
+            <div className="flex flex-wrap gap-2 border-t border-border pt-3" aria-label="Sub menu Other">
+              {["Semua", ...otherSubs].map((name) => (
+                <button key={name} type="button" aria-pressed={sub === name} onClick={() => { setSub(name); setPage(1); }} className={chipClass(sub === name)}>
+                  {name === "Semua" ? "Semua Other" : name}
+                </button>
               ))}
             </div>
-          </section>
-
-          <section className="surface p-5 sm:p-6">
-            <h2 className="font-display text-base font-semibold tracking-tight">
-              Kontribusi Kategori
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Porsi omzet per kategori produk.
-            </p>
-            <div className="mt-5 space-y-4">
-              {byCategory.map((row) => {
-                const share =
-                  categoryRevenue === 0
-                    ? 0
-                    : Math.round((row.revenue / categoryRevenue) * 100);
-
-                return (
-                  <div key={row.category}>
-                    <div className="flex items-center justify-between text-sm">
-                      <span className="font-medium">{row.category}</span>
-                      <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                        {share}%
-                      </span>
-                    </div>
-                    <div className="mt-1.5 h-2 overflow-hidden rounded-full bg-muted">
-                      <div
-                        className="h-full rounded-full bg-primary"
-                        style={{ width: `${share}%` }}
-                      />
-                    </div>
-                    <p className="mt-1 font-mono text-[11px] text-muted-foreground tabular-nums">
-                      {rupiah.format(row.revenue)} · {row.qty} unit
-                    </p>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
+          )}
         </div>
 
         <section className="surface overflow-hidden">
           <div className="border-b border-border p-5">
-            <h2 className="font-display text-base font-semibold tracking-tight">
-              Penjualan per Toko
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Distribusi omzet berdasarkan toko.
-            </p>
+            <h2 className="font-display text-base font-semibold tracking-tight">Terjual: {menuLabel}</h2>
+            <p className="mt-1 text-xs text-muted-foreground">{periodLabel}</p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left">
-              <thead className="border-b border-border bg-muted/60">
-                <tr>
-                  <th className={thClass}>Toko</th>
-                  <th className={`${thClass} text-center`}>Order (Jumlah Bon)</th>
-                  <th className={`${thClass} text-center`}>Qty</th>
-                  <th className={`${thClass} text-right`}>Omzet</th>
-                  <th className={thClass}>Porsi</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/70">
-                {pagedStores.map((row) => {
-                  const share =
-                    cityRevenue === 0
-                      ? 0
-                      : Math.round((row.revenue / cityRevenue) * 100);
-
-                  return (
-                    <tr
-                      key={row.store}
-                      className="transition-colors hover:bg-muted/40"
-                    >
-                      <td className={`${tdClass} font-medium`}>{row.store}</td>
-                      <td
-                        className={`${tdClass} text-center font-mono tabular-nums`}
-                      >
-                        {row.orders}
-                      </td>
-                      <td
-                        className={`${tdClass} text-center font-mono tabular-nums`}
-                      >
-                        {row.qty}
-                      </td>
-                      <td
-                        className={`${tdClass} text-right font-mono font-semibold tabular-nums`}
-                      >
-                        {rupiah.format(row.revenue)}
-                      </td>
-                      <td className={tdClass}>
-                        <div className="flex items-center gap-2">
-                          <div className="h-1.5 w-24 overflow-hidden rounded-full bg-muted">
-                            <div
-                              className="h-full rounded-full bg-primary"
-                              style={{ width: `${share}%` }}
-                            />
-                          </div>
-                          <span className="font-mono text-xs text-muted-foreground tabular-nums">
-                            {share}%
-                          </span>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-          <TablePagination page={currentStorePage} pageSize={PAGE_SIZE} total={byStore.length} onPageChange={setStorePage} />
-        </section>
-
-        <section className="surface overflow-hidden">
-          <div className="border-b border-border p-5">
-            <h2 className="font-display text-base font-semibold tracking-tight">
-              Rekap Harian
-            </h2>
-            <p className="mt-1 text-xs text-muted-foreground">
-              Omzet − HPP = Laba Kotor. Laba Kotor − Biaya = Laba Bersih.
-            </p>
-          </div>
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left">
+            <table className="w-full min-w-[960px] text-left">
               <thead className="border-b border-border bg-muted/60">
                 <tr>
                   <th className={thClass}>Tanggal</th>
-                  <th className={`${thClass} text-right`}>Order (Jumlah Bon)</th>
+                  <th className={thClass}>No. Bon</th>
+                  <th className={thClass}>Barang / Jasa</th>
+                  <th className={thClass}>Kategori</th>
+                  <th className={thClass}>Toko</th>
+                  <th className={thClass}>Akun</th>
                   <th className={`${thClass} text-right`}>Qty</th>
-                  <th className={`${thClass} text-right`}>Omzet</th>
-                  <th className={`${thClass} text-right`}>HPP (Modal Barang)</th>
-                  <th className={`${thClass} text-right`}>Laba Kotor</th>
-                  <th className={`${thClass} text-right`}>Biaya</th>
-                  <th className={`${thClass} text-right`}>Laba Bersih</th>
+                  <th className={`${thClass} text-right`}>Harga Jual</th>
+                  {showAdjustment && <th className={`${thClass} text-right`}>Diskon / Selisih</th>}
+                  <th className={`${thClass} text-right`}>Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/70">
-                {pagedDailyRows.map((day) => (
-                  <tr key={day.key} className="transition-colors hover:bg-muted/40">
-                    <td className={`${tdClass} font-medium`}>{day.label}</td>
-                    <td className={`${tdClass} text-right font-mono tabular-nums `}>{day.orders}</td>
-                    <td className={`${tdClass} text-right font-mono tabular-nums `}>{day.qty}</td>
-                    <td className={`${tdClass} text-right font-mono tabular-nums font-semibold`}>{rupiah.format(day.revenue)}</td>
-                    <td className={`${tdClass} text-right font-mono tabular-nums `}>{rupiah.format(day.cogs)}</td>
-                    <td className={`${tdClass} text-right font-mono tabular-nums `}>{rupiah.format(day.gross)}</td>
-                    <td className={`${tdClass} text-right font-mono tabular-nums `}>{rupiah.format(day.spend)}</td>
-                    <td className={`${tdClass} text-right font-mono tabular-nums ${day.net >= 0 ? "text-success" : "text-danger"}`}>{rupiah.format(day.net)}</td>
+                {lines.length === 0 ? (
+                  <tr>
+                    <td colSpan={showAdjustment ? 10 : 9} className="px-6 py-16 text-center text-sm text-muted-foreground">
+                      Belum ada penjualan {menuLabel === "Semua" ? "" : menuLabel} pada {periodLabel}.
+                      {mode === "hari" && lastSaleDate && lastSaleDate !== day && (
+                        <button type="button" onClick={() => { setPickedDay(lastSaleDate); setPage(1); }} className="ml-2 font-semibold text-primary underline">
+                          Lihat penjualan terakhir ({displayDate(lastSaleDate)})
+                        </button>
+                      )}
+                    </td>
                   </tr>
-                ))}
+                ) : (
+                  rows.map((line) => (
+                    <tr key={line.id} className="transition-colors hover:bg-muted/40">
+                      <td className={tdClass}>{displayDate(line.date)}</td>
+                      <td className={`${tdClass} font-mono`}>{line.number}</td>
+                      <td className={`${tdClass} font-medium`}>{line.name}</td>
+                      <td className={tdClass}>{line.sub}</td>
+                      <td className={`${tdClass} text-muted-foreground`}>{line.store}</td>
+                      <td className={`${tdClass} text-muted-foreground`}>{line.account}</td>
+                      <td className={`${tdClass} text-right font-mono tabular-nums`}>{line.qty}</td>
+                      <td className={`${tdClass} text-right font-mono tabular-nums`}>{rupiah.format(line.price)}</td>
+                      {showAdjustment && <td className={`${tdClass} text-right font-mono tabular-nums`}>{rupiah.format(line.adjustment)}</td>}
+                      <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(line.total)}</td>
+                    </tr>
+                  ))
+                )}
               </tbody>
+              <tfoot className="border-t-2 border-border bg-muted/60 font-semibold">
+                <tr>
+                  <td className={tdClass} colSpan={6}>Total Keseluruhan {menuLabel === "Semua" ? "" : menuLabel}</td>
+                  <td className={`${tdClass} text-right font-mono tabular-nums`}>{total.qty}</td>
+                  <td colSpan={showAdjustment ? 2 : 1} />
+                  <td className={`${tdClass} text-right font-mono tabular-nums`}>{rupiah.format(total.total)}</td>
+                </tr>
+              </tfoot>
             </table>
           </div>
-          <TablePagination page={currentDailyPage} pageSize={PAGE_SIZE} total={dailyRows.length} onPageChange={setDailyPage} />
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={lines.length} onPageChange={setPage} />
         </section>
       </div>
     </AppShell>

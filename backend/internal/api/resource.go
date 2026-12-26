@@ -415,6 +415,9 @@ func (h *Handler) handleResourceDelete(resource Resource) http.HandlerFunc {
 			return
 		}
 		id := chi.URLParam(r, "id")
+		if guardedDeletes[resource.Name] && !h.allowDelete(w, r, id) {
+			return
+		}
 		children := collectMasterChildren(r.Context(), pool, resource.Table, id)
 		targets := h.masterScopeTargets(r.Context(), pool, r.URL.Query().Get("branch_scope"))
 		var raw []byte

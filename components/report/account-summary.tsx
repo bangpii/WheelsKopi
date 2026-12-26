@@ -119,7 +119,7 @@ export function AccountSummary({
 
   const years = Array.from(new Set(Array.from(months.keys(), (key) => key.slice(0, 4)))).sort().reverse();
   const shownAccounts = SALES_ACCOUNTS.filter((name) => account === "Semua" || name === account);
-  // Kartu hanya untuk rekening; jasa cukup tampil di tabel.
+  // Kartu hanya untuk rekening; Sorted cukup tampil di tabel.
   const cardAccounts = shownAccounts.filter((name) => name !== SALES_ACCOUNTS[2]);
   const rows = Array.from(months.entries())
     .filter(([key]) => (year === "Semua" || key.startsWith(year)) && (month === "Semua" || key.slice(5, 7) === month))
@@ -136,7 +136,7 @@ export function AccountSummary({
         <div>
           <h2 className="font-display text-base font-semibold tracking-tight">Omzet & Untung/Rugi per Akun</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Velg masuk CV Koko Wheels (OCBC), barang lain masuk BCA, jasa masuk Cash (Jasa). Untung = omzet - Harga Modal (belum dikurangi biaya).
+            Velg masuk CV Koko Wheels (OCBC), barang lain masuk BCA, barang Sorted dan jasa masuk Sorted. Untung = omzet - Harga Modal (belum dikurangi biaya).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">

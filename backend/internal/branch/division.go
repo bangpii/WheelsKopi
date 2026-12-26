@@ -2,6 +2,7 @@ package branch
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"sync"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Divisi user: Penjualan dan Backoffice.
@@ -25,7 +27,12 @@ import (
 var startupMigrations = []string{
 	"000014_role_division.up.sql",
 	"000015_sellout_no_approval.up.sql",
+	"000016_account_capitals.up.sql",
 	"000017_bonus_gaji.up.sql",
+	"000018_sales_orders.up.sql",
+	"000019_sellout_item_cost.up.sql",
+	"000020_absensi.up.sql",
+	"000021_divisi_mekanik.up.sql",
 }
 
 var backofficeMu sync.Mutex
@@ -54,24 +61,35 @@ func (m *Manager) ApplyDivisions(ctx context.Context) error {
 		return nil
 	}
 
-	var script strings.Builder
+	scripts := make([]string, 0, len(startupMigrations))
 	for _, name := range startupMigrations {
 		content, err := os.ReadFile(filepath.Join(m.migrationsPath, name))
 		if err != nil {
 			return fmt.Errorf("baca %s: %w", name, err)
 		}
-		script.Write(content)
-		script.WriteString("\n")
+		scripts = append(scripts, string(content))
 	}
-	raw := []byte(script.String())
 
-	// Tanpa argumen, pgx mengizinkan beberapa perintah dalam satu Exec.
-	if _, err := m.central.Exec(ctx, string(raw)); err != nil {
-		return fmt.Errorf("migrasi pusat: %w", err)
+	// Tiap file dijalankan sendiri supaya satu yang gagal tidak membatalkan yang lain.
+	apply := func(pool *pgxpool.Pool) error {
+		var failed []error
+		for i, script := range scripts {
+			// Tanpa argumen, pgx mengizinkan beberapa perintah dalam satu Exec.
+			if _, err := pool.Exec(ctx, script); err != nil {
+				failed = append(failed, fmt.Errorf("%s: %w", startupMigrations[i], err))
+			}
+		}
+		return errors.Join(failed...)
+	}
+
+	// Kegagalan di pusat tidak boleh menghalangi migrasi cabang.
+	centralErr := apply(m.central)
+	if centralErr != nil {
+		m.logger.Warn("migrasi pusat gagal", "err", centralErr)
 	}
 
 	if m.cfg.Mode != "database" {
-		return nil
+		return centralErr
 	}
 
 	branches, err := m.List(ctx)
@@ -87,7 +105,7 @@ func (m *Manager) ApplyDivisions(ctx context.Context) error {
 
 		pool, routed, err := m.Pool(ctx, storeID)
 		if err == nil && routed && pool != nil {
-			_, err = pool.Exec(ctx, string(raw))
+			err = apply(pool)
 		}
 		if err != nil {
 			m.logger.Warn("migrasi cabang gagal", "store_id", info.StoreID, "err", err)
@@ -95,7 +113,7 @@ func (m *Manager) ApplyDivisions(ctx context.Context) error {
 	}
 
 	// Menyalin role (beserta divisinya) ke cabang, lalu mengisi tabel Backoffice.
-	return m.SyncAllRolesToBranches(ctx)
+	return errors.Join(centralErr, m.SyncAllRolesToBranches(ctx))
 }
 
 // SyncBackofficeUsers menyamakan tabel users di setiap database _barang dengan

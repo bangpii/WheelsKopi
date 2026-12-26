@@ -500,8 +500,8 @@ func (h *Handler) handleCreateRole(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation_error", "Nama role wajib diisi.")
 		return
 	}
-	if body.Division != "" && body.Division != "penjualan" && body.Division != "backoffice" {
-		writeError(w, http.StatusBadRequest, "validation_error", "Divisi harus penjualan atau backoffice.")
+	if body.Division != "" && body.Division != "penjualan" && body.Division != "backoffice" && body.Division != "mekanik" {
+		writeError(w, http.StatusBadRequest, "validation_error", "Divisi harus penjualan, backoffice, atau mekanik.")
 		return
 	}
 	var raw []byte
@@ -528,8 +528,8 @@ func (h *Handler) handleUpdateRole(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "validation_error", "Nama role wajib diisi.")
 		return
 	}
-	if body.Division != "" && body.Division != "penjualan" && body.Division != "backoffice" {
-		writeError(w, http.StatusBadRequest, "validation_error", "Divisi harus penjualan atau backoffice.")
+	if body.Division != "" && body.Division != "penjualan" && body.Division != "backoffice" && body.Division != "mekanik" {
+		writeError(w, http.StatusBadRequest, "validation_error", "Divisi harus penjualan, backoffice, atau mekanik.")
 		return
 	}
 	var raw []byte

@@ -4,6 +4,8 @@ import { useFormStores } from "@/lib/use-branch-options";
 import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { fetchJson } from "@/lib/api";
+import { accountOf } from "@/lib/sales-account";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
@@ -25,6 +27,9 @@ const thClass =
 const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
 
 const PAGE_SIZE = 8;
+// 50000 ditampilkan 50.000; yang disimpan tetap angka saja.
+const formatThousand = (value: string | number) => (value === "" ? "" : Number(value).toLocaleString("id-ID"));
+const onlyDigits = (value: string) => value.replace(/\D/g, "");
 
 interface TradeForm {
   store: string;
@@ -47,7 +52,7 @@ const emptyForm: TradeForm = {
 };
 
 export default function TradeSelloutPage() {
-  const { trades: records, setTrades: setRecords } = useData();
+  const { trades: records, setTrades: setRecords, products } = useData();
   const { storeNames, pickStore } = useFormStores();
   const can = useCan();
   const [isOpen, setIsOpen] = useState(false);
@@ -55,6 +60,40 @@ export default function TradeSelloutPage() {
     useModalDraft<TradeForm>(emptyForm);
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
+  const [selling, setSelling] = useState<TradeRecord | null>(null);
+  const [salePrice, setSalePrice] = useState("");
+  const [buyer, setBuyer] = useState("");
+  const [sellError, setSellError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const openSell = (row: TradeRecord) => {
+    setSelling(row);
+    setSalePrice("");
+    setBuyer("");
+    setSellError("");
+  };
+
+  const sellUsed = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selling || busy) return;
+    const total = Number(salePrice) * (selling.qty || 1);
+    if (total <= selling.price) {
+      setSellError(`Harga jual per barang harus di atas ${rupiah.format(selling.price / (selling.qty || 1))}.`);
+      return;
+    }
+    setBusy(true);
+    try {
+      await fetchJson(`/api/v1/transactions/trades/${selling.id}/sell`, {
+        method: "PUT",
+        body: JSON.stringify({ sale_price: total, buyer_name: buyer }),
+      });
+      setSelling(null);
+    } catch (e) {
+      setSellError(e instanceof Error ? e.message : "Gagal menyimpan.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
 
   const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
@@ -134,14 +173,18 @@ export default function TradeSelloutPage() {
 
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[950px]">
+            <table className="w-full min-w-[1500px]">
               <thead className="bg-muted/50">
                 <tr>
                   <th className={thClass}>Store</th>
                   <th className={thClass}>Date</th>
                   <th className={thClass}>Bon Number</th>
                   <th className={thClass}>Product</th>
-                  <th className={`${thClass} text-right`}>Price</th>
+                  <th className={thClass}>Akun</th>
+                  <th className={thClass}>Jumlah</th>
+                  {["Tagihan Toko", "Harga TT Pelanggan", "Pelanggan Bayar", "Harga Pencari Bekas", "Total", "Untung Bekas"].map((label) => (
+                    <th key={label} className={`${thClass} text-right`}>{label}</th>
+                  ))}
                   <th className={thClass}>Notes</th>
                   <th className={thClass}>Status</th>
                   <th className={`${thClass} text-center`}>Aksi</th>
@@ -151,7 +194,7 @@ export default function TradeSelloutPage() {
                 {records.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={15}
                       className="px-4 py-14 text-center text-sm text-muted-foreground"
                     >
                       Belum ada barang trade sellout.
@@ -166,11 +209,28 @@ export default function TradeSelloutPage() {
                         {row.bonNumber}
                       </td>
                       <td className={`${tdClass} font-medium`}>{row.product}</td>
-                      <td className={`${tdClass} text-right font-mono`}>
-                        {rupiah.format(row.price)}
+                      <td className={tdClass}>
+                        {row.productId ? accountOf(products.find((p) => p.id === row.productId)) : "-"}
                       </td>
+                      <td className={`${tdClass} font-mono`}>{row.qty || 1}</td>
+                      {(() => {
+                        const full = row.fullPrice ?? 0;
+                        const sale = row.salePrice ?? 0;
+                        return [
+                          full || null,
+                          row.price,
+                          full ? full - row.price : null,
+                          sale || null,
+                          full ? full - row.price + sale : null,
+                          sale ? sale - row.price : null,
+                        ].map((value, i) => (
+                          <td key={i} className={`${tdClass} text-right font-mono`}>
+                            {value === null ? "-" : rupiah.format(value)}
+                          </td>
+                        ));
+                      })()}
                       <td className={`${tdClass} max-w-[260px] truncate`}>
-                        {row.notes || "-"}
+                        {[row.customerName && `Pelanggan: ${row.customerName}`, row.buyerName && `Pembeli: ${row.buyerName}`, row.notes].filter(Boolean).join(" · ") || "-"}
                       </td>
                       <td className={tdClass}>
                         <span
@@ -184,7 +244,12 @@ export default function TradeSelloutPage() {
                         </span>
                       </td>
                       <td className={`${tdClass} text-center`}>
-                        {can("trade-sellout", "edit") && (
+                        {(row.fullPrice ?? 0) > 0 && row.status === "Available" && can("trade-sellout", "edit") && (
+                          <button type="button" onClick={() => openSell(row)} className="rounded-lg bg-primary px-2.5 py-1.5 text-xs font-semibold text-primary-foreground">
+                            Jual Bekas
+                          </button>
+                        )}
+                        {!row.fullPrice && can("trade-sellout", "edit") && (
                           <button
                             type="button"
                             onClick={() => toggleStatus(row.id)}
@@ -264,11 +329,10 @@ export default function TradeSelloutPage() {
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Price</span>
                   <input
-                    type="number"
-                    min={0}
-                    value={form.price}
+                    inputMode="numeric"
+                    value={formatThousand(form.price)}
                     onChange={(event) =>
-                      setForm({ ...form, price: event.target.value })
+                      setForm({ ...form, price: onlyDigits(event.target.value) })
                     }
                     className={fieldClass}
                   />
@@ -337,7 +401,31 @@ export default function TradeSelloutPage() {
               </div>
             </form>
           </div>
-        </div>
+        {selling && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop">
+            <form onSubmit={sellUsed} className="w-full max-w-md space-y-4 rounded-2xl p-6 liquid-glass">
+              <h2 className="font-display text-lg font-semibold">Jual Barang Bekas</h2>
+              <p className="text-sm text-muted-foreground">
+                {selling.product} · {selling.bonNumber}. Jumlah {selling.qty || 1}. Harga per barang wajib di atas {rupiah.format(selling.price / (selling.qty || 1))}.
+              </p>
+              <label className="block text-sm">Harga jual ke pencari bekas (per barang)
+                <input required autoFocus inputMode="numeric" value={formatThousand(salePrice)} onChange={(e) => setSalePrice(onlyDigits(e.target.value))} className={fieldClass} />
+              </label>
+              <label className="block text-sm">Nama pembeli
+                <input value={buyer} onChange={(e) => setBuyer(e.target.value)} className={fieldClass} />
+              </label>
+              <p className="text-sm font-semibold">
+                Total: {rupiah.format((selling.fullPrice ?? 0) - selling.price + (Number(salePrice) || 0) * (selling.qty || 1))}
+              </p>
+              {sellError && <p role="alert" className="text-sm text-danger">{sellError}</p>}
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setSelling(null)} className="rounded-xl border border-border px-4 py-2 text-sm font-semibold">Batal</button>
+                <button type="submit" disabled={busy} className="rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-50">Simpan</button>
+              </div>
+            </form>
+          </div>
+        )}
+      </div>
       )}
     </AppShell>
   );

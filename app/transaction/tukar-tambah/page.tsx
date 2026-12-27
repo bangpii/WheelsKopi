@@ -1,0 +1,313 @@
+"use client";
+
+import Link from "next/link";
+import { useState } from "react";
+import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
+import { AppShell } from "@/components/app-shell";
+import { TablePagination, paginateRows } from "@/components/table-pagination";
+import { fetchJson } from "@/lib/api";
+import { useData } from "@/lib/context/data-context";
+import { rupiah } from "@/lib/dashboard-data";
+import { closeOnBackdrop } from "@/lib/modal";
+import { useCan } from "@/lib/permissions";
+import { accountOf } from "@/lib/sales-account";
+import { distribusiPrices } from "@/lib/sellout-lines";
+import { displayDate, type TradeRecord } from "@/lib/transaction-data";
+import { useBranchOptions, useFormStores, useShowBranchFilter } from "@/lib/use-branch-options";
+
+const fieldClass =
+  "mt-1 w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50";
+const thClass =
+  "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
+const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
+const iconClass = "rounded-lg bg-muted p-2 text-muted-foreground hover:text-foreground";
+// Sama dengan tab di menu Distribusi. Velg ada di dalam Others.
+const CATEGORIES = ["Ban", "Others", "Sorted"] as const;
+const PAGE_SIZE = 8;
+// 50000 ditampilkan 50.000; yang disimpan tetap angka saja.
+const formatThousand = (value: string | number) => (value === "" ? "" : Number(value).toLocaleString("id-ID"));
+const onlyDigits = (value: string) => value.replace(/\D/g, "");
+
+const emptyForm = {
+  store: "",
+  category: "Ban" as (typeof CATEGORIES)[number],
+  sub: "Semua",
+  productId: "",
+  qty: "1",
+  total: "", // kosong = otomatis (harga Distribusi x jumlah)
+  price: "",
+  customer: "",
+  notes: "",
+};
+
+type Modal = { mode: "add" } | { mode: "view" | "edit" | "delete"; row: TradeRecord };
+
+export default function TukarTambahPage() {
+  const { products, stores, trades } = useData();
+  const { storeNames, pickStore } = useFormStores();
+  const can = useCan();
+  const branchOptions = useBranchOptions();
+  const showBranchFilter = useShowBranchFilter();
+  const [branch, setBranch] = useState(""); // kosong = semua cabang
+  const [modal, setModal] = useState<Modal | null>(null);
+  const [form, setForm] = useState(emptyForm);
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const keyword = search.trim().toLowerCase();
+  const records = trades.filter(
+    (t) =>
+      (t.fullPrice ?? 0) > 0 &&
+      (!branch || t.store === branch) &&
+      `${t.bonNumber} ${t.product} ${t.customerName ?? ""} ${t.store}`.toLowerCase().includes(keyword),
+  );
+  const { page: currentPage, rows } = paginateRows(records, page, PAGE_SIZE);
+
+  // Jasa tidak bisa ditukar tambah.
+  // Pusat wajib memilih cabang dulu; website cabang otomatis tokonya sendiri.
+  const storeName = pickStore ? form.store : (storeNames[0] ?? "");
+  // Barang hanya milik toko yang dipilih (barang tanpa pemilik tetap tampil).
+  const inCategory = products.filter(
+    (p) => storeName && p.kategori === form.category && (!p.stockOwner || p.stockOwner === storeName),
+  );
+  const subCategories = Array.from(new Set(inCategory.map((p) => p.subKategori).filter(Boolean))).sort();
+  const options = inCategory.filter((p) => form.sub === "Semua" || p.subKategori === form.sub);
+  const product = options.find((p) => p.id === form.productId);
+  const row = modal && modal.mode !== "add" ? modal.row : null;
+  // Harga diisi per barang, total dihitung dari jumlah.
+  const qty = Math.max(Math.floor(Number(form.qty) || 0), 0);
+  const unitFull = row ? (row.fullPrice ?? 0) / (row.qty || 1) : distribusiPrices(product).hargaJual;
+  const full = form.total !== "" ? Number(form.total) || 0 : unitFull * qty;
+  const old = (Number(form.price) || 0) * qty;
+  const valid = qty > 0 && full > 0 && old > 0 && old < full;
+
+  const open = (next: Modal) => {
+    setError("");
+    setForm(
+      next.mode === "add"
+        ? { ...emptyForm, store: branch }
+        : { ...emptyForm, total: String(Math.round(next.row.fullPrice ?? 0)), qty: String(next.row.qty || 1), price: String(Math.round(next.row.price / (next.row.qty || 1))), customer: next.row.customerName ?? "", notes: next.row.notes },
+    );
+    setModal(next);
+  };
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!modal || busy) return;
+    if (modal.mode !== "delete" && !valid) {
+      setError("Harga bekas harus lebih dari 0 dan di bawah Tagihan Toko.");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    const base = "/api/v1/transactions/trades";
+    try {
+      if (modal.mode === "add") {
+        await fetchJson(`${base}/exchange`, {
+          method: "POST",
+          body: JSON.stringify({
+            store_id: stores.find((s) => s.storeName === storeName)?.id,
+            product_id: form.productId, qty, full_price: full, price: old,
+            customer_name: form.customer, notes: form.notes,
+          }),
+        });
+      } else if (modal.mode === "edit") {
+        await fetchJson(`${base}/${modal.row.id}/exchange`, {
+          method: "PUT",
+          body: JSON.stringify({ price: old, full_price: full, customer_name: form.customer, notes: form.notes }),
+        });
+      } else if (modal.mode === "delete") {
+        await fetchJson(`${base}/${modal.row.id}`, { method: "DELETE" });
+      }
+      setModal(null);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Gagal menyimpan.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const title = { add: "Tambah Tukar Tambah", view: "Detail Tukar Tambah", edit: "Edit Tukar Tambah", delete: "Batalkan Tukar Tambah" };
+
+  return (
+    <AppShell>
+      <div className="w-full space-y-6">
+        <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="font-mono text-[11px] uppercase tracking-[0.28em] text-primary">Transaction</p>
+            <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Tukar Tambah</h1>
+            <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
+              Barang bekas pelanggan memotong harga barang baru. Jual barang bekasnya di{" "}
+              <Link href="/report/trade-sellout" className="font-semibold text-primary underline">Trade Sellout</Link>.
+            </p>
+          </div>
+          {can("trade-sellout", "input") && (
+            <button type="button" onClick={() => open({ mode: "add" })} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">
+              <Plus className="size-4" />
+              Tambah Tukar Tambah
+            </button>
+          )}
+        </header>
+
+        <div className="flex flex-col gap-2 sm:flex-row">
+          {showBranchFilter && (
+            <select value={branch} onChange={(e) => { setBranch(e.target.value); setPage(1); }} className="field-select w-full sm:w-56" aria-label="Toko">
+              <option value="">Semua Cabang</option>
+              {branchOptions.map((name) => <option key={name}>{name}</option>)}
+            </select>
+          )}
+        <input
+          value={search}
+          onChange={(e) => { setSearch(e.target.value); setPage(1); }}
+          placeholder="Cari bon, barang, pelanggan..."
+          aria-label="Cari"
+          className="field-select w-full sm:w-80"
+        />
+        </div>
+
+        <div className="surface overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full min-w-[1100px]">
+              <thead className="bg-muted/50">
+                <tr>
+                  {["Tanggal", "No. Bon", "Toko", "Barang", "Jumlah", "Pelanggan", "Tagihan Toko", "Harga Bekas", "Dibayar", "Status", "Aksi"].map((label) => (
+                    <th key={label} className={thClass}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.length === 0 ? (
+                  <tr>
+                    <td colSpan={11} className="px-4 py-14 text-center text-sm text-muted-foreground">Belum ada data tukar tambah.</td>
+                  </tr>
+                ) : (
+                  rows.map((item) => (
+                    <tr key={item.id} className="hover:bg-muted/30">
+                      <td className={tdClass}>{displayDate(item.date)}</td>
+                      <td className={`${tdClass} font-mono font-semibold`}>{item.bonNumber}</td>
+                      <td className={tdClass}>{item.store}</td>
+                      <td className={`${tdClass} font-medium`}>{item.product}</td>
+                      <td className={`${tdClass} font-mono`}>{item.qty || 1}</td>
+                      <td className={tdClass}>{item.customerName || "-"}</td>
+                      <td className={`${tdClass} font-mono`}>{rupiah.format(item.fullPrice ?? 0)}</td>
+                      <td className={`${tdClass} font-mono`}>{rupiah.format(item.price)}</td>
+                      <td className={`${tdClass} font-mono font-semibold`}>{rupiah.format((item.fullPrice ?? 0) - item.price)}</td>
+                      <td className={tdClass}>
+                        <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${item.status === "Sold" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
+                          {item.status}
+                        </span>
+                      </td>
+                      <td className={tdClass}>
+                        <div className="flex gap-1.5">
+                          <button type="button" aria-label="Lihat" title="Lihat" onClick={() => open({ mode: "view", row: item })} className={iconClass}><Eye className="size-4" /></button>
+                          {can("trade-sellout", "edit") && (
+                            <button type="button" aria-label="Edit" title="Edit" onClick={() => open({ mode: "edit", row: item })} className={iconClass}><Pencil className="size-4" /></button>
+                          )}
+                          {can("trade-sellout", "delete") && (
+                            <button type="button" aria-label="Hapus" title="Hapus" onClick={() => open({ mode: "delete", row: item })} className={`${iconClass} hover:text-danger`}><Trash2 className="size-4" /></button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+          <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={records.length} onPageChange={setPage} />
+        </div>
+      </div>
+
+      {modal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop" onMouseDown={closeOnBackdrop(() => setModal(null))}>
+          <form onSubmit={submit} className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl p-6 liquid-glass">
+            <div className="mb-5 flex items-center justify-between">
+              <h2 className="font-display text-lg font-semibold">{title[modal.mode]}</h2>
+              <button type="button" aria-label="Tutup" onClick={() => setModal(null)} className={iconClass}><X className="size-4" /></button>
+            </div>
+
+            {modal.mode === "delete" ? (
+              <p className="text-sm text-muted-foreground">
+                Batalkan {row?.bonNumber} ({row?.product})? Stok barang baru dikembalikan dan Sales di Finance Store dikurangi
+                {row?.status === "Sold" ? ", termasuk hasil jual barang bekasnya" : ""}.
+              </p>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {modal.mode === "add" ? (
+                  <>
+                    {pickStore && (
+                      <label className="text-sm sm:col-span-2">Toko
+                        <select required value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value, sub: "Semua", productId: "", total: "" })} className={fieldClass}>
+                          <option value="">Pilih toko cabang</option>
+                          {branchOptions.map((name) => <option key={name}>{name}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    <label className="text-sm">Kategori
+                      <select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value as typeof form.category, sub: "Semua", productId: "", total: "" })} className={fieldClass}>
+                        {CATEGORIES.map((name) => <option key={name}>{name}</option>)}
+                      </select>
+                    </label>
+                    {form.category !== "Ban" && (
+                      <label className="text-sm">Sub Kategori
+                        <select value={form.sub} onChange={(e) => setForm({ ...form, sub: e.target.value, productId: "", total: "" })} className={fieldClass}>
+                          <option value="Semua">Semua sub kategori</option>
+                          {subCategories.map((name) => <option key={name}>{name}</option>)}
+                        </select>
+                      </label>
+                    )}
+                    <label className="text-sm">Barang
+                      <select required value={form.productId} onChange={(e) => setForm({ ...form, productId: e.target.value, total: "" })} className={fieldClass}>
+                        <option value="">{!storeName ? "Pilih toko dulu" : options.length ? "Pilih barang" : "Tidak ada barang di toko ini"}</option>
+                        {options.map((p) => <option key={p.id} value={p.id}>{p.namaBarang} (stok {p.stok}){p.asalCabang ? ` · Milik ${p.asalCabang}` : ""}</option>)}
+                      </select>
+                    </label>
+                  </>
+                ) : (
+                  <p className="text-sm sm:col-span-2">
+                    <span className="font-semibold">{row?.product}</span> · {row?.bonNumber} · {row?.store}
+                  </p>
+                )}
+                <label className="text-sm">Jumlah
+                  <input required type="number" min="1" step="1" placeholder="Contoh: 2" readOnly={modal.mode !== "add"} value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value, total: "" })} className={fieldClass} />
+                </label>
+                <label className="text-sm">Tagihan Toko (total {qty || 0} barang)
+                  <input required inputMode="numeric" placeholder="Terisi otomatis setelah pilih barang" readOnly={modal.mode === "view"} value={formatThousand(form.total !== "" ? form.total : full || "")} onChange={(e) => setForm({ ...form, total: onlyDigits(e.target.value) })} className={fieldClass} />
+                  {unitFull > 0 && <span className="mt-1 block text-xs text-muted-foreground">Harga Distribusi {rupiah.format(unitFull)} per barang</span>}
+                </label>
+                <label className="text-sm">Harga barang bekas (per barang)
+                  <input required inputMode="numeric" placeholder="Contoh: 1.000.000" readOnly={modal.mode === "view"} value={formatThousand(form.price)} onChange={(e) => setForm({ ...form, price: onlyDigits(e.target.value) })} className={fieldClass} />
+                </label>
+                <label className="text-sm">Nama pelanggan
+                  <input placeholder="Nama pelanggan" readOnly={modal.mode === "view"} value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} className={fieldClass} />
+                </label>
+                <label className="text-sm">Keterangan
+                  <input placeholder="Kondisi barang bekas, mis. tapak masih 70%" readOnly={modal.mode === "view"} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={fieldClass} />
+                </label>
+                <dl className="space-y-1.5 rounded-xl bg-muted/60 p-4 text-sm sm:col-span-2">
+                  <div className="flex justify-between"><dt>Total Tagihan Toko</dt><dd className="font-mono">{full ? rupiah.format(full) : "-"}</dd></div>
+                  <div className="flex justify-between"><dt>Total harga bekas</dt><dd className="font-mono">{old ? rupiah.format(old) : "-"}</dd></div>
+                  <div className="flex justify-between border-t border-border pt-1.5 font-semibold"><dt>Pelanggan bayar</dt><dd className="font-mono">{valid ? rupiah.format(full - old) : "-"}</dd></div>
+                </dl>
+                {product && <p className="text-sm text-muted-foreground">Masuk akun: <span className="font-semibold text-foreground">{accountOf(product)}</span></p>}
+                {product && full <= 0 && <p className="text-sm text-danger">Tagihan Toko barang ini belum diisi di Distribusi.</p>}
+              </div>
+            )}
+
+            {error && <p role="alert" className="mt-4 text-sm text-danger">{error}</p>}
+            {modal.mode !== "view" && (
+              <div className="mt-6 flex justify-end gap-2">
+                <button type="button" onClick={() => setModal(null)} className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold">Batal</button>
+                <button type="submit" disabled={busy} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                  {busy ? "Memproses..." : modal.mode === "delete" ? "Ya, batalkan" : "Simpan"}
+                </button>
+              </div>
+            )}
+          </form>
+        </div>
+      )}
+    </AppShell>
+  );
+}

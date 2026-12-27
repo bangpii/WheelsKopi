@@ -224,7 +224,8 @@ export function applyPurchaseOrderToStock(
 
   const code = po.kodeBarang.trim().toLowerCase();
   const name = po.item.trim().toLowerCase();
-  const match = products.find(
+  // Barang titipan dari Movement tidak pernah digabung dengan PO cabang sendiri.
+  const match = products.filter((product) => !product.asalCabang).find(
     (product) =>
       (code && product.id.toLowerCase() === code) ||
       (name && product.namaBarang.toLowerCase() === name) ||
@@ -362,7 +363,7 @@ export function applyReceiptToDistribusi(
   const code = po.kodeBarang.trim().toLowerCase();
   const name = po.item.trim().toLowerCase();
 
-  const match = products.find(
+  const match = products.filter((product) => !product.asalCabang).find(
     (product) =>
       product.receiptNumber === receipt.number ||
       product.poNumber === po.number ||
@@ -448,7 +449,7 @@ export function removeReceiptFromDistribusi(
     product.receiptNumber === receipt.number ||
     (order !== undefined && product.poNumber === order.number);
 
-  const match = products.find(
+  const match = products.filter((product) => !product.asalCabang).find(
     (product) =>
       isLinked(product) ||
       (code && product.id.toLowerCase() === code) ||

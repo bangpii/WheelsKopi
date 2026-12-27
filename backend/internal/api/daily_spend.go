@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// errMovementSpend (movement_requests.go) menjaga baris pembayaran movement.
 var errDayClosed = errors.New("Finance Store tanggal tersebut sudah ditutup.")
 
 type spendRow struct {
@@ -94,6 +95,10 @@ func applySpendFinance(ctx context.Context, tx pgx.Tx, s spendRow, delta float64
 }
 
 func writeSpendError(w http.ResponseWriter, err error) {
+	if errors.Is(err, errMovementSpend) {
+		writeError(w, http.StatusConflict, "movement_spend", err.Error())
+		return
+	}
 	if errors.Is(err, errDayClosed) {
 		writeError(w, http.StatusConflict, "day_closed", err.Error())
 		return
@@ -266,6 +271,9 @@ func (h *Handler) handleUpdateDailySpend(w http.ResponseWriter, r *http.Request)
 			if err != nil {
 				return err
 			}
+			if old.Category == movementSpendCategory {
+				return errMovementSpend
+			}
 			next := old
 			next.StoreID = newStore
 			for field, key := range map[*string]string{
@@ -346,6 +354,9 @@ func (h *Handler) handleDeleteDailySpend(w http.ResponseWriter, r *http.Request)
 			}
 			if err != nil {
 				return err
+			}
+			if old.Category == movementSpendCategory {
+				return errMovementSpend
 			}
 			if old.Posted {
 				if err := applySpendFinance(ctx, tx, old, -old.Total, &dayID, &daySection); err != nil {

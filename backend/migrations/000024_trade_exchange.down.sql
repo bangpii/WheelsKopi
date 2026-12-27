@@ -1,0 +1,4 @@
+ALTER TABLE trades
+    DROP COLUMN IF EXISTS product_id, DROP COLUMN IF EXISTS qty, DROP COLUMN IF EXISTS full_price,
+    DROP COLUMN IF EXISTS sale_price, DROP COLUMN IF EXISTS sold_date,
+    DROP COLUMN IF EXISTS customer_name, DROP COLUMN IF EXISTS buyer_name;

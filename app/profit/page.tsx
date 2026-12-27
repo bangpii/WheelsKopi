@@ -19,13 +19,16 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
+import { movementProfitRows, useTransfers } from "@/lib/movement";
 import { rupiah } from "@/lib/dashboard-data";
 
 export default function ProfitPage() {
   const { products, sellouts } = useData();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
+  const { storeNames: ownStoreNames, pickStore } = useFormStores();
+  const { transfers } = useTransfers();
   const [activeTab, setActiveTab] = useState<"Ban" | "Others" | "Sorted">("Ban");
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
 
@@ -112,6 +115,15 @@ export default function ProfitPage() {
       return acc + (s ? s.revenue - s.cogs : 0);
     }, 0);
 
+  // 5. PROFIT MOVEMENT (cabang ini sebagai pemberi barang)
+  const movementStore = pickStore ? (selectedStore === "Semua Toko" ? "" : selectedStore) : (ownStoreNames[0] ?? "");
+  const movementRows = movementProfitRows(transfers, movementStore).filter(
+    (row) => row.kind === activeTab && (!startDate || row.date >= startDate) && (!endDate || row.date <= endDate),
+  );
+  const movementProfit = movementRows.reduce((sum, row) => sum + row.profit, 0);
+  const ownerOf = (asalCabang?: string, stockOwner?: string) =>
+    asalCabang || stockOwner || (pickStore ? "" : (ownStoreNames[0] ?? ""));
+
   const totalSold = bestSellers.reduce((acc, p) => acc + p.sold, 0);
   const totalTransaksi = filteredSellouts.length;
   const storeLabel = selectedStore === "Semua Toko" ? "Semua Toko Cabang" : selectedStore;
@@ -160,8 +172,13 @@ export default function ProfitPage() {
                   <p className="text-[10px] uppercase tracking-wider">Estimasi Profit</p>
                 </div>
                 <p className="mt-2 font-mono text-lg font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">
-                  {rupiah.format(totalPotentialProfit)}
+                  {rupiah.format(totalPotentialProfit + movementProfit)}
                 </p>
+                {movementProfit !== 0 && (
+                  <p className="mt-1 text-[10px] text-muted-foreground">
+                    Sellout {rupiah.format(totalPotentialProfit)} + Movement {rupiah.format(movementProfit)}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -305,6 +322,11 @@ export default function ProfitPage() {
                           </span>
                           <div className="min-w-0">
                             <p className="truncate text-sm font-medium">{p.namaBarang}</p>
+                            {ownerOf(p.asalCabang, p.stockOwner) && (
+                              <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${p.asalCabang ? "bg-warning-soft text-warning" : "bg-muted text-muted-foreground"}`}>
+                                Barang {ownerOf(p.asalCabang, p.stockOwner)}
+                              </span>
+                            )}
                             <p className="mt-0.5 text-[11px] text-muted-foreground">
                               Profit estimasi: <span className="font-mono text-emerald-600 dark:text-emerald-400">{rupiah.format(profitItem)}</span>
                             </p>
@@ -382,6 +404,42 @@ export default function ProfitPage() {
             )}
           </div>
         </div>
+
+        {movementRows.length > 0 && (
+          <div className="surface overflow-hidden rounded-2xl border border-border bg-card shadow-sm">
+            <div className="p-5">
+              <h2 className="font-display text-lg font-semibold tracking-tight">Profit Movement antar Cabang</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Barang {activeTab} yang dikirim ke cabang lain: harga ke cabang dikurangi modal.
+              </p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[800px] text-left text-sm">
+                <thead className="border-y border-border bg-muted/50 text-[10px] uppercase tracking-wider text-muted-foreground">
+                  <tr>
+                    {["Tanggal ACC", "Nomor", "Barang", "Pemberi → Peminta", "Qty", "Harga ke Cabang", "Modal", "Profit"].map((label) => (
+                      <th key={label} className="whitespace-nowrap px-4 py-3 font-semibold">{label}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/70">
+                  {movementRows.map((row) => (
+                    <tr key={row.key}>
+                      <td className="whitespace-nowrap px-4 py-3">{row.date}</td>
+                      <td className="whitespace-nowrap px-4 py-3 font-mono">{row.number}</td>
+                      <td className="whitespace-nowrap px-4 py-3">{row.name}</td>
+                      <td className="whitespace-nowrap px-4 py-3">{row.seller} → {row.buyer}</td>
+                      <td className="px-4 py-3 font-mono">{row.qty}</td>
+                      <td className="whitespace-nowrap px-4 py-3 font-mono">{rupiah.format(row.revenue)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 font-mono">{rupiah.format(row.cogs)}</td>
+                      <td className="whitespace-nowrap px-4 py-3 font-mono font-semibold text-success">{rupiah.format(row.profit)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </div>
     </AppShell>
   );

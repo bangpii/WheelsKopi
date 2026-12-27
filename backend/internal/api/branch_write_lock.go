@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"strings"
 	"sync"
 )
 
@@ -16,7 +17,8 @@ var branchWriteLocks sync.Map // pool cabang -> *sync.Mutex
 func (h *Handler) branchWriteLock(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		pool := r.Context().Value(poolContextKey{})
-		if _, matched := matchWriteRule(r.URL.Path); !matched || pool == nil || !isWrite(r.Method) {
+		// Movement antar cabang menulis ke dua database dan mengunci sendiri.
+		if _, matched := matchWriteRule(r.URL.Path); !matched || pool == nil || !isWrite(r.Method) || strings.Contains(r.URL.Path, movementPath) {
 			next.ServeHTTP(w, r)
 			return
 		}

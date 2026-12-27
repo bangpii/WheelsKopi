@@ -37,9 +37,14 @@ func (h *Handler) mountTransactions(r chi.Router) {
 		r.With(h.requireStoreNetwork).Delete("/sellouts/{id}", h.handleDeleteSellout)
 		r.Post("/movements", h.handleCreateMovement)
 		r.Get("/movements", h.handleListMovements)
+		h.mountMovementRequests(r)
 		r.Post("/trades", h.handleCreateTrade)
 		r.Get("/trades", h.handleListTrades)
 		r.Put("/trades/{id}", h.handleUpdateTradeStatus)
+		r.With(h.requireStoreNetwork).Post("/trades/exchange", h.handleCreateExchange)
+		r.With(h.requireStoreNetwork).Put("/trades/{id}/sell", h.handleSellUsed)
+		r.With(h.requireStoreNetwork).Put("/trades/{id}/exchange", h.handleChangeExchange)
+		r.With(h.requireStoreNetwork).Delete("/trades/{id}", h.handleChangeExchange)
 	})
 }
 
@@ -780,7 +785,7 @@ func (h *Handler) handleUpdateTradeStatus(w http.ResponseWriter, r *http.Request
 	}
 	id := chi.URLParam(r, "id")
 	tag, err := pool.Exec(r.Context(), `UPDATE trades SET status = $2
-		WHERE id = $1::uuid AND ($3 = '' OR tenant_id = NULLIF($3, '')::uuid)`, id, status, tenantID)
+		WHERE id = $1::uuid AND full_price = 0 AND ($3 = '' OR tenant_id = NULLIF($3, '')::uuid)`, id, status, tenantID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return

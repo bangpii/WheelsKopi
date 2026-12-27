@@ -68,6 +68,10 @@ export interface DistribusiItem {
   arrivalDate?: string;
   stockOwner?: string;
   branchScope?: string;
+  /** Diisi untuk barang hasil Movement: cabang pemilik asal. */
+  asalCabang?: string;
+  asalStoreId?: string;
+  movementNumber?: string;
   sentFromReceipt?: boolean;
   receiptNumber?: string;
   poNumber?: string;

@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { ChevronRight, Menu, ShieldX, X } from "lucide-react";
+import { ChevronRight, Lock, Menu, ShieldX, X } from "lucide-react";
 import {
   isAdminOnlyPath,
   moduleForPath,
@@ -17,6 +17,7 @@ import { Sidebar } from "./sidebar";
 import { ThemeToggle } from "./theme-toggle";
 import { useSurfaceGlow } from "@/lib/use-surface-glow";
 import { useTenant } from "@/lib/use-tenant";
+import { useSelloutLock } from "@/lib/use-sellout-lock";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -53,6 +54,10 @@ export function AppShell({ children }: AppShellProps) {
   const glowHandlers = useSurfaceGlow();
   const tenant = useTenant();
   const can = useCan();
+  const selloutLock = useSelloutLock();
+  const selloutPath = ["/transaction/sellout", "/transaction/work"].some(
+    (path) => pathname === path || pathname.startsWith(`${path}/`),
+  );
   const isAdministrator = useIsAdministrator();
   const requiredModule = moduleForPath(pathname);
 
@@ -170,7 +175,20 @@ export function AppShell({ children }: AppShellProps) {
         </header>
 
         <main className="w-full px-3 py-6 sm:px-4 lg:px-6 xl:px-7 2xl:px-8 lg:py-8">
-          {denied ? <AccessDenied /> : children}
+          {denied ? (
+            <AccessDenied />
+          ) : selloutPath && selloutLock !== false ? (
+            <div className="surface mx-auto mt-10 max-w-md p-8 text-center">
+              <Lock className="mx-auto size-10 text-muted-foreground" />
+              <p className="mt-4 text-sm text-muted-foreground">
+                {selloutLock === null
+                  ? "Memeriksa jaringan toko..."
+                  : "Sellout terkunci. Sambungkan ke internet toko untuk membukanya."}
+              </p>
+            </div>
+          ) : (
+            children
+          )}
         </main>
       </div>
     </div>

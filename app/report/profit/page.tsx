@@ -18,6 +18,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import { buildReportData, unitCostOf } from "@/lib/report-data";
 import { SALES_ACCOUNTS, type SalesAccount } from "@/lib/sales-account";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
+import { movementProfitRows, useTransfers } from "@/lib/movement";
 
 const thClass =
   "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
@@ -33,6 +34,7 @@ export default function ReportProfitPage() {
   const [month, setMonth] = useState("Semua");
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
+  const { transfers } = useTransfers();
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
   const [search, setSearch] = useState("");
   const [account, setAccount] = useState<"Semua" | SalesAccount>("Semua");
@@ -52,9 +54,16 @@ export default function ReportProfitPage() {
   const periodSellouts = filteredSellouts.filter((s) => inPeriod(s.dateISO ?? s.date));
   const report = buildReportData(periodSellouts, products);
 
+  // Pembayaran Movement adalah pembelian stok: modalnya sudah dihitung di HPP
+  // saat barang terjual, jadi tidak dihitung lagi sebagai biaya.
   const totalSpend = dailySpends
-    .filter((row) => (selectedStore === "Semua Toko" || row.store === selectedStore) && inPeriod(row.dateISO || row.date))
+    .filter((row) => row.category !== "Movement" && (selectedStore === "Semua Toko" || row.store === selectedStore) && inPeriod(row.dateISO || row.date))
     .reduce((sum, row) => sum + (row.total || row.amount || 0), 0);
+
+  const movementRows = movementProfitRows(transfers, selectedStore === "Semua Toko" ? "" : selectedStore)
+    .filter((row) => inPeriod(row.date));
+  const movementRevenue = movementRows.reduce((sum, row) => sum + row.revenue, 0);
+  const movementProfit = movementRows.reduce((sum, row) => sum + row.profit, 0);
 
   const productMap = new Map(products.map((p) => [p.id, p]));
   const noCost = Array.from(new Set(periodSellouts.flatMap((s) => s.items)
@@ -75,9 +84,10 @@ export default function ReportProfitPage() {
   const { page: currentPage, rows: pagedProducts } = paginateRows(filtered, page, PAGE_SIZE);
 
   const { revenue, cogs, profit } = report;
-  const netProfit = profit - totalSpend;
+  const netProfit = profit + movementProfit - totalSpend;
   const margin = revenue === 0 ? 0 : (profit / revenue) * 100;
-  const netMargin = revenue === 0 ? 0 : (netProfit / revenue) * 100;
+  const netRevenue = revenue + movementRevenue;
+  const netMargin = netRevenue === 0 ? 0 : (netProfit / netRevenue) * 100;
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -90,7 +100,7 @@ export default function ReportProfitPage() {
               Report Profit
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Omzet - HPP/Modal = Laba Kotor. Laba Bersih = Laba Kotor - Biaya (Daily Spend).
+              Omzet - HPP/Modal = Laba Kotor. Laba Bersih = Laba Kotor + Profit Movement - Biaya (Daily Spend).
             </p>
           </div>
         </header>
@@ -153,6 +163,18 @@ export default function ReportProfitPage() {
               <p className="text-[11px] text-muted-foreground">Margin {margin.toFixed(1)}%</p>
             </div>
           </div>
+          {movementRows.length > 0 && (
+            <div className="surface flex items-center gap-4 p-5">
+              <span className="flex size-11 items-center justify-center rounded-2xl bg-success-soft text-success">
+                <TrendingUp className="size-5" />
+              </span>
+              <div>
+                <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">Profit Movement</p>
+                <p className="font-display mt-1 text-xl font-semibold tabular-nums">{rupiah.format(movementProfit)}</p>
+                <p className="text-[11px] text-muted-foreground">Kiriman ke cabang lain {rupiah.format(movementRevenue)}</p>
+              </div>
+            </div>
+          )}
           <div className="surface flex items-center gap-4 p-5">
             <span className="flex size-11 items-center justify-center rounded-2xl bg-warning-soft text-warning">
               <Wallet className="size-5" />
@@ -256,6 +278,11 @@ export default function ReportProfitPage() {
                       >
                         <td className={`${tdClass} font-medium`}>
                           {row.product}
+                          {productMap.get(row.id.split("::")[0])?.asalCabang && (
+                            <span className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">
+                              Barang {productMap.get(row.id.split("::")[0])?.asalCabang}
+                            </span>
+                          )}
                         </td>
                         <td className={tdClass}>
                           <span className="rounded-full border border-border bg-muted px-2.5 py-1 text-[10px] font-medium">

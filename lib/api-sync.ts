@@ -502,6 +502,13 @@ export function mapTradeFromApi(row: RawRecord): TradeRecord {
     price: num(row.price),
     notes: str(row.notes),
     status: statusRaw === "Sold" ? "Sold" : "Available",
+    productId: str(row.product_id),
+    qty: num(row.qty) || 1,
+    fullPrice: num(row.full_price),
+    salePrice: num(row.sale_price),
+    soldDate: str(row.sold_date).slice(0, 10),
+    customerName: str(row.customer_name),
+    buyerName: str(row.buyer_name),
   };
 }
 

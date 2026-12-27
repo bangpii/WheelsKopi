@@ -1,5 +1,6 @@
 "use client";
 
+import { useSelloutLock } from "@/lib/use-sellout-lock";
 import { displayRole } from "@/lib/auth";
 import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
@@ -12,6 +13,7 @@ import {
   ChevronsRight,
   Database,
   LayoutDashboard,
+  Lock,
   LifeBuoy,
   Radio,
   ReceiptText,
@@ -28,6 +30,7 @@ import { useTenant } from "@/lib/use-tenant";
 const SUPPORT_WHATSAPP_NUMBER = "6281536313056";
 
 interface NavSubItem {
+  administratorOnly?: boolean;
   label: string;
   href?: string;
   moduleId?: string;
@@ -81,6 +84,7 @@ const NAV_ITEMS: NavItem[] = [
       { label: "Community", href: "/communities", moduleId: "community" },
       { label: "Customer", href: "/customers", moduleId: "customer" },
       { label: "Voucher & Discount", href: "/discounts", moduleId: "discount" },
+      { label: "Kunci Jaringan Toko", href: "/master-data/kunci-toko", administratorOnly: true },
     ],
   },
   {
@@ -93,6 +97,7 @@ const NAV_ITEMS: NavItem[] = [
       { label: "Sellout", href: "/transaction/sellout", moduleId: "sellout" },
       { label: "Invoice", href: "/transaction/invoice", moduleId: "invoice" },
       { label: "Movement", href: "/transaction/movement", moduleId: "movement" },
+      { label: "Tukar Tambah", href: "/transaction/tukar-tambah", moduleId: "trade-sellout" },
       { label: "Daily Spend", href: "/transaction/daily-spend", moduleId: "daily-spend" },
       { label: "Finance Store", href: "/finance-store", moduleId: "finance-store" },
       { label: "Gaji Karyawan", href: "/payroll", moduleId: "gaji" },
@@ -148,6 +153,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
   const router = useRouter();
   const navRef = useRef<HTMLElement>(null);
   const can = useCan();
+  const selloutLocked = useSelloutLock() === true;
   const isAdministrator = useIsAdministrator();
   const currentUser = useCurrentUser();
   const tenant = useTenant();
@@ -264,7 +270,10 @@ export function Sidebar({ onNavigate }: SidebarProps) {
             const isDashboard = item.target === "overview";
 
             const subItems = item.subItems?.filter(
-              (child) => !child.moduleId || can(child.moduleId, "view"),
+              (child) =>
+                (!child.administratorOnly ||
+                  currentUser.role.toLowerCase() === "administrator") &&
+                (!child.moduleId || can(child.moduleId, "view")),
             );
 
             if (item.adminOnly && !isAdministrator) {
@@ -356,8 +365,13 @@ export function Sidebar({ onNavigate }: SidebarProps) {
                           const childActive =
                             child.href !== undefined && child.href === pathname;
 
+                          const childLocked =
+                            selloutLocked && child.href === "/transaction/sellout";
+
                           return (
                             <button
+                              disabled={childLocked}
+                              title={childLocked ? "Terkunci: hanya bisa dari internet toko" : undefined}
                               key={child.label}
                               type="button"
                               onClick={() => {
@@ -373,12 +387,13 @@ export function Sidebar({ onNavigate }: SidebarProps) {
                                 childActive
                                   ? "bg-primary-soft font-medium text-accent-foreground"
                                   : "text-muted-foreground hover:bg-muted/60 hover:text-foreground"
-                              } ${child.href ? "" : "cursor-default opacity-60"}`}
+                              } ${child.href ? "" : "cursor-default opacity-60"} disabled:cursor-not-allowed disabled:opacity-50`}
                             >
                               <ChevronsRight
                                 className={`size-3.5 shrink-0 ${childActive ? "text-primary" : ""}`}
                               />
                               {child.label}
+                              {childLocked && <Lock className="ml-auto size-3.5 shrink-0" />}
                             </button>
                           );
                         })}

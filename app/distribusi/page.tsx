@@ -70,10 +70,11 @@ function money(value?: number) { return value ? rupiah.format(value) : "-"; }
 
 interface DetailColumn { label: string; value: (item: Product) => string; align?: "left" | "right" | "center"; }
 
-function getDetailColumns(priceLabel: string, arrivalDateOf: (item: Product) => string, layersOf: (item: Product) => StockLayer[]): DetailColumn[] {
+function getDetailColumns(priceLabel: string, arrivalDateOf: (item: Product) => string, layersOf: (item: Product) => StockLayer[], ownerOf: (item: Product) => string): DetailColumn[] {
   return [
     { label: "Kode", value: (item) => item.kodeBarang || "-" },
     { label: "Nama Barang", value: (item) => item.namaBarang },
+    { label: "Pemilik Barang", value: ownerOf },
     { label: "Supplier", value: (item) => item.supplier || "-" },
     { label: "Spesifikasi", value: specOf },
     { label: "Stok", value: (item) => String(item.stok), align: "right" },
@@ -91,6 +92,11 @@ function getDetailColumns(priceLabel: string, arrivalDateOf: (item: Product) => 
 
 function escapeHtml(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+/** Cabang pemilik barang. Barang Movement tetap milik cabang asalnya. */
+function ownerLabel(item: Product, branchStoreName: string): string {
+  return item.asalCabang || item.stockOwner || branchStoreName || "Semua Cabang";
 }
 
 const PAGE_SIZE = 8;
@@ -280,6 +286,9 @@ function DistribusiContent() {
   const supplierOptions = suppliers.map((s) => ({ name: s.name }));
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
+  const { storeNames: formStoreNames, pickStore } = useFormStores();
+  // Website cabang: barang tanpa catatan pemilik adalah milik cabang ini.
+  const branchStoreName = pickStore ? "" : (formStoreNames[0] ?? "");
   const categoryItems = products.filter((item) => item.kategoriUtama === category);
 
   const filteredItems = categoryItems.filter((item) => {
@@ -322,7 +331,7 @@ function DistribusiContent() {
       const code = order.kodeBarang.trim().toLowerCase();
       const itemName = order.item.trim().toLowerCase();
 
-      const matchedProduct = products.find(
+      const matchedProduct = products.filter((product) => !product.asalCabang).find(
         (product) =>
           product.receiptNumber === receipt.number ||
           product.poNumber === order.number ||
@@ -755,7 +764,9 @@ function DistribusiContent() {
     const name = (item.namaBarang ?? "").trim().toLowerCase();
 
     const linkedOrderIds = new Set<string>();
-    for (const po of purchaseOrders) {
+    // Barang dari Movement tidak punya PO di cabang ini; jangan ikut menghapus
+    // PO milik sendiri yang kebetulan bernama sama.
+    for (const po of item.asalCabang ? [] : purchaseOrders) {
       const poCode = (po.kodeBarang ?? "").trim().toLowerCase();
       const poName = (po.item ?? "").trim().toLowerCase();
       const matches =
@@ -766,7 +777,7 @@ function DistribusiContent() {
     }
 
     const linkedReceiptIds = new Set<string>();
-    for (const receipt of receipts) {
+    for (const receipt of item.asalCabang ? [] : receipts) {
       const matches =
         (item.receiptNumber && receipt.number === item.receiptNumber) ||
         (item.poNumber && receipt.poNumber === item.poNumber) ||
@@ -797,10 +808,10 @@ function DistribusiContent() {
   const detailColumns = useMemo(
     () => {
       const priceLabel = `Harga Asli ${category}`;
-      return getDetailColumns(priceLabel, (item) => resolveArrivalDate(item, purchaseOrders), layersOf)
+      return getDetailColumns(priceLabel, (item) => resolveArrivalDate(item, purchaseOrders), layersOf, (item) => ownerLabel(item, branchStoreName))
         .filter((column) => showHargaAsli || column.label !== priceLabel);
     },
-    [category, purchaseOrders, layersOf, showHargaAsli],
+    [category, purchaseOrders, layersOf, showHargaAsli, branchStoreName],
   );
 
   const handleExportExcel = () => {
@@ -1236,6 +1247,12 @@ function DistribusiContent() {
                             if (column.label === "Stok") return <td key={column.label} className="px-3 py-3.5 text-right"><span className={`inline-flex min-w-10 justify-center rounded-full px-2.5 py-1 font-mono text-xs font-semibold tabular-nums ${statusClass}`}>{item.stok}</span></td>;
                             if (column.label === "Stok per Tahun PO") return <td key={column.label} className="whitespace-nowrap px-3 py-3.5 text-xs"><StockAgeBadge layers={layersOf(item)} /></td>;
                             if (column.label === "Status") return <td key={column.label} className="px-3 py-3.5 text-center"><span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-semibold ${statusClass}`}>{stockStatus === "Wajib Pesan" && <TriangleAlert className="size-3.5" />}{stockStatus}</span></td>;
+                            if (column.label === "Pemilik Barang") return (
+                              <td key={column.label} className="whitespace-nowrap px-3 py-3.5 text-xs">
+                                <span className={`rounded-full px-2.5 py-1 font-semibold ${item.asalCabang ? "bg-warning-soft text-warning" : "bg-muted text-foreground"}`}>{value}</span>
+                                {item.asalCabang && <p className="mt-1 text-[10px] text-muted-foreground">via Movement {item.movementNumber}</p>}
+                              </td>
+                            );
                             return <td key={column.label} className={`whitespace-nowrap px-3 py-3.5 text-xs ${alignClass} ${column.label === "Kode" ? "font-mono text-muted-foreground" : ""}`}>{value}</td>;
                           })}
                           <td className="px-3 py-3.5">

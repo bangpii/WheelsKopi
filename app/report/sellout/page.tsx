@@ -7,6 +7,8 @@ import { useReportData } from "@/lib/use-report-data";
 import { useCanSeeHargaAsli } from "@/lib/use-division";
 import { rupiah } from "@/lib/dashboard-data";
 import { displayDate, todayInputDate } from "@/lib/transaction-data";
+import { useData } from "@/lib/context/data-context";
+import { buildTradeLines } from "@/lib/trade-lines";
 import { buildSelloutLines, type SelloutGroup, type SelloutLine } from "@/lib/sellout-lines";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
@@ -39,7 +41,7 @@ const sumOf = (list: SelloutLine[]) =>
   list.reduce((acc, l) => ({ qty: acc.qty + l.qty, total: acc.total + l.total }), { qty: 0, total: 0 });
 
 const priceCell = (line: SelloutLine, key: "hargaAsli" | "hargaJual") => {
-  if (!line.distribusi) return "Jasa Toko";
+  if (!line.distribusi) return line.id.startsWith("tt-") ? "-" : "Jasa Toko";
   return line.distribusi[key] ? rupiah.format(line.distribusi[key]) : "-";
 };
 
@@ -51,6 +53,7 @@ const chipClass = (active: boolean) =>
 export default function ReportSelloutPage() {
   const { sellouts, products, loadError } = useReportData();
   const branchOptions = useBranchOptions();
+  const { trades } = useData();
   const showBranchFilter = useShowBranchFilter();
   const showHargaAsli = useCanSeeHargaAsli();
   const today = useSyncExternalStore(subscribeToday, todayInputDate, () => "");
@@ -70,10 +73,12 @@ export default function ReportSelloutPage() {
   const month = pickedMonth ?? today.slice(5, 7);
   const prefix = mode === "hari" ? day : mode === "bulan" ? `${year}-${month}` : year;
 
-  const allLines = buildSelloutLines(
-    store === "Semua Toko" ? sellouts : sellouts.filter((s) => s.store === store),
-    products,
-  );
+  const inStore = <T extends { store: string }>(list: T[]) =>
+    store === "Semua Toko" ? list : list.filter((row) => row.store === store);
+  const allLines = [
+    ...buildSelloutLines(inStore(sellouts), products),
+    ...buildTradeLines(inStore(trades), products),
+  ];
   const periodLines = prefix
     ? allLines.filter((l) => l.date.startsWith(prefix)).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))
     : [];
@@ -93,7 +98,7 @@ export default function ReportSelloutPage() {
   const showAdjustment = lines.some((l) => l.adjustment !== 0);
   const { page: currentPage, rows } = paginateRows(lines, page, PAGE_SIZE);
 
-  const years = Array.from(new Set([...sellouts.map((s) => (s.dateISO ?? s.date).slice(0, 4)), today.slice(0, 4)]))
+  const years = Array.from(new Set([...allLines.map((l) => l.date.slice(0, 4)), today.slice(0, 4)]))
     .filter(Boolean).sort().reverse();
   const lastSaleDate = allLines.reduce((last, l) => (l.date > last ? l.date : last), "");
 
@@ -222,7 +227,10 @@ export default function ReportSelloutPage() {
                     <tr key={line.id} className="transition-colors hover:bg-muted/40">
                       <td className={tdClass}>{displayDate(line.date)}</td>
                       <td className={`${tdClass} font-mono`}>{line.number}</td>
-                      <td className={`${tdClass} font-medium`}>{line.name}</td>
+                      <td className={`${tdClass} font-medium`}>
+                        {line.name}
+                        {line.id.startsWith("tt-") && <span className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">Tukar Tambah</span>}
+                      </td>
                       <td className={tdClass}>{line.sub}</td>
                       <td className={`${tdClass} text-muted-foreground`}>{line.store}</td>
                       <td className={`${tdClass} text-muted-foreground`}>{line.account}</td>

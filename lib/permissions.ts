@@ -94,6 +94,7 @@ const ROUTE_MODULES: Array<[string, string]> = [
   ["/settings/utility", "utility"],
   ["/settings/permissions", "utility"],
   ["/report/trade-sellout", "trade-sellout"],
+  ["/transaction/tukar-tambah", "trade-sellout"],
   ["/report/sellout", "report"],
   ["/report/profit", "report"],
   ["/transaction/receipt", "receipt"],

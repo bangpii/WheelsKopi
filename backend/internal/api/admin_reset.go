@@ -54,6 +54,7 @@ func (h *Handler) handleResetData(w http.ResponseWriter, r *http.Request) {
 		`DELETE FROM purchase_order_items`,
 		`DELETE FROM purchase_orders`,
 		`DELETE FROM purchase_order_sections`,
+		`DELETE FROM branch_transfers`,
 		`DELETE FROM movement_items`,
 		`DELETE FROM movements`,
 		`DELETE FROM movement_sections`,

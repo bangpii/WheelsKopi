@@ -98,6 +98,14 @@ export interface TradeRecord {
   price: number;
   notes: string;
   status: "Available" | "Sold";
+  /* Tukar Tambah: price = harga bekas pelanggan. */
+  productId?: string;
+  qty?: number;
+  fullPrice?: number;
+  salePrice?: number;
+  soldDate?: string;
+  customerName?: string;
+  buyerName?: string;
 }
 
 export const SELLOUT_STORAGE_KEY = "wheelskopi_v5_sellouts";

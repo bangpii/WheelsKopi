@@ -227,6 +227,16 @@ func (h *Handler) handleBonusSummary(w http.ResponseWriter, r *http.Request) {
 			WHERE i.item_kind = 'jasa' AND ($2 = '' OR so.tenant_id::text = $2)
 				AND so.sellout_date BETWEEN LEAST(($1 || '-01')::date, $3::date - 6)
 					AND GREATEST((($1 || '-01')::date + interval '1 month - 1 day')::date, $3::date)
+			UNION ALL
+			SELECT COALESCE(st.store_name, ''), tr.trade_date, e->>'name', (e->>'qty')::int,
+				(e->>'qty')::numeric * (e->>'price')::numeric, COALESCE(e->>'mechanicName', ''), (e->>'bonus')::numeric
+			FROM trades tr
+			CROSS JOIN jsonb_array_elements(tr.extras) e
+			LEFT JOIN trade_in_sections sec ON sec.id = tr.section_id
+			LEFT JOIN stores st ON st.id = sec.store_id
+			WHERE e->>'kind' = 'jasa' AND ($2 = '' OR tr.tenant_id::text = $2)
+				AND tr.trade_date BETWEEN LEAST(($1 || '-01')::date, $3::date - 6)
+					AND GREATEST((($1 || '-01')::date + interval '1 month - 1 day')::date, $3::date)
 		), monthly AS (
 			SELECT * FROM jasa WHERE to_char(sellout_date, 'YYYY-MM') = $1
 		), earned AS (

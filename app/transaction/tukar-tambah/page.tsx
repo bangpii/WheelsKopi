@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
+import { TradeExtras } from "@/components/sellout/trade-extras";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { fetchJson } from "@/lib/api";
 import { useData } from "@/lib/context/data-context";
@@ -12,7 +13,7 @@ import { closeOnBackdrop } from "@/lib/modal";
 import { useCan } from "@/lib/permissions";
 import { accountOf } from "@/lib/sales-account";
 import { distribusiPrices } from "@/lib/sellout-lines";
-import { displayDate, type TradeRecord } from "@/lib/transaction-data";
+import { displayDate, extrasTotal, type TradeExtra, type TradeRecord } from "@/lib/transaction-data";
 import { useBranchOptions, useFormStores, useShowBranchFilter } from "@/lib/use-branch-options";
 
 const fieldClass =
@@ -38,6 +39,7 @@ const emptyForm = {
   price: "",
   customer: "",
   notes: "",
+  extras: [] as TradeExtra[],
 };
 
 type Modal = { mode: "add" } | { mode: "view" | "edit" | "delete"; row: TradeRecord };
@@ -88,7 +90,7 @@ export default function TukarTambahPage() {
     setForm(
       next.mode === "add"
         ? { ...emptyForm, store: branch }
-        : { ...emptyForm, total: String(Math.round(next.row.fullPrice ?? 0)), qty: String(next.row.qty || 1), price: String(Math.round(next.row.price / (next.row.qty || 1))), customer: next.row.customerName ?? "", notes: next.row.notes },
+        : { ...emptyForm, total: String(Math.round(next.row.fullPrice ?? 0)), qty: String(next.row.qty || 1), price: String(Math.round(next.row.price / (next.row.qty || 1))), customer: next.row.customerName ?? "", notes: next.row.notes, extras: next.row.extras ?? [] },
     );
     setModal(next);
   };
@@ -110,13 +112,13 @@ export default function TukarTambahPage() {
           body: JSON.stringify({
             store_id: stores.find((s) => s.storeName === storeName)?.id,
             product_id: form.productId, qty, full_price: full, price: old,
-            customer_name: form.customer, notes: form.notes,
+            customer_name: form.customer, notes: form.notes, extras: form.extras,
           }),
         });
       } else if (modal.mode === "edit") {
         await fetchJson(`${base}/${modal.row.id}/exchange`, {
           method: "PUT",
-          body: JSON.stringify({ price: old, full_price: full, customer_name: form.customer, notes: form.notes }),
+          body: JSON.stringify({ price: old, full_price: full, customer_name: form.customer, notes: form.notes, extras: form.extras }),
         });
       } else if (modal.mode === "delete") {
         await fetchJson(`${base}/${modal.row.id}`, { method: "DELETE" });
@@ -188,12 +190,17 @@ export default function TukarTambahPage() {
                       <td className={tdClass}>{displayDate(item.date)}</td>
                       <td className={`${tdClass} font-mono font-semibold`}>{item.bonNumber}</td>
                       <td className={tdClass}>{item.store}</td>
-                      <td className={`${tdClass} font-medium`}>{item.product}</td>
+                      <td className={`${tdClass} font-medium`}>
+                        {item.product}
+                        {(item.extras ?? []).map((x, i) => (
+                          <span key={i} className="block text-xs font-normal text-muted-foreground">+ {x.qty}× {x.name}{x.mechanicName ? ` (${x.mechanicName})` : ""}</span>
+                        ))}
+                      </td>
                       <td className={`${tdClass} font-mono`}>{item.qty || 1}</td>
                       <td className={tdClass}>{item.customerName || "-"}</td>
                       <td className={`${tdClass} font-mono`}>{rupiah.format(item.fullPrice ?? 0)}</td>
                       <td className={`${tdClass} font-mono`}>{rupiah.format(item.price)}</td>
-                      <td className={`${tdClass} font-mono font-semibold`}>{rupiah.format((item.fullPrice ?? 0) - item.price)}</td>
+                      <td className={`${tdClass} font-mono font-semibold`}>{rupiah.format((item.fullPrice ?? 0) - item.price + extrasTotal(item.extras))}</td>
                       <td className={tdClass}>
                         <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${item.status === "Sold" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>
                           {item.status}
@@ -239,7 +246,7 @@ export default function TukarTambahPage() {
                   <>
                     {pickStore && (
                       <label className="text-sm sm:col-span-2">Toko
-                        <select required value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value, sub: "Semua", productId: "", total: "" })} className={fieldClass}>
+                        <select required value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value, sub: "Semua", productId: "", total: "", extras: [] })} className={fieldClass}>
                           <option value="">Pilih toko cabang</option>
                           {branchOptions.map((name) => <option key={name}>{name}</option>)}
                         </select>
@@ -280,6 +287,12 @@ export default function TukarTambahPage() {
                 <label className="text-sm">Harga barang bekas (per barang)
                   <input required inputMode="numeric" placeholder="Contoh: 1.000.000" readOnly={modal.mode === "view"} value={formatThousand(form.price)} onChange={(e) => setForm({ ...form, price: onlyDigits(e.target.value) })} className={fieldClass} />
                 </label>
+                <TradeExtras
+                  store={row ? row.store : storeName}
+                  items={form.extras}
+                  readOnly={modal.mode === "view"}
+                  onChange={(extras) => setForm((current) => ({ ...current, extras }))}
+                />
                 <label className="text-sm">Nama pelanggan
                   <input placeholder="Nama pelanggan" readOnly={modal.mode === "view"} value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} className={fieldClass} />
                 </label>
@@ -289,7 +302,8 @@ export default function TukarTambahPage() {
                 <dl className="space-y-1.5 rounded-xl bg-muted/60 p-4 text-sm sm:col-span-2">
                   <div className="flex justify-between"><dt>Total Tagihan Toko</dt><dd className="font-mono">{full ? rupiah.format(full) : "-"}</dd></div>
                   <div className="flex justify-between"><dt>Total harga bekas</dt><dd className="font-mono">{old ? rupiah.format(old) : "-"}</dd></div>
-                  <div className="flex justify-between border-t border-border pt-1.5 font-semibold"><dt>Pelanggan bayar</dt><dd className="font-mono">{valid ? rupiah.format(full - old) : "-"}</dd></div>
+                  {form.extras.length > 0 && <div className="flex justify-between"><dt>Barang &amp; jasa tambahan</dt><dd className="font-mono">{rupiah.format(extrasTotal(form.extras))}</dd></div>}
+                  <div className="flex justify-between border-t border-border pt-1.5 font-semibold"><dt>Pelanggan bayar</dt><dd className="font-mono">{valid ? rupiah.format(full - old + extrasTotal(form.extras)) : "-"}</dd></div>
                 </dl>
                 {product && <p className="text-sm text-muted-foreground">Masuk akun: <span className="font-semibold text-foreground">{accountOf(product)}</span></p>}
                 {product && full <= 0 && <p className="text-sm text-danger">Tagihan Toko barang ini belum diisi di Distribusi.</p>}

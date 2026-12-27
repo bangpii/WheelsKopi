@@ -163,6 +163,7 @@ func (h *Handler) mountMovementRequests(r chi.Router) {
 	r.Get("/movements/requests", h.handleListTransfers)
 	r.Get("/movements/requests/branches", h.handleTransferBranches)
 	r.Get("/movements/requests/stock", h.handleTransferStock)
+	r.Get("/movements/requests/origins", h.handleStockOrigins)
 	r.Post("/movements/requests", h.handleCreateTransfer)
 	r.Post("/movements/requests/{id}/{action}", h.handleTransferAction)
 	r.Delete("/movements/requests/{id}", h.handleDeleteTransfer)
@@ -362,6 +363,9 @@ func (h *Handler) soldQty(ctx context.Context, storeID string, ids []string) (ma
 			SELECT product_id, qty FROM sellout_items WHERE product_id = ANY($1::uuid[])
 			UNION ALL
 			SELECT product_id, qty FROM trades WHERE product_id = ANY($1::uuid[])
+			UNION ALL
+			SELECT NULLIF(e->>'productId', '')::uuid, (e->>'qty')::int FROM trades, jsonb_array_elements(extras) e
+			WHERE NULLIF(e->>'productId', '')::uuid = ANY($1::uuid[])
 		) sold GROUP BY product_id`, ids)
 	if err != nil {
 		return nil, err

@@ -106,7 +106,23 @@ export interface TradeRecord {
   soldDate?: string;
   customerName?: string;
   buyerName?: string;
+  extras?: TradeExtra[];
 }
+
+/** Barang atau jasa tambahan pada bon Tukar Tambah. */
+export interface TradeExtra {
+  kind: "barang" | "jasa";
+  productId: string;
+  name: string;
+  qty: number;
+  price: number;
+  mechanicId?: string;
+  mechanicName?: string;
+  bonus?: number;
+}
+
+export const extrasTotal = (list: TradeExtra[] | undefined) =>
+  (list ?? []).reduce((sum, item) => sum + item.qty * item.price, 0);
 
 export const SELLOUT_STORAGE_KEY = "wheelskopi_v5_sellouts";
 export const MOVEMENT_STORAGE_KEY = "wheelskopi_v5_movements";

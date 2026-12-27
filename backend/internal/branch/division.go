@@ -34,6 +34,8 @@ var startupMigrations = []string{
 	"000020_absensi.up.sql",
 	"000021_divisi_mekanik.up.sql",
 	"000022_owner_cabang.up.sql",
+	"000024_trade_exchange.up.sql",
+	"000025_trade_extras.up.sql",
 }
 
 var backofficeMu sync.Mutex

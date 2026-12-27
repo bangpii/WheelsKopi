@@ -509,6 +509,7 @@ export function mapTradeFromApi(row: RawRecord): TradeRecord {
     soldDate: str(row.sold_date).slice(0, 10),
     customerName: str(row.customer_name),
     buyerName: str(row.buyer_name),
+    extras: arr(row.extras) as unknown as TradeRecord["extras"],
   };
 }
 

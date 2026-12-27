@@ -120,6 +120,7 @@ export function computeStockAges(
   products: Product[],
   orders: PurchaseOrderDetail[],
   sellouts: SelloutRecord[],
+  origins: Record<string, StockLayer[]> = {},
 ): StockAges {
   const remaining = new Map<string, StockLayer[]>();
   const sold = new Map<string, StockLayer[]>();
@@ -143,7 +144,10 @@ export function computeStockAges(
   }
 
   for (const product of products) {
-    const lots = lotsOf(product, orders);
+    // Ditambah PO cabang pemberi untuk stok hasil movement (salinan, karena take() mengurangi qty).
+    const lots = [...lotsOf(product, orders), ...(origins[product.id] ?? []).map((lot) => ({ ...lot }))].sort(
+      (a, b) => b.date.localeCompare(a.date),
+    );
 
     remaining.set(product.id, take(lots, Math.max(0, product.stok), ""));
 

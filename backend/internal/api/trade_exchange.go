@@ -5,15 +5,16 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 )
 
-// addTradeSales menambah kolom Sales di Finance Store (tidak mengubah Sisa).
+// addTradeSales menambah Sales, Payment, dan Sisa di Finance Store: uang TT diterima toko.
 func addTradeSales(ctx context.Context, tx pgx.Tx, tenantID, storeID, date, userID string, amount float64) error {
-	tag, err := tx.Exec(ctx, `UPDATE finance_store_days SET sales = sales + $3, updated_at = now()
+	tag, err := tx.Exec(ctx, `UPDATE finance_store_days SET sales = sales + $3, payments = payments + $3, remainder = remainder + $3, updated_at = now()
 		WHERE id = (SELECT fd.id FROM finance_store_days fd
 			JOIN finance_store_sections s ON s.id = fd.section_id
 			WHERE s.store_id = $1::uuid AND fd.day_date = $2::date AND fd.status <> 'Closed'
@@ -31,7 +32,7 @@ func addTradeSales(ctx context.Context, tx pgx.Tx, tenantID, storeID, date, user
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO finance_store_days (tenant_id, section_id, number, day_date, payments, purchases, sales, spends, adjustments, remainder, details, status)
-		VALUES (NULLIF($1,'')::uuid, $2::uuid, $3, $4::date, 0, 0, $5, 0, 0, 0, 'Tukar Tambah', 'Open')`,
+		VALUES (NULLIF($1,'')::uuid, $2::uuid, $3, $4::date, $5, 0, $5, 0, 0, $5, 'Tukar Tambah', 'Open')`,
 		tenantID, sectionID, number, date, amount)
 	return err
 }
@@ -89,17 +90,26 @@ func (h *Handler) handleCreateExchange(w http.ResponseWriter, r *http.Request) {
 		writeStockError(w, err)
 		return
 	}
+	extras, err := parseExtras(ctx, tx, body["extras"], nil)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+	if err := sellExtras(ctx, tx, tenantID, storeID, number, claim.UserID, extras); err != nil {
+		writeStockError(w, err)
+		return
+	}
 	var id string
 	err = tx.QueryRow(ctx, `WITH sec AS (
 			INSERT INTO trade_in_sections (store_id, created_by) VALUES ($1::uuid, NULLIF($2,'')::uuid) RETURNING id)
-		INSERT INTO trades (tenant_id, section_id, bon_number, trade_date, product, product_id, price, full_price, customer_name, notes, qty)
-		SELECT NULLIF($3,'')::uuid, sec.id, $4, $5::date, p.name, p.id, $7, $8, NULLIF($9,''), NULLIF($10,''), $11::int
+		INSERT INTO trades (tenant_id, section_id, bon_number, trade_date, product, product_id, price, full_price, customer_name, notes, qty, extras)
+		SELECT NULLIF($3,'')::uuid, sec.id, $4, $5::date, p.name, p.id, $7, $8, NULLIF($9,''), NULLIF($10,''), $11::int, $12::jsonb
 		FROM sec, (SELECT id, name FROM products WHERE id = $6::uuid) p
 		RETURNING id`,
 		storeID, claim.UserID, tenantID, number, date, productID, old, full,
-		asString(body["customer_name"]), asString(body["notes"]), qty).Scan(&id)
+		asString(body["customer_name"]), asString(body["notes"]), qty, jsonValue(extras)).Scan(&id)
 	if err == nil {
-		err = addTradeSales(ctx, tx, tenantID, storeID, date, claim.UserID, full-old)
+		err = addTradeSales(ctx, tx, tenantID, storeID, date, claim.UserID, full-old+extrasTotal(extras))
 	}
 	if err == nil {
 		err = tx.Commit(ctx)
@@ -139,8 +149,8 @@ func (h *Handler) handleSellUsed(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "Data tidak ditemukan.")
 		return
 	}
-	if status != "Available" || full <= 0 || sale <= old {
-		writeError(w, http.StatusBadRequest, "validation_error", "Harga jual harus di atas harga bekas, dan barang belum terjual.")
+	if status != "Available" || full <= 0 || sale <= 0 {
+		writeError(w, http.StatusBadRequest, "validation_error", "Harga jual wajib diisi, dan barang belum terjual.")
 		return
 	}
 	if !h.openDay(w, r, tx, storeID, date) {
@@ -192,15 +202,21 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 	var storeID, rowTenant, productID, number, date, soldDate string
 	var old, full, sale float64
 	var qty int
+	var rawExtras []byte
 	if err := tx.QueryRow(ctx, `SELECT COALESCE(s.store_id::text,''), COALESCE(t.tenant_id::text,''), COALESCE(t.product_id::text,''),
-			t.bon_number, t.trade_date::text, COALESCE(t.sold_date::text,''), t.price::float8, t.full_price::float8, t.sale_price::float8, t.qty
+			t.bon_number, t.trade_date::text, COALESCE(t.sold_date::text,''), t.price::float8, t.full_price::float8, t.sale_price::float8, t.qty, t.extras
 		FROM trades t JOIN trade_in_sections s ON s.id = t.section_id
 		WHERE t.id = $1::uuid AND t.full_price > 0 AND ($2 = '' OR t.tenant_id = NULLIF($2,'')::uuid) FOR UPDATE OF t`,
-		id, tenantID).Scan(&storeID, &rowTenant, &productID, &number, &date, &soldDate, &old, &full, &sale, &qty); err != nil {
+		id, tenantID).Scan(&storeID, &rowTenant, &productID, &number, &date, &soldDate, &old, &full, &sale, &qty, &rawExtras); err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "Data tidak ditemukan.")
 		return
 	}
 	if !h.openDay(w, r, tx, storeID, date) {
+		return
+	}
+	extras := []tradeExtra{}
+	if err := json.Unmarshal(rawExtras, &extras); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 		return
 	}
 	if remove {
@@ -210,7 +226,10 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 		source := stockSourceStore(ctx, tx, number, productID, storeID)
 		err = adjustStock(ctx, tx, rowTenant, source, productID, qty, number, claim.UserID, "Batal Tukar Tambah", false)
 		if err == nil {
-			err = addTradeSales(ctx, tx, rowTenant, storeID, date, claim.UserID, old-full)
+			err = returnExtras(ctx, tx, rowTenant, storeID, number, claim.UserID, extras)
+		}
+		if err == nil {
+			err = addTradeSales(ctx, tx, rowTenant, storeID, date, claim.UserID, old-full-extrasTotal(extras))
 		}
 		if err == nil && soldDate != "" {
 			err = addTradeSales(ctx, tx, rowTenant, storeID, soldDate, claim.UserID, -sale)
@@ -225,13 +244,27 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 		if hasAny(body, "full_price") {
 			nextFull = asFloat(body["full_price"])
 		}
-		if next <= 0 || next >= nextFull || (soldDate != "" && sale <= next) {
-			writeError(w, http.StatusBadRequest, "validation_error", "Harga bekas harus di bawah harga barang dan di bawah harga jual bekasnya.")
+		if next <= 0 || next >= nextFull {
+			writeError(w, http.StatusBadRequest, "validation_error", "Harga bekas harus di bawah harga barang.")
 			return
 		}
-		_, err = tx.Exec(ctx, `UPDATE trades SET price = $2, customer_name = NULLIF($3,''), notes = NULLIF($4,''), full_price = $5, updated_at = now()
-			WHERE id = $1::uuid`, id, next, asString(body["customer_name"]), asString(body["notes"]), nextFull)
-		if delta := (nextFull - next) - (full - old); err == nil && delta != 0 {
+		nextExtras := extras
+		if hasAny(body, "extras") {
+			if nextExtras, err = parseExtras(ctx, tx, body["extras"], extras); err != nil {
+				writeError(w, http.StatusBadRequest, "validation_error", err.Error())
+				return
+			}
+			if err = returnExtras(ctx, tx, rowTenant, storeID, number, claim.UserID, extras); err == nil {
+				err = sellExtras(ctx, tx, rowTenant, storeID, number, claim.UserID, nextExtras)
+			}
+			if err != nil {
+				writeStockError(w, err)
+				return
+			}
+		}
+		_, err = tx.Exec(ctx, `UPDATE trades SET extras = $6::jsonb, price = $2, customer_name = NULLIF($3,''), notes = NULLIF($4,''), full_price = $5, updated_at = now()
+			WHERE id = $1::uuid`, id, next, asString(body["customer_name"]), asString(body["notes"]), nextFull, jsonValue(nextExtras))
+		if delta := (nextFull - next) - (full - old) + extrasTotal(nextExtras) - extrasTotal(extras); err == nil && delta != 0 {
 			err = addTradeSales(ctx, tx, rowTenant, storeID, date, claim.UserID, delta)
 		}
 	}

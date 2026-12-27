@@ -27,6 +27,7 @@ import { useModalDraft } from "@/lib/use-modal-draft";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { poColumns } from "@/app/purchase-orders/page";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
+import { useSortedAccess } from "@/lib/sorted-access";
 
 const PAGE_SIZE = 8;
 
@@ -203,6 +204,7 @@ export default function ReceiptPurchaseOrderPage() {
   const can = useCan();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
+  const { canAdd, canWrite } = useSortedAccess();
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ReceiptPORecord | null>(null);
@@ -326,6 +328,7 @@ export default function ReceiptPurchaseOrderPage() {
   const handleDelete = (receipt: ReceiptPORecord) => {
     if (!window.confirm(`Hapus Receipt PO ${receipt.number}?`)) return;
     const order = findOrderForReceipt(purchaseOrders, receipt);
+    if (!canWrite(order?.category)) return;
     setReceipts((current) => current.filter((item) => item.id !== receipt.id));
     if (order) {
       // Receipt dihapus -> PO terkait ikut dihapus (bukan dikembalikan ke Pending).
@@ -341,6 +344,7 @@ export default function ReceiptPurchaseOrderPage() {
     event.preventDefault();
     const order = purchaseOrders.find((e) => e.id === form.poId);
     if (!order) { setError("Pilih PO terlebih dahulu."); return; }
+    if (!(editingId ? canWrite(order.category) : canAdd(order.category))) { setError(`Role Anda tidak boleh menyimpan Receipt PO kategori ${order.category}.`); return; }
 
     const existingReceipt = receipts.find((item) => receiptBelongsToOrder(item, order, purchaseOrders));
 
@@ -479,7 +483,7 @@ export default function ReceiptPurchaseOrderPage() {
               Catat penerimaan PO. Status <b>Pending</b> = barang belum sampai (ongkir/UP bisa diisi nanti). Status <b>Selesai</b> = barang diterima, ongkir final, stok & finance ter-update realtime.
             </p>
           </div>
-          {can("receipt", "input") && (
+          {can("receipt", "input") && (["Ban", "Others", "Sorted"] as const).some((category) => canAdd(category)) && (
             <button type="button" onClick={openCreate} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground transition-transform hover:-translate-y-0.5">
               <Plus className="size-4" />
               Create Receipt PO
@@ -626,7 +630,7 @@ export default function ReceiptPurchaseOrderPage() {
                           <button type="button" onClick={() => setViewing(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-foreground" title="View receipt">
                             <Eye className="size-4" />
                           </button>
-                          {can("receipt", "input") && (
+                          {can("receipt", "input") && canWrite(linkedOrder?.category) && (
                             <>
                               <button type="button" onClick={() => openEdit(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-primary" title="Edit receipt">
                                 <Pencil className="size-4" />
@@ -679,7 +683,7 @@ export default function ReceiptPurchaseOrderPage() {
                   <span className="font-medium">Number PO</span>
                   <select required value={form.poId} onChange={(e) => handlePoChange(e.target.value)} className={fieldClass}>
                     <option value="">Pilih nomor PO</option>
-                    {purchaseOrders.map((order) => (
+                    {purchaseOrders.filter((order) => canAdd(order.category) || (!!editingId && order.id === form.poId)).map((order) => (
                       <option key={order.id} value={order.id}>
                         {order.number} — {order.supplier} ({order.received ? "Selesai" : order.status})
                       </option>

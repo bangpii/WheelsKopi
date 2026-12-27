@@ -5,6 +5,8 @@ import { useState } from "react";
 import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { TradeExtras } from "@/components/sellout/trade-extras";
+import { TradePhotos } from "@/components/sellout/trade-photos";
+import { MAX_PHOTOS, MAX_PHOTO_BYTES, prepareTradePhoto } from "@/lib/trade-photo";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { fetchJson } from "@/lib/api";
 import { useData } from "@/lib/context/data-context";
@@ -25,6 +27,8 @@ const iconClass = "rounded-lg bg-muted p-2 text-muted-foreground hover:text-fore
 // Sama dengan tab di menu Distribusi. Velg ada di dalam Others.
 const CATEGORIES = ["Ban", "Others", "Sorted"] as const;
 const PAGE_SIZE = 8;
+const CONDITIONS = ["Gak seragam", "Bibir Sumpel", "Peang", "Baling"];
+const noteParts = (notes: string) => notes.split(",").map((part) => part.trim()).filter(Boolean);
 // 50000 ditampilkan 50.000; yang disimpan tetap angka saja.
 const formatThousand = (value: string | number) => (value === "" ? "" : Number(value).toLocaleString("id-ID"));
 const onlyDigits = (value: string) => value.replace(/\D/g, "");
@@ -40,6 +44,8 @@ const emptyForm = {
   customer: "",
   notes: "",
   extras: [] as TradeExtra[],
+  bon: "",
+  photos: [] as string[],
 };
 
 type Modal = { mode: "add" } | { mode: "view" | "edit" | "delete"; row: TradeRecord };
@@ -57,6 +63,35 @@ export default function TukarTambahPage() {
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [uploading, setUploading] = useState(false);
+
+  const addPhotos = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files ?? []);
+    event.target.value = "";
+    if (!files.length || uploading) return;
+    if (form.photos.length + files.length > MAX_PHOTOS) { setError(`Maksimal ${MAX_PHOTOS} foto.`); return; }
+    if (files.some((file) => !file.type.startsWith("image/"))) { setError("File harus berupa foto."); return; }
+    if (files.some((file) => file.size > MAX_PHOTO_BYTES)) { setError("Ukuran tiap foto maksimal 2MB."); return; }
+    setUploading(true);
+    setError("");
+    try {
+      for (const file of files) {
+        const photo = await prepareTradePhoto(file);
+        setForm((current) => ({ ...current, photos: [...current.photos, photo].slice(0, MAX_PHOTOS) }));
+      }
+    } catch {
+      setError("Foto gagal diproses. Coba file JPG atau PNG.");
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const toggleCondition = (condition: string) =>
+    setForm((current) => {
+      const parts = noteParts(current.notes);
+      const next = parts.includes(condition) ? parts.filter((part) => part !== condition) : [...parts, condition];
+      return { ...current, notes: next.join(", ") };
+    });
 
   const keyword = search.trim().toLowerCase();
   const records = trades.filter(
@@ -90,14 +125,18 @@ export default function TukarTambahPage() {
     setForm(
       next.mode === "add"
         ? { ...emptyForm, store: branch }
-        : { ...emptyForm, total: String(Math.round(next.row.fullPrice ?? 0)), qty: String(next.row.qty || 1), price: String(Math.round(next.row.price / (next.row.qty || 1))), customer: next.row.customerName ?? "", notes: next.row.notes, extras: next.row.extras ?? [] },
+        : { ...emptyForm, total: String(Math.round(next.row.fullPrice ?? 0)), qty: String(next.row.qty || 1), price: String(Math.round(next.row.price / (next.row.qty || 1))), customer: next.row.customerName ?? "", notes: next.row.notes, extras: next.row.extras ?? [], bon: next.row.bonNumber, photos: next.row.photos ?? [] },
     );
     setModal(next);
   };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!modal || busy) return;
+    if (!modal || busy || uploading) return;
+    if (modal.mode !== "delete" && !form.bon.trim()) {
+      setError("No. Bon wajib diisi.");
+      return;
+    }
     if (modal.mode !== "delete" && !valid) {
       setError("Harga bekas harus lebih dari 0 dan di bawah Tagihan Toko.");
       return;
@@ -113,12 +152,13 @@ export default function TukarTambahPage() {
             store_id: stores.find((s) => s.storeName === storeName)?.id,
             product_id: form.productId, qty, full_price: full, price: old,
             customer_name: form.customer, notes: form.notes, extras: form.extras,
+            manual_bon: form.bon.trim(), photos: form.photos,
           }),
         });
       } else if (modal.mode === "edit") {
         await fetchJson(`${base}/${modal.row.id}/exchange`, {
           method: "PUT",
-          body: JSON.stringify({ price: old, full_price: full, customer_name: form.customer, notes: form.notes, extras: form.extras }),
+          body: JSON.stringify({ price: old, full_price: full, customer_name: form.customer, notes: form.notes, extras: form.extras, manual_bon: form.bon.trim(), photos: form.photos }),
         });
       } else if (modal.mode === "delete") {
         await fetchJson(`${base}/${modal.row.id}`, { method: "DELETE" });
@@ -139,10 +179,10 @@ export default function TukarTambahPage() {
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="font-mono text-[11px] uppercase tracking-[0.28em] text-primary">Transaction</p>
-            <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Tukar Tambah</h1>
+            <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Sellout Tukar Tambah</h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
               Barang bekas pelanggan memotong harga barang baru. Jual barang bekasnya di{" "}
-              <Link href="/report/trade-sellout" className="font-semibold text-primary underline">Trade Sellout</Link>.
+              <Link href="/transaction/trade-sellout" className="font-semibold text-primary underline">Trade Sellout</Link>.
             </p>
           </div>
           {can("trade-sellout", "input") && (
@@ -277,6 +317,9 @@ export default function TukarTambahPage() {
                     <span className="font-semibold">{row?.product}</span> · {row?.bonNumber} · {row?.store}
                   </p>
                 )}
+                <label className="text-sm sm:col-span-2">No. Bon
+                  <input required maxLength={60} placeholder="Masukkan nomor bon" readOnly={modal.mode === "view"} value={form.bon} onChange={(e) => setForm({ ...form, bon: e.target.value })} className={fieldClass} />
+                </label>
                 <label className="text-sm">Jumlah
                   <input required type="number" min="1" step="1" placeholder="Contoh: 2" readOnly={modal.mode !== "add"} value={form.qty} onChange={(e) => setForm({ ...form, qty: e.target.value, total: "" })} className={fieldClass} />
                 </label>
@@ -296,9 +339,34 @@ export default function TukarTambahPage() {
                 <label className="text-sm">Nama pelanggan
                   <input placeholder="Nama pelanggan" readOnly={modal.mode === "view"} value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} className={fieldClass} />
                 </label>
-                <label className="text-sm">Keterangan
-                  <input placeholder="Kondisi barang bekas, mis. tapak masih 70%" readOnly={modal.mode === "view"} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={fieldClass} />
-                </label>
+                <div className="text-sm sm:col-span-2">
+                  <label>Keterangan
+                    <input placeholder="Kondisi barang bekas, mis. tapak masih 70%" readOnly={modal.mode === "view"} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className={fieldClass} />
+                  </label>
+                  {modal.mode !== "view" && (
+                    <div className="mt-2 flex flex-wrap gap-2">
+                      {CONDITIONS.map((condition) => {
+                        const active = noteParts(form.notes).includes(condition);
+                        return (
+                          <button key={condition} type="button" aria-pressed={active} onClick={() => toggleCondition(condition)}
+                            className={`rounded-full border px-3 py-1 text-xs font-semibold ${active ? "border-primary bg-primary text-primary-foreground" : "border-border text-muted-foreground hover:text-foreground"}`}>
+                            {condition}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+                <div className="space-y-2 text-sm sm:col-span-2">
+                  <span className="block">Foto barang bekas</span>
+                  <TradePhotos photos={form.photos} onRemove={modal.mode === "view" ? undefined : (index) => setForm((current) => ({ ...current, photos: current.photos.filter((_, i) => i !== index) }))} />
+                  {modal.mode !== "view" ? (
+                    <>
+                      <input type="file" accept="image/*" multiple disabled={uploading || form.photos.length >= MAX_PHOTOS} onChange={addPhotos} aria-label="Tambah foto" className={fieldClass} />
+                      <span className="block text-xs text-muted-foreground">{uploading ? "Mengompres foto..." : `Maksimal ${MAX_PHOTOS} foto, tiap foto 2MB. Otomatis dikompres.`}</span>
+                    </>
+                  ) : form.photos.length === 0 && <span className="block text-xs text-muted-foreground">Belum ada foto.</span>}
+                </div>
                 <dl className="space-y-1.5 rounded-xl bg-muted/60 p-4 text-sm sm:col-span-2">
                   <div className="flex justify-between"><dt>Total Tagihan Toko</dt><dd className="font-mono">{full ? rupiah.format(full) : "-"}</dd></div>
                   <div className="flex justify-between"><dt>Total harga bekas</dt><dd className="font-mono">{old ? rupiah.format(old) : "-"}</dd></div>
@@ -314,7 +382,7 @@ export default function TukarTambahPage() {
             {modal.mode !== "view" && (
               <div className="mt-6 flex justify-end gap-2">
                 <button type="button" onClick={() => setModal(null)} className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold">Batal</button>
-                <button type="submit" disabled={busy} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
+                <button type="submit" disabled={busy || uploading} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-50">
                   {busy ? "Memproses..." : modal.mode === "delete" ? "Ya, batalkan" : "Simpan"}
                 </button>
               </div>

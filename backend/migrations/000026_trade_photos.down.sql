@@ -1,0 +1,1 @@
+ALTER TABLE trades DROP COLUMN IF EXISTS manual_bon, DROP COLUMN IF EXISTS photos;

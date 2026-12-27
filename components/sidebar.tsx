@@ -97,7 +97,8 @@ const NAV_ITEMS: NavItem[] = [
       { label: "Sellout", href: "/transaction/sellout", moduleId: "sellout" },
       { label: "Invoice", href: "/transaction/invoice", moduleId: "invoice" },
       { label: "Movement", href: "/transaction/movement", moduleId: "movement" },
-      { label: "Tukar Tambah", href: "/transaction/tukar-tambah", moduleId: "trade-sellout" },
+      { label: "Sellout Tukar Tambah", href: "/transaction/tukar-tambah", moduleId: "trade-sellout" },
+      { label: "Trade Sellout", href: "/transaction/trade-sellout", moduleId: "trade-sellout" },
       { label: "Daily Spend", href: "/transaction/daily-spend", moduleId: "daily-spend" },
       { label: "Finance Store", href: "/finance-store", moduleId: "finance-store" },
       { label: "Gaji Karyawan", href: "/payroll", moduleId: "gaji" },
@@ -117,7 +118,7 @@ const NAV_ITEMS: NavItem[] = [
     subItems: [
       { label: "Report Sellout", href: "/report/sellout", moduleId: "report" },
       { label: "Report Profit", href: "/report/profit", moduleId: "report" },
-      { label: "Trade Sellout", href: "/report/trade-sellout", moduleId: "trade-sellout" },
+      { label: "Report Sellout Tukar Tambah", href: "/report/trade-sellout", moduleId: "trade-sellout" },
     ],
   },
   {

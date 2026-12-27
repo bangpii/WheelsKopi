@@ -495,7 +495,8 @@ export function mapTradeFromApi(row: RawRecord): TradeRecord {
   const statusRaw = str(row.status, "Available");
   return {
     id: str(row.id),
-    bonNumber: str(row.bon_number ?? row.number),
+    bonNumber: str(row.manual_bon) || str(row.bon_number ?? row.number),
+    photos: Array.isArray(row.photos) ? row.photos.filter((x): x is string => typeof x === "string") : [],
     date: dateSlice(row.trade_date ?? row.created_at),
     store: str(row.store_name ?? row.store),
     product: str(row.product),

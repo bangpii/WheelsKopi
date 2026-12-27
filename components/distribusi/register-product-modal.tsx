@@ -9,6 +9,8 @@ import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-
 import type { Product } from "@/lib/context/data-context";
 
 interface RegisterProductModalProps {
+  /** Sembunyikan tab Sorted (Backoffice cabang tertentu). */
+  blockSorted?: boolean;
   suppliers: { name: string }[];
   /** Nama toko yang boleh jadi pemilik stok. */
   stores?: string[];
@@ -86,7 +88,7 @@ function createInitialForm(initialData: Product | null | undefined, suppliers: {
 
 export function RegisterProductModal({
   suppliers, stores = [], defaultStore = "", categories = [], sortedCategories = [], initialSubKategori, initialData,
-  banData = {}, ringData = [], onClose, onSubmit,
+  banData = {}, ringData = [], blockSorted = false, onClose, onSubmit,
 }: RegisterProductModalProps) {
   const [formData, setFormData] = useState<DistribusiFormValues>(() => createInitialForm(initialData, suppliers, initialSubKategori, defaultStore || (stores.length === 1 ? stores[0] : "")));
   const [error, setError] = useState("");
@@ -206,7 +208,7 @@ export function RegisterProductModal({
             
             {/* TAB KATEGORI (Ban, Others, Sorted) */}
             <div className="inline-flex w-full rounded-xl border border-border bg-muted/50 p-1 sm:w-auto">
-              {(["Ban", "Others", "Sorted"] as const).map((tab) => {
+              {(["Ban", "Others", "Sorted"] as const).filter((tab) => !(blockSorted && tab === "Sorted")).map((tab) => {
                 const TabIcon = tab === "Ban" ? Disc3 : tab === "Others" ? Box : Layers;
                 const active = formData.kategori === tab;
                 return (

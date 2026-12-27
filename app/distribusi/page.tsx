@@ -23,6 +23,7 @@ import { useStockAges } from "@/lib/use-stock-ages";
 import { StockAgeBadge } from "@/components/stock/stock-age-badge";
 import { isOldStock, oldestDate, summarizeByYear, yearOf, type StockLayer } from "@/lib/stock-age";
 import { OtpDialog } from "@/components/otp-dialog";
+import { useSortedAccess } from "@/lib/sorted-access";
 import { fetchJson, setOtpGrant } from "@/lib/api";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
@@ -125,6 +126,7 @@ function DistribusiContent() {
   const { storeNames } = useFormStores();
   const can = useCan();
   const division = useDivision();
+  const { sortedBlocked } = useSortedAccess();
   const showHargaAsli = useCanSeeHargaAsli();
   const { confirmDelete, dialog: deleteDialog } = useDeleteApproval();
   // Registrasi barang tugas Backoffice; divisi lain di cabang wajib OTP.
@@ -463,6 +465,10 @@ function DistribusiContent() {
   const { page: currentReceiptPage, rows: pagedReceiptRows } = paginateRows(filteredReceiptRows, receiptPage, PAGE_SIZE);
 
   const handleRegister = (values: DistribusiFormValues) => {
+    if (sortedBlocked && values.kategori === "Sorted" && editItem?.kategoriUtama !== "Sorted") {
+      setNotice("Backoffice tidak bisa menambahkan barang Sorted.");
+      return;
+    }
     if (needsOtp && !editItem) {
       setOtpAction(() => () => saveProduct(values));
       return;
@@ -676,6 +682,7 @@ function DistribusiContent() {
 
   // --- FUNGSI MASTER KATEGORI (OTHERS & SORTED) ---
   const handleAddMasterCategory = (type: "Others" | "Sorted") => {
+    if (sortedBlocked && type === "Sorted") { setNotice("Backoffice tidak bisa menambahkan kategori Sorted."); return; }
     const name = (type === "Others" ? newOtherCategory : newSortedCategory).trim(); if (!name) return;
     const existing = type === "Others" ? otherCategories : sortedCategories;
     if (existing.some((item) => item.toLowerCase() === name.toLowerCase())) return;
@@ -947,6 +954,8 @@ function DistribusiContent() {
       return;
     }
 
+    if (sortedBlocked && category === "Sorted") { setNotice("Backoffice tidak bisa menambahkan barang Sorted."); return; }
+
     const dataRows = rows.slice(1);
     const imported: Product[] = dataRows.map((cols, index) => {
       const id = `IMP-${Date.now().toString().slice(-5)}-${index + 1}`;
@@ -1031,7 +1040,7 @@ function DistribusiContent() {
                 {isAddingCategory ? (
                   <input autoFocus value={newCategory} onChange={(e) => setNewCategory(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitCategory(); } if (e.key === "Escape") { setNewCategory(""); setIsAddingCategory(false); } }} onBlur={() => { if (!newCategory.trim()) setIsAddingCategory(false); }} placeholder="Kategori..." className="w-32 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary" />
                 ) : (
-                  can("distribusi", "input") && <button type="button" onClick={() => setIsAddingCategory(true)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-card"><Plus className="size-3" /> Kategori</button>
+                  can("distribusi", "input") && !(sortedBlocked && category === "Sorted") && <button type="button" onClick={() => setIsAddingCategory(true)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-card"><Plus className="size-3" /> Kategori</button>
                 )}
               </div>
             )}
@@ -1103,7 +1112,7 @@ function DistribusiContent() {
             )}
             <div className="flex flex-wrap gap-2 lg:col-span-4 lg:justify-end">
               <input ref={fileInputRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={handleImportFile} />
-              {can("distribusi", "input") && <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Upload className="size-4" /> Import CSV/Excel</button>}
+              {can("distribusi", "input") && !(sortedBlocked && category === "Sorted") && <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Upload className="size-4" /> Import CSV/Excel</button>}
               <button type="button" onClick={handleDownloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Download className="size-4" /> Template CSV</button>
               <button type="button" onClick={handleExportExcel} className="inline-flex items-center gap-2 rounded-xl bg-success px-3.5 py-2.5 text-xs font-semibold text-white transition-transform hover:-translate-y-0.5 active:translate-y-0"><FileSpreadsheet className="size-4" /> Excel</button>
               <button type="button" onClick={handleExportDocument} className="inline-flex items-center gap-2 rounded-xl bg-danger px-3.5 py-2.5 text-xs font-semibold text-white transition-transform hover:-translate-y-0.5 active:translate-y-0"><FileText className="size-4" /> PDF</button>
@@ -1222,7 +1231,7 @@ function DistribusiContent() {
                         <div className="flex flex-col items-center justify-center gap-3 text-center">
                           <span className="flex size-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Box className="size-6" /></span>
                           <div><p className="text-sm font-semibold">Belum ada barang terdaftar</p><p className="mt-1 text-xs text-muted-foreground">Tambahkan produk atau import CSV/Excel.</p></div>
-                          {can("distribusi", "input") && <button type="button" onClick={() => { setEditItem(null); setRegisterOpen(true); }} className="mt-1 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"><Plus className="size-3.5" /> Register Produk Baru</button>}
+                          {can("distribusi", "input") && !(sortedBlocked && category === "Sorted") && <button type="button" onClick={() => { setEditItem(null); setRegisterOpen(true); }} className="mt-1 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"><Plus className="size-3.5" /> Register Produk Baru</button>}
                         </div>
                       </td>
                     </tr>
@@ -1290,6 +1299,7 @@ function DistribusiContent() {
           stores={storeNames}
           defaultStore={branch !== "All" ? branch : storeNames.includes(currentUserStore) ? currentUserStore : ""}
           categories={otherCategories}
+          blockSorted={sortedBlocked && editItem?.kategoriUtama !== "Sorted"}
           sortedCategories={sortedCategories} // Passing data sorted ke modal
           banData={banData}
           ringData={ringData}

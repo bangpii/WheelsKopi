@@ -29,6 +29,9 @@ import { commitBonSequence, formatBonNumber, nextBonSequence } from "@/lib/po-nu
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
+import { StockOwnerSelect } from "@/components/stock-owner-select";
+import { LEGACY_STOCK_OWNERS } from "@/lib/stock-owners";
+import { useSortedAccess } from "@/lib/sorted-access";
 
 export interface POColumn {
   key: string;
@@ -72,7 +75,6 @@ const PAGE_SIZE = 8;
 /** Nilai pilihan untuk barang tersimpan di PO yang tidak ada lagi di Distribusi. */
 const SAVED_ITEM = "__saved__";
 const PAYMENT_TIPE_OPTIONS = ["Cash", "Transfer"] as const;
-const STOCK_OWNER_OPTIONS = ["BCA", "CV.Koko Wheels", "Banpindo"] as const;
 
 const parseFormattedNumber = (val: string) => {
   return Number(val.replace(/\./g, "")) || 0;
@@ -284,6 +286,8 @@ export default function PurchaseOrdersPage() {
   );
 
   const can = useCan();
+  const { canAdd, canWrite } = useSortedAccess();
+  const addable = (["Ban", "Others", "Sorted"] as const).filter((category) => canAdd(category));
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
   const [activeTab, setActiveTab] = useState<Category>("Ban");
@@ -405,16 +409,22 @@ export default function PurchaseOrdersPage() {
 
   const openCreate = () => {
     setEditingId(null);
+    const startCategory = canAdd(activeTab) ? activeTab : (addable[0] ?? activeTab);
     startCreate({
       ...emptyForm,
-      category: activeTab,
-      item: activeTab === "Ban" ? "Ban" : activeTab === "Others" ? "Velg" : "Parfum",
+      category: startCategory,
+      item: startCategory === "Ban" ? "Ban" : startCategory === "Others" ? "Velg" : "Parfum",
       deliverTo: storeNames[0] ?? "",
       selectedProductId: "",
       kodeBarang: "",
     });
     // Nomor Bon dibuat sistem; timpa juga nilai dari draft lama agar tidak kedaluwarsa.
-    setForm((current) => ({ ...current, nomorBon: formatBonNumber(nextBonSequence(details)) }));
+    setForm((current) => ({
+      ...current,
+      nomorBon: formatBonNumber(nextBonSequence(details)),
+      // Draft lama bisa berisi kategori yang tidak boleh ditambahkan role ini.
+      ...(canAdd(current.category) ? {} : { category: startCategory, selectedProductId: "", item: startCategory === "Ban" ? "Ban" : startCategory === "Others" ? "Velg" : "Parfum" }),
+    }));
     setError("");
     setIsOpen(true);
   };
@@ -462,11 +472,7 @@ export default function PurchaseOrdersPage() {
       shippingFeePercent: fmt(row.shippingFeePercent || 0),
       // Data lama menyimpan BCA/CV/Banpindo di Payment Tipe; pindahkan ke Stock Owner.
       paymentTipe: (PAYMENT_TIPE_OPTIONS as readonly string[]).includes(row.paymentTipe) ? row.paymentTipe : "",
-      stockOwner: (STOCK_OWNER_OPTIONS as readonly string[]).includes(row.stockOwner)
-        ? row.stockOwner
-        : (STOCK_OWNER_OPTIONS as readonly string[]).includes(row.paymentTipe)
-          ? row.paymentTipe
-          : "",
+      stockOwner: row.stockOwner || (LEGACY_STOCK_OWNERS.includes(row.paymentTipe) ? row.paymentTipe : ""),
       modalToko: fmt(row.modalToko || 0),
       priceHikeMarker: row.priceHikeMarker || "-",
       arrivalDate: parseDisplayDate(row.arrivalDate),
@@ -484,6 +490,10 @@ export default function PurchaseOrdersPage() {
 
   const handleSave = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    const original = editingId ? details.find((row) => row.id === editingId) : undefined;
+    const allowed = original?.category === form.category ? canWrite(form.category) : canAdd(form.category);
+    if (!allowed || (original && !canWrite(original.category))) { setError(`Role Anda tidak boleh menyimpan PO kategori ${form.category}.`); return; }
 
     if (!form.supplier) { setError("Supplier wajib dipilih."); return; }
     if (!form.deliverTo) { setError("Deliver To wajib diisi."); return; }
@@ -627,6 +637,7 @@ export default function PurchaseOrdersPage() {
   };
 
   const handleDelete = (id: string) => {
+    if (!canWrite(details.find((row) => row.id === id)?.category)) return;
     if (!window.confirm("Hapus purchase order ini?")) return;
     const target = details.find((row) => row.id === id);
 
@@ -687,7 +698,7 @@ export default function PurchaseOrdersPage() {
                 ))}
               </select>
             )}
-            {can("purchase-order", "input") && (
+            {can("purchase-order", "input") && addable.length > 0 && (
               <button type="button" onClick={openCreate} className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-4 text-sm font-semibold text-accent-foreground shadow-sm transition hover:opacity-90">
                 <Plus className="size-4" /> Create Purchase Order
               </button>
@@ -742,7 +753,7 @@ export default function PurchaseOrdersPage() {
                       })}
                       <td className={`${tdClass} text-center`}>
                         <div className="flex items-center justify-center gap-2">
-                          {can("purchase-order", "edit") && (
+                          {can("purchase-order", "edit") && canWrite(row.category) && (
                             <button type="button" onClick={() => openEdit(row)} className="rounded-lg bg-muted p-2 text-muted-foreground transition hover:text-primary" title="Edit PO">
                               <Pencil className="size-4" />
                             </button>
@@ -750,7 +761,7 @@ export default function PurchaseOrdersPage() {
                           <button type="button" onClick={() => setSelected(row)} className="rounded-lg bg-muted p-2 text-muted-foreground transition hover:text-accent" title="Detail">
                             <Eye className="size-4" />
                           </button>
-                          {can("purchase-order", "delete") && (
+                          {can("purchase-order", "delete") && canWrite(row.category) && (
                             <button type="button" onClick={() => handleDelete(row.id)} className="rounded-lg bg-red-600 p-2 text-white transition hover:bg-red-700" title="Hapus">
                               <Trash2 className="size-4" />
                             </button>
@@ -807,9 +818,9 @@ export default function PurchaseOrdersPage() {
                     }}
                     className={inputClass}
                   >
-                    <option value="Ban">Ban</option>
-                    <option value="Others">Others</option>
-                    <option value="Sorted">Sorted</option>
+                    {(["Ban", "Others", "Sorted"] as const)
+                      .filter((category) => canAdd(category) || category === editingRow?.category)
+                      .map((category) => <option key={category} value={category}>{category}</option>)}
                   </select>
                 </Field>
                 <Field label="Tgl Bon Pemesanan" required>
@@ -978,12 +989,7 @@ export default function PurchaseOrdersPage() {
                     </select>
                   </Field>
 
-                  <Field label="Stock Owner">
-                    <select value={form.stockOwner} onChange={(event) => update("stockOwner", event.target.value)} className={inputClass}>
-                      <option value="">Pilih Stock Owner</option>
-                      {STOCK_OWNER_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-                    </select>
-                  </Field>
+                  <StockOwnerSelect store={form.deliverTo || storeNames[0] || ""} value={form.stockOwner} onChange={(value) => update("stockOwner", value)} className={inputClass} />
 
                   <Field label="Payment Date">
                     <input type="date" value={form.paymentDate} onChange={(event) => update("paymentDate", event.target.value)} className={inputClass} />
@@ -1054,12 +1060,7 @@ export default function PurchaseOrdersPage() {
                     </select>
                   </Field>
 
-                  <Field label="Stock Owner">
-                    <select value={form.stockOwner} onChange={(event) => update("stockOwner", event.target.value)} className={inputClass}>
-                      <option value="">Pilih Stock Owner</option>
-                      {STOCK_OWNER_OPTIONS.map((option) => <option key={option} value={option}>{option}</option>)}
-                    </select>
-                  </Field>
+                  <StockOwnerSelect store={form.deliverTo || storeNames[0] || ""} value={form.stockOwner} onChange={(value) => update("stockOwner", value)} className={inputClass} />
 
                   <Field label="Payment Date">
                     <input type="date" value={form.paymentDate} onChange={(event) => update("paymentDate", event.target.value)} className={inputClass} />

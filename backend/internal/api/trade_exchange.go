@@ -56,7 +56,7 @@ func (h *Handler) openDay(w http.ResponseWriter, r *http.Request, tx pgx.Tx, sto
 }
 
 func (h *Handler) handleCreateExchange(w http.ResponseWriter, r *http.Request) {
-	pool, claim, body, ok := h.transactionInput(w, r, 1<<20)
+	pool, claim, body, ok := h.transactionInput(w, r, maxTradeBodyBytes)
 	if !ok {
 		return
 	}
@@ -72,6 +72,18 @@ func (h *Handler) handleCreateExchange(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx, date, tenantID := r.Context(), storeToday(), tenantFor(claim, body)
+	bon, photos, err := tradeAttachments(body)
+	if err == nil && bon == "" {
+		err = errTradeBon
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "validation_error", err.Error())
+		return
+	}
+	if err := h.ensureTradeColumns(ctx, pool); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "transaction_failed", err.Error())
@@ -108,6 +120,10 @@ func (h *Handler) handleCreateExchange(w http.ResponseWriter, r *http.Request) {
 		RETURNING id`,
 		storeID, claim.UserID, tenantID, number, date, productID, old, full,
 		asString(body["customer_name"]), asString(body["notes"]), qty, jsonValue(extras)).Scan(&id)
+	if err == nil {
+		// No. bon manual disimpan terpisah; bon_number tetap nomor sistem untuk stok.
+		_, err = tx.Exec(ctx, `UPDATE trades SET manual_bon = $2, photos = $3::jsonb WHERE id = $1::uuid`, id, bon, jsonValue(photos))
+	}
 	if err == nil {
 		err = addTradeSales(ctx, tx, tenantID, storeID, date, claim.UserID, full-old+extrasTotal(extras))
 	}
@@ -184,7 +200,7 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 	var body map[string]any
 	remove := r.Method == http.MethodDelete
 	if !remove {
-		if err := decodeBody(w, r, &body, 1<<20); err != nil {
+		if err := decodeBody(w, r, &body, maxTradeBodyBytes); err != nil {
 			writeError(w, http.StatusBadRequest, "invalid_body", "Body JSON tidak valid.")
 			return
 		}
@@ -192,6 +208,19 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 	ctx, id, tenantID := r.Context(), chi.URLParam(r, "id"), ""
 	if !isCentralRole(claim.Role) {
 		tenantID = claim.TenantID
+	}
+	var bon string
+	var photos []string
+	if !remove {
+		var err error
+		if bon, photos, err = tradeAttachments(body); err != nil {
+			writeError(w, http.StatusBadRequest, "validation_error", err.Error())
+			return
+		}
+		if err := h.ensureTradeColumns(ctx, pool); err != nil {
+			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+			return
+		}
 	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -264,6 +293,12 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 		}
 		_, err = tx.Exec(ctx, `UPDATE trades SET extras = $6::jsonb, price = $2, customer_name = NULLIF($3,''), notes = NULLIF($4,''), full_price = $5, updated_at = now()
 			WHERE id = $1::uuid`, id, next, asString(body["customer_name"]), asString(body["notes"]), nextFull, jsonValue(nextExtras))
+		if err == nil && bon != "" {
+			_, err = tx.Exec(ctx, `UPDATE trades SET manual_bon = $2 WHERE id = $1::uuid`, id, bon)
+		}
+		if err == nil && hasAny(body, "photos") {
+			_, err = tx.Exec(ctx, `UPDATE trades SET photos = $2::jsonb WHERE id = $1::uuid`, id, jsonValue(photos))
+		}
 		if delta := (nextFull - next) - (full - old) + extrasTotal(nextExtras) - extrasTotal(extras); err == nil && delta != 0 {
 			err = addTradeSales(ctx, tx, rowTenant, storeID, date, claim.UserID, delta)
 		}

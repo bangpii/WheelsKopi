@@ -1063,7 +1063,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   <input required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={fieldClass} placeholder="08..." />
                 </label>
                 <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Unit</span>
+                  <span className="font-medium">Jumlah Barang</span>
                   <input type="number" min={1} value={qty} onChange={(e) => { setQty(e.target.value); setForm({ ...form, unit: e.target.value }); }} className={fieldClass} placeholder="Jumlah unit (otomatis mengisi Qty)" />
                 </label>
                 <label className="space-y-1.5 text-sm">

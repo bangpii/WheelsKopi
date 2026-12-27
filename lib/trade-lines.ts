@@ -30,11 +30,7 @@ export function buildTradeLines(trades: TradeRecord[], products: DistribusiItem[
       ).map((extra, i) => ({ ...extra, id: `tt-${t.id}-x${i}`, adjustment: 0 }));
       // Tanggal tukar: uang yang dibayar pelanggan.
       const first = { ...line, id: `tt-${t.id}`, adjustment: 0 };
-      if (t.status !== "Sold" || !t.soldDate) return [first, ...added];
-      // Tanggal laku: uang dari pembeli barang bekas (qty 0 agar tidak dihitung dua kali).
-      return [first, ...added, {
-        ...first, id: `tt-${t.id}-bekas`, date: t.soldDate, name: `Bekas: ${first.name}`,
-        qty: 0, distribusi: null, price: t.salePrice ?? 0, total: t.salePrice ?? 0,
-      }];
+      // Hasil jual barang bekas hanya dicatat di Trade Sellout dan Finance Store.
+      return [first, ...added];
     });
 }

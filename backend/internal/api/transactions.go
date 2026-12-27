@@ -752,6 +752,10 @@ func (h *Handler) handleListTrades(w http.ResponseWriter, r *http.Request) {
 	if limit <= 0 || limit > 500 {
 		limit = 100
 	}
+	if err := h.ensureTradeColumns(r.Context(), pool); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
 	var raw []byte
 	if err := pool.QueryRow(r.Context(), `SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM (
 		SELECT tr.*, sec.store_id, st.store_name

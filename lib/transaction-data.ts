@@ -107,6 +107,8 @@ export interface TradeRecord {
   customerName?: string;
   buyerName?: string;
   extras?: TradeExtra[];
+  /** Foto barang bekas (URL atau data URL). */
+  photos?: string[];
 }
 
 /** Barang atau jasa tambahan pada bon Tukar Tambah. */

@@ -33,5 +33,6 @@ export const PAGE_RESULTS: SearchPage[] = [
   { id: "p-daily-g", group: "Halaman", title: "Daily Spend Global", subtitle: "Transaction", href: "/transaction/daily-spend-global" },
   { id: "p-r-sellout", group: "Halaman", title: "Report Sellout", subtitle: "Report", href: "/report/sellout" },
   { id: "p-r-profit", group: "Halaman", title: "Report Profit", subtitle: "Report", href: "/report/profit" },
-  { id: "p-r-trade", group: "Halaman", title: "Trade Sellout", subtitle: "Report", href: "/report/trade-sellout" },
+  { id: "p-r-trade", group: "Halaman", title: "Sellout Tukar Tambah", subtitle: "Report", href: "/report/trade-sellout" },
+  { id: "p-t-trade", group: "Halaman", title: "Trade Sellout", subtitle: "Transaction", href: "/transaction/trade-sellout" },
 ];

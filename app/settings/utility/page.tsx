@@ -15,16 +15,34 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
-import { fetchJson, isApiMode } from "@/lib/api";
+import {
+  ACCESS_TOKEN_KEY,
+  REFRESH_TOKEN_KEY,
+  fetchJson,
+  isApiMode,
+} from "@/lib/api";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useClientMounted } from "@/lib/use-client-mounted";
-import { hasFullAccessRole, isOwnerRole, OWNER_ROLE } from "@/lib/auth";
+import { hasFullAccessRole, isOwnerRole, OWNER_ROLE, SESSION_KEY } from "@/lib/auth";
 import {
   MODULE_GROUPS,
   useIsAdministrator,
   type PermissionAction,
 } from "@/lib/permissions";
+import {
+  CATEGORY_CUSTOM_KEY,
+  FINANCE_FIELDS,
+  LIMIT_CATEGORIES,
+  LIMIT_MODULES,
+  categoryKey,
+  defaultCategoryKeys,
+  financeHideKey,
+  isCategoryKey,
+  isFinanceHideKey,
+  type LimitCategory,
+  type LimitModule,
+} from "@/lib/role-limits";
 import {
   rolePermissions as defaultRolePermissions,
   roles as defaultRoleNames,
@@ -139,6 +157,43 @@ export default function UtilityPage() {
     setEditingRole({ ...editingRole, permissions });
   };
 
+  // Kategori yang tercentang: hasil atur sendiri, atau aturan bawaan bila belum diatur.
+  const categoryKeys = () => {
+    if (!editingRole) return [];
+    return editingRole.permissions.includes(CATEGORY_CUSTOM_KEY)
+      ? editingRole.permissions.filter(isCategoryKey)
+      : [CATEGORY_CUSTOM_KEY, ...defaultCategoryKeys(getRolePermissions(editingRole.roleName).division)];
+  };
+
+  const toggleCategory = (module: LimitModule, category: LimitCategory) => {
+    if (!editingRole) return;
+
+    const key = categoryKey(module, category);
+    const current = categoryKeys();
+    const next = current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key];
+
+    setEditingRole({
+      ...editingRole,
+      permissions: [...editingRole.permissions.filter((entry) => !isCategoryKey(entry)), ...next],
+    });
+  };
+
+  const resetCategories = () => {
+    if (!editingRole) return;
+
+    setEditingRole({ ...editingRole, permissions: editingRole.permissions.filter((entry) => !isCategoryKey(entry)) });
+  };
+
+  const toggleFinanceField = (key: string) => {
+    if (!editingRole) return;
+
+    const permissions = editingRole.permissions.includes(key)
+      ? editingRole.permissions.filter((entry) => entry !== key)
+      : [...editingRole.permissions, key];
+
+    setEditingRole({ ...editingRole, permissions });
+  };
+
   const toggleTab = () => {
     if (!editingRole) return;
 
@@ -168,12 +223,19 @@ export default function UtilityPage() {
     setResetting(true);
     setResetMessage(null);
     try {
-      await fetchJson<{ ok: boolean }>("/api/v1/admin/reset-data", {
+      const result = await fetchJson<{ ok: boolean; droppedDatabases?: string[] }>("/api/v1/admin/reset-data", {
         method: "POST",
         body: JSON.stringify({ confirm: resetConfirm }),
       });
       setResetConfirm("");
-      setResetMessage({ tone: "success", text: "Data berhasil direset. Sisa: user Administrator dan store WheelsKopi." });
+      const dropped = result.droppedDatabases?.join(", ") || "tidak ada";
+      alert(`Data berhasil direset. Sisa: user Administrator dan store WheelsKopi.\nDatabase cabang yang dihapus: ${dropped}`);
+      // Buang cache lama (termasuk cabang yang sedang dibuka), login tetap.
+      const keep = [ACCESS_TOKEN_KEY, REFRESH_TOKEN_KEY, SESSION_KEY];
+      for (const key of Object.keys(localStorage)) {
+        if (key.startsWith("wheelskopi_") && !keep.includes(key)) localStorage.removeItem(key);
+      }
+      window.location.reload();
     } catch (err) {
       setResetMessage({ tone: "error", text: err instanceof Error ? err.message : "Gagal reset data." });
     } finally {
@@ -260,7 +322,7 @@ export default function UtilityPage() {
                 <div>
                   <h2 className="font-semibold text-foreground">Reset Data (Pusat)</h2>
                   <p className="mt-1 max-w-3xl text-sm leading-6 text-muted-foreground">
-                    Hapus seluruh data kecuali user role <span className="font-semibold text-foreground">Administrator</span> dan store <span className="font-semibold text-foreground">WheelsKopi</span>. Data transaksi/master lain akan dihapus permanen.
+                    Hapus seluruh data kecuali user role <span className="font-semibold text-foreground">Administrator</span> dan store <span className="font-semibold text-foreground">WheelsKopi</span>. Semua database cabang dan data transaksi/master lain akan dihapus permanen.
                   </p>
                   <div className="mt-2 flex items-start gap-2 text-xs text-red-700">
                     <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
@@ -343,7 +405,7 @@ export default function UtilityPage() {
                       <td className="px-5 py-4 text-muted-foreground">
                         {isFullAccess
                           ? "Semua akses"
-                          : `${permissions.permissions.length} akses`}
+                          : `${permissions.permissions.filter((key) => !isCategoryKey(key) && !isFinanceHideKey(key)).length} akses`}
                       </td>
                       <td className="px-5 py-4">
                         {isFullAccess ? (
@@ -482,6 +544,55 @@ export default function UtilityPage() {
                           </label>
                         ))}
                       </div>
+
+                      {(LIMIT_MODULES as readonly string[]).includes(module.id) && (
+                        <fieldset className="mt-3 border-t border-border/60 pt-3">
+                          <legend className="sr-only">Kategori yang boleh dikelola di {module.label}</legend>
+                          <p className="text-xs font-semibold text-foreground">Kategori yang boleh dikelola</p>
+                          <div className="mt-2 flex flex-wrap gap-3">
+                            {LIMIT_CATEGORIES.map((category) => (
+                              <label key={category} className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                                <input
+                                  type="checkbox"
+                                  checked={categoryKeys().includes(categoryKey(module.id as LimitModule, category))}
+                                  onChange={() => toggleCategory(module.id as LimitModule, category)}
+                                  className="size-3.5 rounded border-border text-primary focus:ring-primary"
+                                />
+                                {category}
+                              </label>
+                            ))}
+                          </div>
+                          {editingRole.permissions.includes(CATEGORY_CUSTOM_KEY) ? (
+                            <button type="button" onClick={resetCategories} className="mt-2 text-[11px] font-semibold text-primary underline">
+                              Kembalikan ke aturan bawaan
+                            </button>
+                          ) : (
+                            <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
+                              Belum diatur: aturan bawaan (hanya Koko Wheels &amp; Golden Rims). Setelah diubah, berlaku di semua cabang.
+                            </p>
+                          )}
+                        </fieldset>
+                      )}
+
+                      {module.id === "finance-store" && (
+                        <fieldset className="mt-3 border-t border-border/60 pt-3">
+                          <legend className="sr-only">Angka Finance Store yang terlihat</legend>
+                          <p className="text-xs font-semibold text-foreground">Angka yang terlihat</p>
+                          <div className="mt-2 flex flex-wrap gap-3">
+                            {FINANCE_FIELDS.map(([field, label]) => (
+                              <label key={field} className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
+                                <input
+                                  type="checkbox"
+                                  checked={!editingRole.permissions.includes(financeHideKey(field))}
+                                  onChange={() => toggleFinanceField(financeHideKey(field))}
+                                  className="size-3.5 rounded border-border text-primary focus:ring-primary"
+                                />
+                                {label}
+                              </label>
+                            ))}
+                          </div>
+                        </fieldset>
+                      )}
                     </div>
                   );
                 })}

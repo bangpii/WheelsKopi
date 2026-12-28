@@ -88,7 +88,7 @@ export default function StockListPage() {
                 Total Qty
               </p>
               <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {mounted ? totalQty : "-"} unit
+                Qty {mounted ? totalQty : "-"}
               </p>
             </div>
           </div>

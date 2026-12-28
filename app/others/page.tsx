@@ -171,7 +171,7 @@ export default function OthersPage() {
                 Total Item
               </p>
               <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {totalQty} unit
+                Qty {totalQty}
               </p>
             </div>
           </div>
@@ -480,7 +480,7 @@ export default function OthersPage() {
                   ["Status", detail.lunas],
                   ["Supplier", detail.supplier],
                   ["Item", detail.item],
-                  ["Qty", `${detail.qty} unit`],
+                  ["Qty", `${detail.qty}`],
                   ["Ring", detail.ring],
                   ["Wide", detail.wide],
                   ["Hole", detail.hole],

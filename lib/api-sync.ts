@@ -916,6 +916,7 @@ const EVENT_SLICES: Record<string, ApiLoadSlice[]> = {
   "transactions.sellout.mechanic_updated": ["sellouts"],
   // Tidak memengaruhi data yang dimuat di sini.
   "daily-ops": [],
+  activity: [],
   media: [],
 };
 

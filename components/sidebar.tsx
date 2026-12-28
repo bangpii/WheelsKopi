@@ -47,7 +47,7 @@ interface NavItem {
   subItems?: NavSubItem[];
 }
 
-const NAV_ITEMS: NavItem[] = [
+export const NAV_ITEMS: NavItem[] = [
   {
     id: "dashboard",
     label: "Dashboard",
@@ -367,7 +367,9 @@ export function Sidebar({ onNavigate }: SidebarProps) {
                             child.href !== undefined && child.href === pathname;
 
                           const childLocked =
-                            selloutLocked && child.href === "/transaction/sellout";
+                            selloutLocked &&
+                            (child.href === "/transaction/sellout" ||
+                              child.href === "/transaction/movement");
 
                           return (
                             <button

@@ -1,591 +1,342 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { useRouter } from "next/navigation";
+import { useState, useSyncExternalStore } from "react";
 import {
-  CheckCircle2,
-  Clock3,
-  ShieldCheck,
+  Eye,
+  Pencil,
+  Plus,
+  Search,
+  ShieldAlert,
   Store as StoreIcon,
-  Wrench,
+  Trash2,
   WifiOff,
+  type LucideIcon,
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
-import { OtpGate } from "@/components/daily-ops/otp-gate";
 import {
-  getDailyOpsUnlockToken,
-  isApiMode,
-  saveDailyOpsUnlockToken,
-} from "@/lib/api";
-import { useData } from "@/lib/context/data-context";
-import {
-  DAILY_OPS_UNLOCK_KEY,
-  formatDailyOpsDate,
-  type DailyOpsStatus,
-} from "@/lib/daily-ops-data";
-import {
-  formatDuration,
-  formatElapsed,
-  type ServiceJob,
-} from "@/lib/live-service-ops";
-import { useLiveServiceOps } from "@/lib/use-live-service-ops";
-import { TablePagination, paginateRows } from "@/components/table-pagination";
+  useActivityLogs,
+  type ActivityAction,
+  type ActivityFilter,
+  type ActivityLog,
+} from "@/lib/use-activity-logs";
 
-const PAGE_SIZE = 8;
-
-const unlockListeners = new Set<() => void>();
-
-function subscribeUnlock(onChange: () => void): () => void {
-  unlockListeners.add(onChange);
-
-  return () => {
-    unlockListeners.delete(onChange);
-  };
-}
-
-function readUnlock(): boolean {
-  if (window.sessionStorage.getItem(DAILY_OPS_UNLOCK_KEY) !== "1") return false;
-
-  // Mode API: gerbang hanya terbuka bila token unlock dari backend ada.
-  return isApiMode() ? Boolean(getDailyOpsUnlockToken()) : true;
-}
-
-function getServerUnlock(): boolean {
-  return false;
-}
-
-type StatusFilter = "Semua" | DailyOpsStatus;
-
-const STATUS_FILTERS: StatusFilter[] = [
-  "Semua",
-  "On Going",
-  "Pending",
-  "Selesai",
+const ACTIONS: { id: ActivityAction; label: string; icon: LucideIcon; tone: string }[] = [
+  { id: "create", label: "Tambah", icon: Plus, tone: "bg-success-soft text-success" },
+  { id: "update", label: "Edit", icon: Pencil, tone: "bg-primary-soft text-primary" },
+  { id: "delete", label: "Hapus", icon: Trash2, tone: "bg-danger-soft text-danger" },
+  { id: "visit", label: "Buka menu", icon: Eye, tone: "bg-muted text-muted-foreground" },
+  { id: "blocked", label: "Ditolak", icon: ShieldAlert, tone: "bg-warning-soft text-warning" },
 ];
 
-function statusMeta(status: DailyOpsStatus) {
-  if (status === "Selesai") {
-    return { className: "bg-success-soft text-success border-success/20", icon: CheckCircle2 };
-  }
+const FIELD_LABELS: Record<string, string> = {
+  number: "Nomor",
+  name: "Nama",
+  total: "Total",
+  subtotal: "Subtotal",
+  amount: "Jumlah",
+  price: "Harga",
+  qty: "Qty",
+  status: "Status",
+  items: "Barang",
+  services: "Jasa",
+  description: "Keterangan",
+  notes: "Catatan",
+  license_plate: "Plat",
+  car_text: "Mobil",
+  discount_amount: "Diskon",
+  mechanic_status: "Status mekanik",
+  sellout_date: "Tanggal",
+  sellout_time: "Jam",
+};
 
-  if (status === "On Going") {
-    return { className: "bg-primary-soft text-primary border-primary/20", icon: Wrench };
-  }
+const MONEY_FIELDS = new Set(["total", "subtotal", "amount", "price", "discount_amount", "cost"]);
 
-  return { className: "bg-warning-soft text-warning border-warning/20", icon: Clock3 };
+function fieldLabel(field: string): string {
+  return FIELD_LABELS[field] ?? field.replaceAll("_", " ");
 }
 
-function StatusBadge({ status }: { status: DailyOpsStatus }) {
-  const meta = statusMeta(status);
+function fieldValue(field: string, value: string): string {
+  if (!value) return "kosong";
+
+  if (MONEY_FIELDS.has(field) && Number.isFinite(Number(value))) {
+    return `Rp ${Number(value).toLocaleString("id-ID")}`;
+  }
+
+  return value;
+}
+
+const dayLabel = (iso: string) =>
+  new Date(iso).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+
+const timeLabel = (iso: string) =>
+  new Date(iso).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+
+// Tanggal hari ini (waktu perangkat), dicek berkala supaya ganti sendiri lewat tengah malam.
+function subscribeClock(onChange: () => void): () => void {
+  const timer = window.setInterval(onChange, 10_000);
+
+  return () => window.clearInterval(timer);
+}
+
+function readToday(): string {
+  const now = new Date();
+  const pad = (value: number) => String(value).padStart(2, "0");
+
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
+const serverToday = () => "";
+
+function LogRow({ log }: { log: ActivityLog }) {
+  const meta = ACTIONS.find((action) => action.id === log.action) ?? ACTIONS[1];
   const Icon = meta.icon;
 
   return (
-    <span className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10px] font-semibold ${meta.className}`}>
-      <Icon className="size-3" />
-      {status}
-    </span>
+    <li className="flex gap-3 px-4 py-3.5 transition-colors hover:bg-muted/40 sm:gap-4 sm:px-5">
+      <time dateTime={log.at} className="w-16 shrink-0 pt-1.5 font-mono text-xs text-muted-foreground tabular-nums">
+        {timeLabel(log.at)}
+      </time>
+      <span className={`flex size-8 shrink-0 items-center justify-center rounded-xl ${meta.tone}`}>
+        <Icon className="size-4" aria-label={meta.label} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <p className="text-sm break-words">
+          <span className="font-semibold">{log.user}</span>
+          {log.role && <span className="text-muted-foreground"> · {log.role}</span>}
+        </p>
+        <p className="mt-0.5 text-sm break-words">
+          {log.title}
+          {log.ref && log.action !== "visit" && <span className="ml-1.5 font-mono text-xs font-semibold">{log.ref}</span>}
+        </p>
+        {log.changes.length > 0 && (
+          <details className="mt-1.5" open={log.action === "update" && log.changes.length <= 3}>
+            <summary className="cursor-pointer text-xs font-medium text-primary">
+              Rincian ({log.changes.length})
+            </summary>
+            <dl className="mt-1.5 space-y-1 rounded-xl border border-border bg-background/60 p-3 text-xs">
+              {log.changes.map((item) => (
+                <div key={item.field} className="flex flex-col gap-0.5 sm:flex-row sm:gap-3">
+                  <dt className="shrink-0 text-muted-foreground capitalize sm:w-32">{fieldLabel(item.field)}</dt>
+                  <dd className="min-w-0 break-words">
+                    {log.action === "update" && (
+                      <>
+                        <span className="text-muted-foreground line-through">{fieldValue(item.field, item.from)}</span>
+                        <span aria-label="menjadi"> → </span>
+                      </>
+                    )}
+                    <span className="font-medium">{fieldValue(item.field, item.to)}</span>
+                  </dd>
+                </div>
+              ))}
+            </dl>
+          </details>
+        )}
+        <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-muted-foreground">
+          <span className="inline-flex items-center gap-1">
+            <StoreIcon className="size-3" />
+            {log.store}
+          </span>
+          <span>{log.module}</span>
+          {log.ip && <span className="font-mono">IP {log.ip}</span>}
+        </div>
+      </div>
+    </li>
   );
 }
-
-function durationLabel(job: ServiceJob, nowMs: number): string {
-  if (job.status === "On Going") {
-    const elapsed = formatElapsed(job.startedAt, nowMs);
-
-    return elapsed ? `Berjalan ${elapsed}` : "Sedang dikerjakan";
-  }
-
-  if (job.status === "Selesai") {
-    const duration = formatDuration(job.startedAt, job.finishedAt);
-
-    return duration ? `Selesai dalam ${duration}` : "Selesai";
-  }
-
-  return "Dalam antrian";
-}
-
-function shortDate(dateKey: string): string {
-  const [, month, day] = dateKey.split("-");
-
-  return day && month ? `${day}/${month}` : "";
-}
-
-const thClass =
-  "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
-
-const tdClass = "border-b border-border/70 px-4 py-3 text-sm align-middle";
 
 export default function DailyOpsPage() {
-  const router = useRouter();
-  const { storeNames } = useData();
+  const today = useSyncExternalStore(subscribeClock, readToday, serverToday);
+  // date null = ikut hari ini; "" = semua tanggal.
+  const [picked, setFilter] = useState<Omit<ActivityFilter, "date"> & { date: string | null }>({
+    store: "",
+    action: "",
+    date: null,
+    q: "",
+  });
+  const filter: ActivityFilter = { ...picked, date: picked.date ?? today };
+  const { logs, more, counts, branches, loading, loadingMore, loadMore, error, connected } =
+    useActivityLogs(filter);
+  const change = (patch: Partial<typeof picked>) => setFilter((current) => ({ ...current, ...patch }));
 
-  const unlocked = useSyncExternalStore(
-    subscribeUnlock,
-    readUnlock,
-    getServerUnlock,
-  );
+  const days: { label: string; rows: ActivityLog[] }[] = [];
 
-  const { jobs, today, ready, loadState, connected, lastSync } =
-    useLiveServiceOps(unlocked);
+  for (const log of logs) {
+    const label = dayLabel(log.at);
+    const day = days.at(-1);
 
-  const [selectedStore, setSelectedStore] = useState("");
-
-  const [statusFilter, setStatusFilter] = useState<StatusFilter>("Semua");
-
-  const [page, setPage] = useState(1);
-
-  const [nowMs, setNowMs] = useState(0);
-
-  useEffect(() => {
-    const tick = () => setNowMs(Date.now());
-
-    tick();
-
-    const timer = window.setInterval(tick, 1000);
-
-    return () => window.clearInterval(timer);
-  }, []);
-
-  const clock = nowMs
-    ? new Date(nowMs).toLocaleTimeString("id-ID", {
-        hour: "2-digit",
-        minute: "2-digit",
-        second: "2-digit",
-        hour12: false,
-      })
-    : "";
-
-  // Toko dari master Store, ditambah toko yang muncul di data pekerjaan.
-  const stores = useMemo(() => {
-    const names = [...storeNames];
-
-    for (const job of jobs) {
-      if (job.storeName && !names.includes(job.storeName)) {
-        names.push(job.storeName);
-      }
-    }
-
-    return names;
-  }, [jobs, storeNames]);
-
-  const activeStore = selectedStore || stores[0] || "";
-
-  const kpis = useMemo(() => {
-    const runningStores = new Set<string>();
-    let pending = 0;
-    let ongoing = 0;
-    let done = 0;
-
-    for (const job of jobs) {
-      if (job.status === "Pending") pending += 1;
-
-      if (job.status === "Selesai") done += 1;
-
-      if (job.status === "On Going") {
-        ongoing += 1;
-        runningStores.add(job.storeName);
-      }
-    }
-
-    return {
-      stores: runningStores.size,
-      total: jobs.length,
-      pending,
-      ongoing,
-      done,
-    };
-  }, [jobs]);
-
-  const storeSummaries = useMemo(
-    () =>
-      stores.map((name) => {
-        let total = 0;
-        let pending = 0;
-        let ongoing = 0;
-        let done = 0;
-
-        for (const job of jobs) {
-          if (job.storeName !== name) continue;
-
-          total += 1;
-
-          if (job.status === "Pending") pending += 1;
-
-          if (job.status === "On Going") ongoing += 1;
-
-          if (job.status === "Selesai") done += 1;
-        }
-
-        return { name, total, pending, ongoing, done };
-      }),
-    [jobs, stores],
-  );
-
-  const storeJobs = useMemo(
-    () => jobs.filter((job) => job.storeName === activeStore),
-    [jobs, activeStore],
-  );
-
-  const visibleJobs = useMemo(
-    () =>
-      statusFilter === "Semua"
-        ? storeJobs
-        : storeJobs.filter((job) => job.status === statusFilter),
-    [storeJobs, statusFilter],
-  );
-
-  const filterCount = (filter: StatusFilter): number =>
-    filter === "Semua"
-      ? storeJobs.length
-      : storeJobs.filter((job) => job.status === filter).length;
-
-  const handleUnlock = () => {
-    window.sessionStorage.setItem(DAILY_OPS_UNLOCK_KEY, "1");
-    unlockListeners.forEach((listener) => listener());
-  };
-
-  const handleLock = () => {
-    window.sessionStorage.removeItem(DAILY_OPS_UNLOCK_KEY);
-    saveDailyOpsUnlockToken("");
-    unlockListeners.forEach((listener) => listener());
-  };
-
-  if (!ready) {
-    return (
-      <AppShell>
-        <div className="surface flex min-h-64 items-center justify-center rounded-2xl text-sm text-muted-foreground">
-          Menyiapkan papan operasional...
-        </div>
-      </AppShell>
-    );
+    if (day?.label === label) day.rows.push(log);
+    else days.push({ label, rows: [log] });
   }
-
-  const apiMode = isApiMode();
-
-  const { page: currentPage, rows: pagedJobs } = paginateRows(visibleJobs, page, PAGE_SIZE);
 
   return (
     <AppShell>
-      <div className="w-full space-y-6">
+      <div className="w-full space-y-5">
         <header className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">
-              Operations / Live Board
-            </p>
-            <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">
-              On Going Daily Ops
-            </h1>
+            <p className="font-mono text-[11px] tracking-[0.28em] text-primary uppercase">Operations / Log Cabang</p>
+            <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">On Going Daily Ops</h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Pantau kegiatan service yang sedang berjalan di tiap cabang.
-              Status berubah otomatis begitu mekanik menekan Mulai atau Selesai.
+              Semua aktivitas cabang secara langsung: siapa, melakukan apa, di cabang mana, dan kapan.
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
-            {connected ? (
-              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-xs font-medium text-muted-foreground">
-                <span className="relative flex size-2">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
-                  <span className="relative inline-flex size-2 rounded-full bg-success" />
-                </span>
-                Live · {clock || "--:--:--"}
-              </div>
-            ) : (
-              <div className="inline-flex items-center gap-2 rounded-full border border-warning/30 bg-warning-soft px-4 py-2 text-xs font-medium text-warning">
-                <WifiOff className="size-3.5" />
-                Menyambung ulang · {clock || "--:--:--"}
-              </div>
-            )}
-            <button
-              type="button"
-              onClick={handleLock}
-              className="inline-flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-            >
-              <ShieldCheck className="size-3.5" />
-              Kunci ulang
-            </button>
-          </div>
+          {connected ? (
+            <p className="inline-flex items-center gap-2 self-start rounded-full border border-border bg-card px-4 py-2 text-xs font-medium text-muted-foreground sm:self-auto">
+              <span className="relative flex size-2">
+                <span className="absolute inline-flex size-full animate-ping rounded-full bg-success opacity-60" />
+                <span className="relative inline-flex size-2 rounded-full bg-success" />
+              </span>
+              Live
+            </p>
+          ) : (
+            <p className="inline-flex items-center gap-2 self-start rounded-full border border-warning/30 bg-warning-soft px-4 py-2 text-xs font-medium text-warning sm:self-auto">
+              <WifiOff className="size-3.5" />
+              Menyambung...
+            </p>
+          )}
         </header>
 
-        <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
-          <p className="font-mono text-xs text-muted-foreground">
-            {formatDailyOpsDate(today)}
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Sumber: pekerjaan mekanik (service) per cabang
-            {apiMode && lastSync ? ` · diperbarui ${lastSync}` : ""}
-          </p>
+        <nav aria-label="Filter cabang" className="flex gap-2 overflow-x-auto pb-1">
+          {[{ id: "", name: "Semua Cabang" }, ...branches].map((branch) => (
+            <button
+              key={branch.id}
+              type="button"
+              onClick={() => change({ store: branch.id })}
+              aria-pressed={filter.store === branch.id}
+              className={`shrink-0 rounded-full border px-4 py-2 text-sm font-semibold transition-colors ${
+                filter.store === branch.id
+                  ? "border-primary bg-primary text-primary-foreground"
+                  : "border-border bg-card text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+            >
+              {branch.name}
+            </button>
+          ))}
+        </nav>
+
+        <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
+          {ACTIONS.map((action) => {
+            const Icon = action.icon;
+            const active = filter.action === action.id;
+
+            return (
+              <button
+                key={action.id}
+                type="button"
+                onClick={() => change({ action: active ? "" : action.id })}
+                aria-pressed={active}
+                className={`surface flex items-center gap-3 rounded-2xl p-4 text-left transition-shadow ${active ? "ring-2 ring-primary" : ""}`}
+              >
+                <span className={`flex size-10 shrink-0 items-center justify-center rounded-xl ${action.tone}`}>
+                  <Icon className="size-5" />
+                </span>
+                <span>
+                  <span className="block text-[11px] font-medium tracking-wider text-muted-foreground uppercase">
+                    {action.label}
+                  </span>
+                  <span className="font-display block text-xl font-semibold tabular-nums">{counts[action.id] ?? 0}</span>
+                </span>
+              </button>
+            );
+          })}
         </div>
 
-        {loadState === "error" && (
-          <div
-            role="alert"
-            className="rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger"
-          >
-            Data live belum bisa dimuat dari server. Sistem mencoba lagi
-            otomatis; data di bawah mungkin belum yang terbaru.
-          </div>
+        <div className="flex flex-col gap-3 sm:flex-row">
+          <label className="relative flex-1">
+            <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="search"
+              value={filter.q}
+              onChange={(event) => change({ q: event.target.value })}
+              placeholder="Cari nama, nomor bon, barang, IP..."
+              aria-label="Cari log"
+              className="w-full rounded-xl border border-border bg-card py-2.5 pr-3 pl-9 text-sm"
+            />
+          </label>
+          <input
+            type="date"
+            value={filter.date}
+            onChange={(event) => change({ date: event.target.value || null })}
+            aria-label="Tanggal"
+            className="rounded-xl border border-border bg-card px-3 py-2.5 text-sm"
+          />
+          {[
+            { label: "Hari ini", value: null, active: filter.date === today },
+            { label: "Semua tanggal", value: "", active: picked.date === "" },
+          ].map((option) => (
+            <button
+              key={option.label}
+              type="button"
+              onClick={() => change({ date: option.value })}
+              aria-pressed={option.active}
+              className={`rounded-xl border px-4 py-2.5 text-sm font-semibold ${
+                option.active
+                  ? "border-primary bg-primary-soft text-primary"
+                  : "border-border text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+          {(picked.date !== null || filter.q || filter.action || filter.store) && (
+            <button
+              type="button"
+              onClick={() => setFilter({ store: "", action: "", date: null, q: "" })}
+              className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold text-muted-foreground hover:text-foreground"
+            >
+              Reset
+            </button>
+          )}
+        </div>
+
+        {error && (
+          <p role="alert" className="rounded-2xl border border-danger/30 bg-danger-soft px-4 py-3 text-sm text-danger">
+            {error}
+          </p>
         )}
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <div className="surface flex items-center gap-4 p-5">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-              <StoreIcon className="size-5" />
-            </span>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Toko sedang service
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {kpis.stores}
-              </p>
-            </div>
-          </div>
-          <div className="surface flex items-center gap-4 p-5">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-warning-soft text-warning">
-              <Clock3 className="size-5" />
-            </span>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Pending
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {kpis.pending}
-              </p>
-            </div>
-          </div>
-          <div className="surface flex items-center gap-4 p-5">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-              <Wrench className="size-5" />
-            </span>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                On going
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {kpis.ongoing}
-              </p>
-            </div>
-          </div>
-          <div className="surface flex items-center gap-4 p-5">
-            <span className="flex size-11 items-center justify-center rounded-2xl bg-success-soft text-success">
-              <CheckCircle2 className="size-5" />
-            </span>
-            <div>
-              <p className="text-[11px] font-medium tracking-[0.12em] text-muted-foreground uppercase">
-                Selesai hari ini
-              </p>
-              <p className="font-display mt-1 text-xl font-semibold tabular-nums">
-                {kpis.done}
-              </p>
-            </div>
-          </div>
-        </div>
-
-        <section className="surface rounded-2xl p-5">
-          <div className="flex items-center justify-between gap-4">
-            <div>
-              <p className="font-mono text-[11px] tracking-[0.2em] text-muted-foreground uppercase">
-                Store monitor
-              </p>
-              <h2 className="font-display mt-1 text-lg font-semibold">
-                Pilih toko
-              </h2>
-            </div>
-            <p className="font-mono text-xs text-muted-foreground tabular-nums">
-              {kpis.total} pekerjaan service
-            </p>
-          </div>
-
-          {stores.length === 0 ? (
-            <p className="mt-4 text-sm text-muted-foreground">
-              Belum ada toko. Tambahkan toko di menu Store terlebih dahulu.
-            </p>
-          ) : (
-            <div className="mt-4 flex snap-x snap-mandatory gap-3 overflow-x-auto pb-2 lg:grid lg:grid-cols-4 lg:overflow-visible lg:pb-0">
-              {storeSummaries.map((store) => {
-                const active = store.name === activeStore;
-                const total = Math.max(1, store.total);
-
-                return (
-                  <button
-                    key={store.name}
-                    type="button"
-                    onClick={() => { setSelectedStore(store.name); setPage(1); }}
-                    aria-pressed={active}
-                    className={`snap-start rounded-2xl border px-4 py-3 text-left transition-colors focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                      active
-                        ? "border-primary/40 bg-primary-soft"
-                        : "border-border bg-background/60 hover:border-primary/30 hover:bg-muted"
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="min-w-0 truncate text-sm font-semibold text-foreground">
-                        {store.name}
-                      </p>
-                      <span className="font-mono shrink-0 text-xs text-muted-foreground tabular-nums">
-                        {store.total}
-                      </span>
-                    </div>
-                    <p className="font-mono mt-1 text-[10px] tracking-wide text-muted-foreground uppercase">
-                      {store.pending} waiting · {store.ongoing} running · {store.done} done
-                    </p>
-                    <div className="mt-3 flex h-1.5 overflow-hidden rounded-full bg-muted">
-                      <span
-                        className="bg-warning transition-all duration-200"
-                        style={{ width: `${(store.pending / total) * 100}%` }}
-                      />
-                      <span
-                        className="bg-primary transition-all duration-200"
-                        style={{ width: `${(store.ongoing / total) * 100}%` }}
-                      />
-                      <span
-                        className="bg-success transition-all duration-200"
-                        style={{ width: `${(store.done / total) * 100}%` }}
-                      />
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
         <section className="surface overflow-hidden rounded-2xl">
-          <div className="flex flex-col gap-3 border-b border-border px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
-            <div className="min-w-0">
-              <p className="font-mono text-[11px] tracking-[0.2em] text-muted-foreground uppercase">
-                Detail kegiatan service
-              </p>
-              <h2 className="font-display mt-1 truncate text-lg font-semibold">
-                {activeStore || "-"}
-              </h2>
-            </div>
-            <div className="flex flex-wrap items-center gap-1">
-              {STATUS_FILTERS.map((filter) => (
-                <button
-                  key={filter}
-                  type="button"
-                  onClick={() => { setStatusFilter(filter); setPage(1); }}
-                  aria-pressed={statusFilter === filter}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-semibold transition focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none ${
-                    statusFilter === filter
-                      ? "bg-primary text-primary-foreground shadow-sm"
-                      : "text-muted-foreground hover:bg-muted hover:text-foreground"
-                  }`}
-                >
-                  {filter} ({filterCount(filter)})
-                </button>
-              ))}
-            </div>
-          </div>
-
-          {apiMode && loadState === "loading" ? (
-            <div className="px-5 py-12 text-center text-sm text-muted-foreground">
-              Memuat kegiatan service dari server...
-            </div>
-          ) : visibleJobs.length === 0 ? (
-            <div className="px-5 py-12 text-center text-sm text-muted-foreground">
-              {storeJobs.length === 0
-                ? "Belum ada kegiatan service untuk toko ini. Pekerjaan akan muncul otomatis setelah ada transaksi sellout yang masuk ke mekanik."
-                : "Tidak ada kegiatan dengan status ini."}
-            </div>
+          {loading ? (
+            <p className="px-5 py-14 text-center text-sm text-muted-foreground">Memuat log aktivitas...</p>
+          ) : days.length === 0 ? (
+            <p className="px-5 py-14 text-center text-sm text-muted-foreground">
+              {filter.date === today ? "Belum ada aktivitas hari ini." : "Tidak ada aktivitas untuk filter ini."}
+            </p>
           ) : (
-            <>
-              <div className="hidden overflow-x-auto md:block">
-                <table className="w-full min-w-[860px]">
-                  <thead>
-                    <tr>
-                      <th className={thClass}>Masuk</th>
-                      <th className={thClass}>Kendaraan</th>
-                      <th className={thClass}>Kegiatan</th>
-                      <th className={thClass}>Mekanik</th>
-                      <th className={thClass}>Status</th>
-                      <th className={thClass}>Durasi</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pagedJobs.map((job) => (
-                      <tr key={job.id} className="transition-colors hover:bg-muted/40">
-                        <td className={`${tdClass} font-mono text-xs text-muted-foreground tabular-nums`}>
-                          <p>{job.time || "-"}</p>
-                          {job.date && job.date !== today && (
-                            <p className="mt-0.5 text-[10px]">{shortDate(job.date)}</p>
-                          )}
-                        </td>
-                        <td className={tdClass}>
-                          <p className="font-semibold text-foreground">
-                            {job.vehicle || "-"}
-                          </p>
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {job.customer || "-"}
-                            {job.number ? ` · ${job.number}` : ""}
-                          </p>
-                        </td>
-                        <td className={tdClass}>
-                          <p className="font-semibold text-foreground">{job.title}</p>
-                          {job.subtitle && (
-                            <p className="mt-0.5 text-xs text-muted-foreground">
-                              {job.subtitle}
-                            </p>
-                          )}
-                        </td>
-                        <td className={`${tdClass} text-muted-foreground`}>
-                          {job.mechanic || "-"}
-                        </td>
-                        <td className={tdClass}>
-                          <StatusBadge status={job.status} />
-                        </td>
-                        <td className={`${tdClass} font-mono text-xs text-muted-foreground tabular-nums`}>
-                          {durationLabel(job, nowMs)}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+            // Lebih dari 5 data: gulir di dalam tabel, halaman tidak memanjang.
+            <div
+              data-log-scroll
+              tabIndex={0}
+              aria-label="Daftar log aktivitas"
+              className={logs.length > 5 ? "max-h-[36rem] overflow-y-auto overscroll-contain" : ""}
+            >
+            {days.map((day) => (
+              <div key={day.rows[0].id}>
+                <h2 className="sticky top-0 z-10 border-b border-border bg-muted px-5 py-2 text-xs font-semibold text-muted-foreground">
+                  {day.label}
+                </h2>
+                <ul className="divide-y divide-border/70">
+                  {day.rows.map((log) => (
+                    <LogRow key={log.id} log={log} />
+                  ))}
+                </ul>
               </div>
-
-              <div className="divide-y divide-border md:hidden">
-                {pagedJobs.map((job) => (
-                  <div key={job.id} className="p-4">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="font-semibold text-foreground">{job.title}</p>
-                        {job.subtitle && (
-                          <p className="mt-0.5 text-xs text-muted-foreground">
-                            {job.subtitle}
-                          </p>
-                        )}
-                        <p className="mt-1 text-xs text-muted-foreground">
-                          {job.vehicle || "-"}
-                          {job.customer ? ` · ${job.customer}` : ""}
-                        </p>
-                      </div>
-                      <StatusBadge status={job.status} />
-                    </div>
-                    <p className="mt-3 font-mono text-xs text-muted-foreground tabular-nums">
-                      {job.time || "-"}
-                      {job.date && job.date !== today ? ` (${shortDate(job.date)})` : ""}
-                      {` · ${job.mechanic || "Belum ada mekanik"} · ${durationLabel(job, nowMs)}`}
-                    </p>
-                  </div>
-                ))}
-              </div>
-
-              <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={visibleJobs.length} onPageChange={setPage} />
-            </>
+            ))}
+            </div>
+          )}
+          {more && (
+            <div className="border-t border-border p-3 text-center">
+              <button
+                type="button"
+                onClick={loadMore}
+                disabled={loadingMore}
+                className="rounded-xl border border-border px-4 py-2 text-sm font-semibold disabled:opacity-50"
+              >
+                {loadingMore ? "Memuat..." : "Muat lebih banyak"}
+              </button>
+            </div>
           )}
         </section>
-
-        <p className="text-xs leading-5 text-muted-foreground">
-          Papan ini hanya untuk memantau. Status diubah oleh mekanik di
-          halaman Mekanik, lalu muncul di sini secara realtime. Pekerjaan yang
-          sedang dikerjakan tetap tampil walau dimulai di hari sebelumnya;
-          yang selesai hanya ditampilkan untuk hari ini.
-        </p>
       </div>
-
-      {!unlocked && (
-        <OtpGate onUnlock={handleUnlock} onCancel={() => router.push("/")} />
-      )}
     </AppShell>
   );
 }

@@ -341,6 +341,7 @@ type tableMeta struct {
 var excludedTables = map[string]struct{}{
 	// Absensi hanya ditulis di database pusat.
 	"attendances":        {},
+	"activity_logs":      {},
 	"audit_logs":         {},
 	"branch_databases":   {},
 	"document_sequences": {},

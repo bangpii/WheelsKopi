@@ -83,8 +83,10 @@ export async function listTransferBranches(): Promise<{ branches: TransferBranch
   return { branches: res.data ?? [], ownStoreId: res.ownStoreId ?? "" };
 }
 
-export async function listTransferStock(storeId: string): Promise<TransferStock[]> {
-  const res = await fetchJson<{ data: TransferStock[] }>(`${BASE}/stock?store_id=${encodeURIComponent(storeId)}`);
+/** transferId: diisi saat mengubah movement, agar qty-nya dihitung tersedia lagi. */
+export async function listTransferStock(storeId: string, transferId = ""): Promise<TransferStock[]> {
+  const extra = transferId ? `&transfer_id=${encodeURIComponent(transferId)}` : "";
+  const res = await fetchJson<{ data: TransferStock[] }>(`${BASE}/stock?store_id=${encodeURIComponent(storeId)}${extra}`);
   return res.data ?? [];
 }
 

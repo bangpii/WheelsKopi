@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useClientReady } from "@/lib/context/data-context";
 import { useDashboardData } from "@/lib/dashboard-scope";
+import { filterTransactions } from "@/lib/dashboard-filter";
 
 interface CategoryCardProps {
   startDate?: string;
@@ -17,15 +18,7 @@ export function CategoryCard({ startDate, endDate }: CategoryCardProps) {
   const sourceTransactions = hydrated ? transactions : [];
 
   // Filter transaksi
-  const filteredTransactions = sourceTransactions.filter((trx) => {
-    if (!startDate && !endDate) return true;
-    const trxDateStr = trx.tanggal || trx.date || trx.createdAt;
-    if (!trxDateStr) return false;
-    const trxDate = new Date(trxDateStr);
-    if (startDate && trxDate < new Date(new Date(startDate).setHours(0,0,0,0))) return false;
-    if (endDate && trxDate > new Date(new Date(endDate).setHours(23,59,59,999))) return false;
-    return true;
-  });
+  const filteredTransactions = filterTransactions(sourceTransactions, startDate, endDate);
 
   // Hitung qty per kategori
   let totalBan = 0;
@@ -63,7 +56,7 @@ export function CategoryCard({ startDate, endDate }: CategoryCardProps) {
   return (
     <div className="glow-surface surface p-6 rounded-2xl border border-border bg-card lg:col-span-4">
       <h2 className="font-display text-base font-semibold tracking-tight">Kategori Terlaris</h2>
-      <p className="mt-1 text-[13px] text-muted-foreground">Proporsi unit terjual</p>
+      <p className="mt-1 text-[13px] text-muted-foreground">Proporsi qty terjual</p>
       
       <div className="mt-6 flex justify-center relative">
         <svg width="150" height="150" viewBox="0 0 100 100" className="transform -rotate-90">
@@ -75,7 +68,7 @@ export function CategoryCard({ startDate, endDate }: CategoryCardProps) {
         <div className="absolute inset-0 flex flex-col items-center justify-center">
           <span className="text-xs text-muted-foreground">TOTAL</span>
           <span className="text-2xl font-bold">{totalUnit}</span>
-          <span className="text-xs text-muted-foreground">Unit</span>
+          <span className="text-xs text-muted-foreground">Qty</span>
         </div>
       </div>
 

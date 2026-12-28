@@ -457,7 +457,7 @@ export const stockMovements: StockMovement[] = [
     after: 4,
     reference: "BON-2735",
     user: "Admin Wheels",
-    notes: "Unit khusus pre-order.",
+    notes: "Barang khusus pre-order.",
   },
   {
     id: "MV-009",

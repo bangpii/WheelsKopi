@@ -63,7 +63,7 @@ func New(deps Deps) *Handler {
 
 // Mount mendaftarkan seluruh route domain pada router /api/v1.
 func (h *Handler) Mount(r chi.Router) {
-	protected := r.With(h.deps.Auth.RequireAuth, h.branchPool, h.utilityGuard, h.sortedGuard, h.branchWriteLock, h.syncAfterWrite)
+	protected := r.With(h.deps.Auth.RequireAuth, h.branchPool, h.utilityGuard, h.sortedGuard, h.branchWriteLock, h.syncAfterWrite, h.activityLog)
 	adminOnly := r.With(h.deps.Auth.RequireAuth, h.branchPool, h.deps.Auth.RequireRole(auth.RoleAdministrator, auth.RoleOwner))
 	// Endpoint khusus pusat: tidak boleh ikut dialihkan ke database cabang.
 	centralAdmin := r.With(h.deps.Auth.RequireAuth, h.deps.Auth.RequireRole(auth.RoleAdministrator, auth.RoleOwner))
@@ -119,6 +119,7 @@ func (h *Handler) Mount(r chi.Router) {
 	h.mountDailyOpsLive(protected, unlocked)
 	h.mountClosings(protected)
 	h.mountStoreLock(r)
+	h.mountActivityLogs(r)
 
 	protected.Get("/reports/{report}", h.handleReport)
 

@@ -246,7 +246,7 @@ const sales: any[] = [];
                         <button
                           type="button"
                           onClick={() => setSelectedDetail({ productId: row.id, name: row.item })}
-                          className="rounded-lg bg-muted p-2 text-muted-foreground transition hover:text-accent"
+                          className="rounded-lg bg-muted p-2 text-muted-foreground transition hover:text-primary"
                           title="Detail Mutasi"
                         >
                           <Eye className="size-4" />

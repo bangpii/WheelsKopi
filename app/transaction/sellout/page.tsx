@@ -884,7 +884,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   <th className={thClass}>Merek</th>
                   <th className={thClass}>No Polisi</th>
                   <th className={thClass}>No HP</th>
-                  {showBarang && <th className={thClass}>Unit</th>}
+                  {showBarang && <th className={thClass}>Qty</th>}
                   <th className={thClass}>Deskripsi</th>
                   <th className={thClass}>Cabang</th>
                   {showBarang && <th className={thClass}>Barang</th>}
@@ -1064,7 +1064,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Jumlah Barang</span>
-                  <input type="number" min={1} value={qty} onChange={(e) => { setQty(e.target.value); setForm({ ...form, unit: e.target.value }); }} className={fieldClass} placeholder="Jumlah unit (otomatis mengisi Qty)" />
+                  <input type="number" min={1} value={qty} onChange={(e) => { setQty(e.target.value); setForm({ ...form, unit: e.target.value }); }} className={fieldClass} placeholder="Jumlah barang (otomatis mengisi Qty)" />
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>

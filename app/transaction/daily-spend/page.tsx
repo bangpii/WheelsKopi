@@ -1,7 +1,7 @@
 "use client";
 
 import { displayRole } from "@/lib/auth";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Plus, Wallet, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
@@ -112,12 +112,38 @@ export default function DailySpendPage() {
     useModalDraft<SpendForm>(emptyForm);
   const [error, setError] = useState("");
 
+  // Tanggal hari ini diperbarui sendiri, jadi halaman yang dibiarkan terbuka ikut ganti hari.
+  const [today, setToday] = useState(() => todayInputDate());
+  useEffect(() => {
+    const timer = setInterval(() => setToday(todayInputDate()), 30_000);
+    return () => clearInterval(timer);
+  }, []);
+  // null = ikut hari ini (seperti Finance Store), "" = semua tanggal.
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
+  const date = pickedDate ?? today;
+  const selectDate = (value: string) => {
+    setPickedDate(value === todayInputDate() ? null : value);
+    setPage(1);
+  };
+
   const filtered = useMemo(
     () =>
       records.filter(
-        (row) => branchFilter === "All" || row.store === branchFilter,
+        (row) =>
+          (branchFilter === "All" || row.store === branchFilter) &&
+          (!date || (row.dateISO ?? parseDisplayDate(row.date)) === date),
       ),
-    [records, branchFilter],
+    [records, branchFilter, date],
+  );
+
+  // Total dari semua baris yang lolos filter (bukan hanya halaman tabel yang tampil).
+  const totals = filtered.reduce(
+    (sum, row) => ({
+      amount: sum.amount + row.amount,
+      salary: sum.salary + row.salary,
+      total: sum.total + row.total,
+    }),
+    { amount: 0, salary: 0, total: 0 },
   );
 
   const { page: currentPage, rows: pagedRecords } = paginateRows(filtered, page, PAGE_SIZE);
@@ -152,7 +178,6 @@ export default function DailySpendPage() {
   const inBranch = (store: string) => branchFilter === "All" || store === branchFilter;
   const bonusRows = summary.bonus.filter((row) => inBranch(row.store));
   const randomRows = summary.random.filter((row) => inBranch(row.store));
-  const today = todayInputDate();
   // Bonus bulanan dibayar akhir bulan; jasa random hanya hari Sabtu.
   const bonusDue = today >= lastDayOfMonth(bonusMonth);
   const weekPayable = isSaturday(today) && week <= today;
@@ -317,6 +342,7 @@ export default function DailySpendPage() {
     }
 
     addRecord(record);
+    selectDate(form.date);
     discardDraft();
     setIsOpen(false);
   };
@@ -368,6 +394,61 @@ export default function DailySpendPage() {
             )}
           </div>
         </header>
+
+        <div className="surface flex flex-col gap-3 p-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2">
+            <input
+              type="date"
+              value={date}
+              onChange={(event) => selectDate(event.target.value)}
+              className="rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50"
+              aria-label="Filter tanggal"
+            />
+            {date !== today && (
+              <button
+                type="button"
+                onClick={() => selectDate(today)}
+                className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
+              >
+                Hari ini
+              </button>
+            )}
+            {date && (
+              <button
+                type="button"
+                onClick={() => selectDate("")}
+                className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground"
+              >
+                Semua tanggal
+              </button>
+            )}
+          </div>
+          <p className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
+            {date ? displayDate(date) : "Semua tanggal"} • {filtered.length} transaksi
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {[
+            { label: "Total Spend", value: totals.amount },
+            { label: "Total Gaji", value: totals.salary },
+            { label: "Total Keseluruhan", value: totals.total },
+          ].map((card) => (
+            <div key={card.label} className="surface flex items-center gap-4 p-5">
+              <span className="flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
+                <Wallet className="size-5" />
+              </span>
+              <div>
+                <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
+                  {card.label}
+                </p>
+                <p className="font-display mt-1 text-lg font-semibold tabular-nums">
+                  {rupiah.format(card.value)}
+                </p>
+              </div>
+            </div>
+          ))}
+        </div>
 
         <div className="surface p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -474,7 +555,7 @@ export default function DailySpendPage() {
                       colSpan={hasLegacySpooring ? 9 : 8}
                       className="px-4 py-14 text-center text-sm text-muted-foreground"
                     >
-                      Belum ada data daily spend.
+                      {date ? `Belum ada daily spend pada ${displayDate(date)}.` : "Belum ada data daily spend."}
                     </td>
                   </tr>
                 ) : (

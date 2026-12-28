@@ -18,6 +18,7 @@ import { ThemeToggle } from "./theme-toggle";
 import { useSurfaceGlow } from "@/lib/use-surface-glow";
 import { useTenant } from "@/lib/use-tenant";
 import { useSelloutLock } from "@/lib/use-sellout-lock";
+import { useActivityVisit } from "@/lib/use-activity-visit";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -55,9 +56,11 @@ export function AppShell({ children }: AppShellProps) {
   const tenant = useTenant();
   const can = useCan();
   const selloutLock = useSelloutLock();
-  const selloutPath = ["/transaction/sellout", "/transaction/work"].some(
+  const lockedPath = ["/transaction/sellout", "/transaction/work", "/transaction/movement"].some(
     (path) => pathname === path || pathname.startsWith(`${path}/`),
   );
+  const lockedMenu = pathname.startsWith("/transaction/movement") ? "Movement" : "Sellout";
+  useActivityVisit(pathname);
   const isAdministrator = useIsAdministrator();
   const requiredModule = moduleForPath(pathname);
 
@@ -177,13 +180,13 @@ export function AppShell({ children }: AppShellProps) {
         <main className="w-full px-3 py-6 sm:px-4 lg:px-6 xl:px-7 2xl:px-8 lg:py-8">
           {denied ? (
             <AccessDenied />
-          ) : selloutPath && selloutLock !== false ? (
+          ) : lockedPath && selloutLock !== false ? (
             <div className="surface mx-auto mt-10 max-w-md p-8 text-center">
               <Lock className="mx-auto size-10 text-muted-foreground" />
               <p className="mt-4 text-sm text-muted-foreground">
                 {selloutLock === null
                   ? "Memeriksa jaringan toko..."
-                  : "Sellout terkunci. Sambungkan ke internet toko untuk membukanya."}
+                  : `${lockedMenu} terkunci. Sambungkan ke internet toko untuk membukanya.`}
               </p>
             </div>
           ) : (

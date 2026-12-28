@@ -3,7 +3,7 @@
 import { isApiMode } from "@/lib/api";
 import { useState } from "react";
 import Link from "next/link";
-import { CalendarDays, RotateCcw, Trash2 } from "lucide-react"; // Tambahkan Trash2
+import { Trash2 } from "lucide-react"; // Tambahkan Trash2
 import { AppShell } from "@/components/app-shell";
 import { CategoryCard } from "@/components/dashboard/category-card";
 import { InsightGrid } from "@/components/dashboard/insight-grid";
@@ -12,6 +12,8 @@ import { OverviewHighlights } from "@/components/dashboard/overview-highlights";
 import { RecentTransactions } from "@/components/dashboard/recent-transactions";
 import { RevenueCard } from "@/components/dashboard/revenue-card";
 import { StockTable } from "@/components/dashboard/stock-table";
+import { LiveClock } from "@/components/dashboard/live-clock";
+import { useToday } from "@/lib/use-today";
 import { ADMIN_ROLE, displayRole } from "@/lib/auth";
 import { useCan } from "@/lib/permissions";
 import { DashboardContext, useScopedDashboard } from "@/lib/dashboard-scope";
@@ -31,16 +33,12 @@ export default function DashboardPage() {
   const canResetData =
     !isApiMode() && currentUser.role === ADMIN_ROLE && tenant.kind === "pusat";
 
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
+  // Dashboard hanya memantau data hari ini (WIB).
+  const today = useToday();
+  const startDate = today;
+  const endDate = today;
   const [branch, setBranch] = useState("All");
   const scope = useScopedDashboard(branch);
-
-  // Filter realtime: tanggal yang dipilih langsung dipakai semua konten.
-  const handleResetFilter = () => {
-    setStartDate("");
-    setEndDate("");
-  };
 
   // FUNGSI UNTUK MENGHAPUS SEMUA DATA (RESET)
   const handleResetData = () => {
@@ -82,41 +80,9 @@ export default function DashboardPage() {
             </p>
           </div>
           
-          {/* UI Filter Tanggal + Tombol Reset Data */}
+          {/* Jam realtime + Tombol Reset Data */}
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <div className="flex items-center gap-1.5 rounded-xl border border-border bg-card p-1 shadow-sm">
-              <div className="flex items-center gap-2 px-2">
-                <CalendarDays className="size-4 text-muted-foreground" />
-                <input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                  className="h-7 bg-transparent px-0.5 text-xs outline-none text-foreground cursor-pointer [color-scheme:light] dark:[color-scheme:dark]"
-                  title="Tanggal Mulai"
-                />
-              </div>
-              <span className="text-muted-foreground text-xs font-medium px-1">s/d</span>
-              <div className="flex items-center gap-2 px-2">
-                <input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                  className="h-7 bg-transparent px-0.5 text-xs outline-none text-foreground cursor-pointer [color-scheme:light] dark:[color-scheme:dark]"
-                  title="Tanggal Selesai"
-                />
-              </div>
-
-              {(startDate || endDate) && (
-                <button
-                  type="button"
-                  onClick={handleResetFilter}
-                  title="Reset Filter"
-                  className="mr-1 p-1.5 text-muted-foreground hover:bg-danger-soft hover:text-danger rounded-lg transition-colors"
-                >
-                  <RotateCcw className="size-3.5" />
-                </button>
-              )}
-            </div>
+            <LiveClock />
 
             {/* TOMBOL RESET DATA BARU (hanya untuk Administrator di Pusat) */}
             {canResetData && (
@@ -124,7 +90,7 @@ export default function DashboardPage() {
                 type="button"
                 onClick={handleResetData}
                 title="Hapus Semua Data"
-                className="inline-flex items-center gap-1.5 rounded-xl bg-red-600 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-red-700"
+                className="inline-flex items-center gap-1.5 h-10 rounded-xl bg-red-600 px-3 text-xs font-semibold text-white transition-colors hover:bg-red-700"
               >
                 <Trash2 className="size-3.5" />
                 Reset Data
@@ -135,7 +101,7 @@ export default function DashboardPage() {
               <select
                 value={branch}
                 onChange={(e) => setBranch(e.target.value)}
-                className="field-select ml-2 text-xs sm:w-64"
+                className="field-select h-10 text-xs sm:w-64"
               >
                 <option value="All">Semua Cabang</option>
                 {branchOptions.map((name) => (

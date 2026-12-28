@@ -558,11 +558,11 @@ export const kpis: Kpi[] = [
     spark: dailyRevenue,
   },
   {
-    label: "Unit Terjual",
+    label: "Qty Terjual",
     value: totalUnits.toString(),
     change: "+8,2%",
     trend: "up",
-    hint: "unit tanggal 1-8",
+    hint: "qty tanggal 1-8",
     spark: dailyUnits,
   },
   {

@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CheckCircle2, Clock3, XCircle, Package } from "lucide-react";
 import { rupiah } from "@/lib/dashboard-data";
 import { useDashboardData } from "@/lib/dashboard-scope";
+import { filterTransactions } from "@/lib/dashboard-filter";
 
 interface RecentTransactionsProps {
   startDate?: string;
@@ -41,26 +42,7 @@ export function RecentTransactions({ startDate, endDate }: RecentTransactionsPro
   }, []);
 
   // Logika Filter Tanggal
-  const filteredTransactions = transactions.filter((trx) => {
-    if (!startDate && !endDate) return true;
-    
-    const trxDateStr = trx.tanggal || trx.date || trx.createdAt;
-    if (!trxDateStr) return false; 
-
-    const trxDate = new Date(trxDateStr);
-    
-    if (startDate) {
-      const start = new Date(startDate);
-      start.setHours(0, 0, 0, 0);
-      if (trxDate < start) return false;
-    }
-    if (endDate) {
-      const end = new Date(endDate);
-      end.setHours(23, 59, 59, 999);
-      if (trxDate > end) return false;
-    }
-    return true;
-  });
+  const filteredTransactions = filterTransactions(transactions, startDate, endDate);
 
   return (
     <section
@@ -75,7 +57,7 @@ export function RecentTransactions({ startDate, endDate }: RecentTransactionsPro
             Transaksi Terbaru
           </h2>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            {startDate || endDate ? "Berdasarkan filter tanggal" : "Aktivitas kasir terbaru"}
+            {"Aktivitas kasir hari ini"}
           </p>
         </div>
         <Link
@@ -97,11 +79,11 @@ export function RecentTransactions({ startDate, endDate }: RecentTransactionsPro
         ) : filteredTransactions.length === 0 ? (
           <div className="flex flex-col items-center justify-center py-10 text-center text-muted-foreground">
             <Package className="size-10 mb-2 opacity-20" />
-            <p className="text-sm">Belum ada transaksi pada periode ini.</p>
+            <p className="text-sm">Belum ada transaksi hari ini.</p>
           </div>
         ) : (
-          <ul className="space-y-1">
-            {filteredTransactions.slice(0, 5).map((transaction) => {
+          <ul className="max-h-[23rem] space-y-1 overflow-y-auto pr-2">
+            {filteredTransactions.map((transaction) => {
               const safeStatus = (transaction.status as keyof typeof STATUS_ICON) || "Proses";
               const Icon = STATUS_ICON[safeStatus];
               const style = STATUS_STYLE[safeStatus];

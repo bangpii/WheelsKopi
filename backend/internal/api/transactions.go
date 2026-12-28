@@ -35,7 +35,7 @@ func (h *Handler) mountTransactions(r chi.Router) {
 		r.Get("/sellouts/{id}", h.handleGetSellout)
 		r.With(h.requireStoreNetwork).Put("/sellouts/{id}", h.handleUpdateSellout)
 		r.With(h.requireStoreNetwork).Delete("/sellouts/{id}", h.handleDeleteSellout)
-		r.Post("/movements", h.handleCreateMovement)
+		r.With(h.requireStoreNetwork).Post("/movements", h.handleCreateMovement)
 		r.Get("/movements", h.handleListMovements)
 		h.mountMovementRequests(r)
 		r.Post("/trades", h.handleCreateTrade)

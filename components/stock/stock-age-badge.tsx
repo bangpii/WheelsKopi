@@ -12,7 +12,7 @@ export function StockAgeBadge({ layers }: { layers: StockLayer[] }) {
   const old = isOldStock(oldest);
   const detail = layers
     .map((layer) =>
-      layer.date ? `${layer.poNumber} · ${displayDate(layer.date)} · ${layer.qty} unit` : `Tanpa PO · ${layer.qty} unit`,
+      layer.date ? `${layer.poNumber} · ${displayDate(layer.date)} · ${layer.qty} qty` : `Tanpa PO · ${layer.qty} qty`,
     )
     .join("\n");
 

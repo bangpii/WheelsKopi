@@ -17,6 +17,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
 import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { useCan } from "@/lib/permissions";
+import { FINANCE_FIELDS, useFinanceVisibility, type FinanceField } from "@/lib/role-limits";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
@@ -67,12 +68,12 @@ const initialForm: FinanceForm = {
   ledger: [],
 };
 
-const createDefaultForm = (defaultStore: string): FinanceForm => ({
+const createDefaultForm = (defaultStore: string, firstType: FinanceLedgerType): FinanceForm => ({
   store: defaultStore,
   date: todayInputDate(),
   ledger: [
     {
-      ...createLedgerEntry("payment"),
+      ...createLedgerEntry(firstType),
       amount: "0",
     },
   ],
@@ -95,11 +96,15 @@ function formToLedger(entries: LedgerFormEntry[]): FinanceLedgerEntry[] {
 }
 
 const ledgerTypes = Object.keys(LEDGER_TYPE_LABEL) as FinanceLedgerType[];
+const FINANCE_FIELD_NAMES: string[] = FINANCE_FIELDS.map(([field]) => field);
 
 export default function FinanceStorePage() {
   const { financeStores: records, setFinanceStores: update } = useData();
   const { storeNames, pickStore } = useFormStores();
   const can = useCan();
+  const { show, showType } = useFinanceVisibility();
+  const visibleTypes = ledgerTypes.filter(showType);
+  const newEntryType: FinanceLedgerType = visibleTypes[0] ?? "payment";
   const [store, setStore] = useState("Semua Store");
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
@@ -152,7 +157,7 @@ export default function FinanceStorePage() {
 
   const openCreate = () => {
     setEditing(null);
-    startCreate(createDefaultForm(storeNames[0] ?? ""));
+    startCreate(createDefaultForm(storeNames[0] ?? "", newEntryType));
     setError("");
     setIsOpen(true);
   };
@@ -190,7 +195,7 @@ export default function FinanceStorePage() {
       ...current,
       ledger: [
         ...current.ledger,
-        { ...createLedgerEntry("payment"), amount: "0" },
+        { ...createLedgerEntry(newEntryType), amount: "0" },
       ],
     }));
   };
@@ -305,7 +310,9 @@ export default function FinanceStorePage() {
     if (detail?.id === row.id) setDetail(closedRecord);
   };
 
-  const detailLedger = detail ? ledgerFromRecord(detail) : [];
+  const detailLedger = detail ? ledgerFromRecord(detail).filter((entry) => showType(entry.type)) : [];
+  // Baris yang disembunyikan tetap tersimpan, hanya tidak ditampilkan.
+  const visibleEntries = form.ledger.filter((entry) => showType(entry.type));
 
   const { page: currentPage, rows: pagedRows } = paginateRows(filtered, page, PAGE_SIZE);
 
@@ -369,43 +376,48 @@ export default function FinanceStorePage() {
             )}
           </div>
           <p className="font-mono text-[10px] uppercase tracking-wide text-muted-foreground">
-            {filtered.length} hari • sisa {rupiah.format(totals.remainder)}
+            {filtered.length} hari{show("remainder") && ` • sisa ${rupiah.format(totals.remainder)}`}
           </p>
         </div>
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
           {[
             {
+              field: "payment" as FinanceField,
               label: "Payment",
               value: totals.payments,
               icon: Wallet,
               tone: "primary",
             },
             {
+              field: "purchase" as FinanceField,
               label: "Purchase",
               value: totals.purchases,
               icon: Building2,
               tone: "warning",
             },
             {
+              field: "sales" as FinanceField,
               label: "Sales",
               value: totals.sales,
               icon: Building2,
               tone: "success",
             },
             {
+              field: "spend" as FinanceField,
               label: "Spend",
               value: totals.spends,
               icon: Wallet,
               tone: "danger",
             },
             {
+              field: "remainder" as FinanceField,
               label: "Remainder",
               value: totals.remainder,
               icon: Wallet,
               tone: "primary",
             },
-          ].map((card) => {
+          ].filter((card) => show(card.field)).map((card) => {
             const Icon = card.icon;
             return (
               <div
@@ -441,11 +453,11 @@ export default function FinanceStorePage() {
                 <tr>
                   <th className={thClass}>Store</th>
                   <th className={thClass}>Date</th>
-                  <th className={`${thClass} text-right`}>Payment</th>
-                  <th className={`${thClass} text-right`}>Purchase</th>
-                  <th className={`${thClass} text-right`}>Sales</th>
-                  <th className={`${thClass} text-right`}>Spend</th>
-                  <th className={`${thClass} text-right`}>Remainder</th>
+                  {show("payment") && <th className={`${thClass} text-right`}>Payment</th>}
+                  {show("purchase") && <th className={`${thClass} text-right`}>Purchase</th>}
+                  {show("sales") && <th className={`${thClass} text-right`}>Sales</th>}
+                  {show("spend") && <th className={`${thClass} text-right`}>Spend</th>}
+                  {show("remainder") && <th className={`${thClass} text-right`}>Remainder</th>}
                   <th className={thClass}>Status</th>
                   <th className={`${thClass} text-center`}>Action</th>
                 </tr>
@@ -467,23 +479,23 @@ export default function FinanceStorePage() {
                       <td className={`${tdClass} text-muted-foreground`}>
                         {displayDate(row.date)}
                       </td>
-                      <td className={`${tdClass} text-right font-mono`}>
+                      {show("payment") && <td className={`${tdClass} text-right font-mono`}>
                         {rupiah.format(row.payments)}
-                      </td>
-                      <td className={`${tdClass} text-right font-mono`}>
+                      </td>}
+                      {show("purchase") && <td className={`${tdClass} text-right font-mono`}>
                         {rupiah.format(row.purchases)}
-                      </td>
-                      <td className={`${tdClass} text-right font-mono`}>
+                      </td>}
+                      {show("sales") && <td className={`${tdClass} text-right font-mono`}>
                         {rupiah.format(row.sales)}
-                      </td>
-                      <td className={`${tdClass} text-right font-mono`}>
+                      </td>}
+                      {show("spend") && <td className={`${tdClass} text-right font-mono`}>
                         {rupiah.format(row.spends)}
-                      </td>
-                      <td
+                      </td>}
+                      {show("remainder") && <td
                         className={`${tdClass} text-right font-mono font-semibold`}
                       >
                         {rupiah.format(row.remainder)}
-                      </td>
+                      </td>}
                       <td className={tdClass}>
                         <span
                           className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${
@@ -633,7 +645,7 @@ export default function FinanceStorePage() {
                   </button>
                 </div>
 
-                {form.ledger.map((entry, index) => (
+                {visibleEntries.map((entry, index) => (
                   <div
                     key={entry.id}
                     className="rounded-xl border border-border bg-background/50 p-3"
@@ -645,7 +657,7 @@ export default function FinanceStorePage() {
                       <button
                         type="button"
                         onClick={() => removeLedgerEntry(entry.id)}
-                        disabled={form.ledger.length === 1}
+                        disabled={visibleEntries.length === 1}
                         className="rounded-lg p-1.5 text-muted-foreground hover:bg-danger-soft hover:text-danger disabled:opacity-30"
                         title="Hapus baris"
                       >
@@ -664,7 +676,7 @@ export default function FinanceStorePage() {
                           }
                           className={fieldClass}
                         >
-                          {ledgerTypes.map((type) => (
+                          {visibleTypes.map((type) => (
                             <option key={type} value={type}>
                               {LEDGER_TYPE_LABEL[type]}
                             </option>
@@ -733,12 +745,12 @@ export default function FinanceStorePage() {
 
               <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/40 p-3 text-xs sm:grid-cols-5">
                 {[
-                  ["Payment", formTotals.payments],
-                  ["Purchase", formTotals.purchases],
-                  ["Sales", formTotals.sales],
-                  ["Spend", formTotals.spends],
-                  ["Remainder", formTotals.remainder],
-                ].map(([label, value]) => (
+                  ["payment", "Payment", formTotals.payments] as const,
+                  ["purchase", "Purchase", formTotals.purchases] as const,
+                  ["sales", "Sales", formTotals.sales] as const,
+                  ["spend", "Spend", formTotals.spends] as const,
+                  ["remainder", "Remainder", formTotals.remainder] as const,
+                ].filter(([field]) => show(field)).map(([, label, value]) => (
                   <div key={String(label)}>
                     <p className="text-muted-foreground">{label}</p>
                     <p className="font-mono font-semibold">
@@ -799,7 +811,10 @@ export default function FinanceStorePage() {
                 ["Spend", rupiah.format(detail.spends)],
                 ["Remainder", rupiah.format(detail.remainder)],
                 ["Status", detail.status],
-              ].map(([label, value]) => (
+              ].filter(([label]) => {
+                const field = String(label).toLowerCase();
+                return !FINANCE_FIELD_NAMES.includes(field) || show(field as FinanceField);
+              }).map(([label, value]) => (
                 <div
                   key={label}
                   className="flex justify-between gap-4 border-b border-border/60 pb-2"

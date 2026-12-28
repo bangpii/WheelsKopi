@@ -1,12 +1,5 @@
 import type { Transaction } from "@/lib/dashboard-data";
-
-function toDate(value?: string): Date | null {
-  if (!value) return null;
-
-  const date = new Date(value);
-
-  return Number.isNaN(date.getTime()) ? null : date;
-}
+import { parseDisplayDate } from "@/lib/display-date";
 
 export function filterTransactions(
   transactions: Transaction[],
@@ -15,18 +8,13 @@ export function filterTransactions(
 ): Transaction[] {
   if (!startDate && !endDate) return transactions;
 
-  const start = startDate ? new Date(startDate) : null;
-  const end = endDate ? new Date(endDate) : null;
-
-  if (start) start.setHours(0, 0, 0, 0);
-  if (end) end.setHours(23, 59, 59, 999);
-
+  // Dibandingkan sebagai teks YYYY-MM-DD agar tidak bergeser karena zona waktu.
   return transactions.filter((trx) => {
-    const date = toDate(trx.tanggal || trx.date || trx.createdAt);
+    const date = parseDisplayDate(trx.tanggal || trx.date || trx.createdAt);
 
     if (!date) return false;
-    if (start && date < start) return false;
-    if (end && date > end) return false;
+    if (startDate && date < startDate) return false;
+    if (endDate && date > endDate) return false;
 
     return true;
   });

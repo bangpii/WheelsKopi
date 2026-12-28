@@ -345,6 +345,19 @@ export function TradeReport({ view }: { view: "available" | "sold" }) {
                   },
                   { qty: 0, money: [0, 0, 0, 0, 0, 0], loss: 0 },
                 );
+                // Report: hanya Jumlah dan Total (pojok kanan bawah), seperti Report Sellout.
+                if (sold) {
+                  return (
+                    <tfoot className="border-t-2 border-border bg-muted/60 font-semibold">
+                      <tr>
+                        <td colSpan={5} className={tdClass}>Total Keseluruhan</td>
+                        <td className={`${tdClass} font-mono`}>{sum.qty}</td>
+                        <td colSpan={9} />
+                        <td className={`${tdClass} text-right font-mono tabular-nums`}>{rupiah.format(sum.money[4])}</td>
+                      </tr>
+                    </tfoot>
+                  );
+                }
                 return (
                   <tfoot className="bg-muted/50 font-semibold">
                     <tr>

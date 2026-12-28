@@ -433,7 +433,7 @@ export default function ProductsPage() {
                 </div>
                 <div>
                   <p className="text-[11px] text-muted-foreground">Stok</p>
-                  <p className="mt-0.5 font-medium">{viewProduct.stok} unit</p>
+                  <p className="mt-0.5 font-medium">{viewProduct.stok} qty</p>
                 </div>
                 <div>
                   <p className="text-[11px] text-muted-foreground">Status</p>

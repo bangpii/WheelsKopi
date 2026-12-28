@@ -19,6 +19,7 @@ export default function KunciTokoPage() {
   const [ready, setReady] = useState(false);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
+  const [dirty, setDirty] = useState(false);
 
   useEffect(() => {
     fetchJson<Settings>("/api/v1/store-lock/settings")
@@ -31,8 +32,12 @@ export default function KunciTokoPage() {
       .catch((error) => setNotice(message(error)));
   }, []);
 
-  const patch = (id: string, change: Partial<Store>) =>
+  const patch = (id: string, change: Partial<Store>) => {
+    setDirty(true);
     setStores((current) => current.map((s) => (s.id === id ? { ...s, ...change } : s)));
+  };
+
+  const lockedRoles = roles.filter((r) => r.locked).map((r) => r.name);
 
   const save = async () => {
     setSaving(true);
@@ -45,6 +50,7 @@ export default function KunciTokoPage() {
           roleIds: roles.filter((r) => r.locked).map((r) => r.id),
         }),
       });
+      setDirty(false);
       setNotice("Pengaturan tersimpan.");
     } catch (error) {
       setNotice(message(error));
@@ -60,22 +66,29 @@ export default function KunciTokoPage() {
           <p className="text-xs font-semibold tracking-widest text-muted-foreground uppercase">Master Management</p>
           <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Kunci Jaringan Toko</h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Role yang dicentang hanya bisa membuat, mengedit, dan menghapus Sellout dari IP tokonya.
+            Toko yang dicentang Aktif hanya bisa membuat, mengubah, dan menghapus Sellout serta Movement
+            dari IP tokonya. Akun Administrator dan Owner pusat tidak pernah dikunci, jadi uji dengan akun cabang.
             IP koneksi kamu saat ini: <span className="font-mono text-foreground">{myIp || "-"}</span>
           </p>
         </header>
 
         <section className="surface p-4">
-          <h2 className="font-display font-semibold">Role yang dikunci</h2>
+          <h2 className="font-display font-semibold">Role yang dikunci (opsional)</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {lockedRoles.length
+              ? `Hanya role ini yang dikunci: ${lockedRoles.join(", ")}. Role lain tetap bebas.`
+              : "Tidak ada yang dicentang: semua akun cabang di toko yang Aktif ikut dikunci."}
+          </p>
           <div className="mt-3 flex flex-wrap gap-4">
             {roles.map((role) => (
               <label key={role.id} className="flex items-center gap-2 text-sm">
                 <input
                   type="checkbox"
                   checked={role.locked}
-                  onChange={(event) =>
-                    setRoles((current) => current.map((r) => (r.id === role.id ? { ...r, locked: event.target.checked } : r)))
-                  }
+                  onChange={(event) => {
+                    setDirty(true);
+                    setRoles((current) => current.map((r) => (r.id === role.id ? { ...r, locked: event.target.checked } : r)));
+                  }}
                 />
                 {role.name}
               </label>
@@ -118,7 +131,10 @@ export default function KunciTokoPage() {
           >
             {saving ? "Menyimpan..." : "Simpan"}
           </button>
-          <p role="status" className="text-sm text-muted-foreground">{notice}</p>
+          <p role="status" className="text-sm text-muted-foreground">
+            {notice}
+            {dirty && <span className="ml-1 text-warning">Perubahan belum disimpan.</span>}
+          </p>
         </div>
       </div>
     </AppShell>

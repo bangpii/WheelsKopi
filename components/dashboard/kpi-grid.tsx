@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Boxes, PackageCheck, TriangleAlert, Wallet } from "lucide-react";
 import { useDashboardData } from "@/lib/dashboard-scope";
+import { filterTransactions } from "@/lib/dashboard-filter";
 import { rupiah } from "@/lib/dashboard-data";
 
 interface KpiGridProps {
@@ -23,31 +24,7 @@ export function KpiGrid({ startDate, endDate }: KpiGridProps) {
   }, []);
 
   // 1. FILTER TRANSAKSI BERDASARKAN TANGGAL
-  const filteredTransactions = transactions.filter((trx) => {
-    if (!startDate && !endDate) return true;
-    
-    const trxDateStr = trx.tanggal || trx.date || trx.createdAt;
-
-    if (!trxDateStr) return false;
-
-    const trxDate = new Date(trxDateStr);
-    
-    if (startDate) {
-      const start = new Date(startDate);
-      start.setHours(0, 0, 0, 0);
-
-      if (trxDate < start) return false;
-    }
-
-    if (endDate) {
-      const end = new Date(endDate);
-      end.setHours(23, 59, 59, 999);
-
-      if (trxDate > end) return false;
-    }
-
-    return true;
-  });
+  const filteredTransactions = filterTransactions(transactions, startDate, endDate);
 
   // 2. HITUNG DATA DINAMIS
   const totalRevenue = filteredTransactions.reduce((acc, curr) => acc + (curr.total || 0), 0);
@@ -68,13 +45,13 @@ export function KpiGrid({ startDate, endDate }: KpiGridProps) {
     {
       label: "Total Pendapatan",
       value: rupiah.format(totalRevenue),
-      hint: startDate || endDate ? "dari filter tanggal" : "total keseluruhan",
+      hint: "hari ini",
       href: "/report/profit",
     },
     {
-      label: "Unit Terjual",
+      label: "Qty Terjual",
       value: totalUnits.toString(),
-      hint: "unit dari transaksi",
+      hint: "terjual hari ini",
       href: "/report/sellout",
     },
     {

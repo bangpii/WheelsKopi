@@ -166,9 +166,9 @@ func (h *Handler) mountMovementRequests(r chi.Router) {
 	r.Get("/movements/requests/branches", h.handleTransferBranches)
 	r.Get("/movements/requests/stock", h.handleTransferStock)
 	r.Get("/movements/requests/origins", h.handleStockOrigins)
-	r.Post("/movements/requests", h.handleCreateTransfer)
-	r.Post("/movements/requests/{id}/{action}", h.handleTransferAction)
-	r.Delete("/movements/requests/{id}", h.handleDeleteTransfer)
+	r.With(h.requireStoreNetwork).Post("/movements/requests", h.handleCreateTransfer)
+	r.With(h.requireStoreNetwork).Post("/movements/requests/{id}/{action}", h.handleTransferAction)
+	r.With(h.requireStoreNetwork).Delete("/movements/requests/{id}", h.handleDeleteTransfer)
 }
 
 func (h *Handler) centralPool(ctx context.Context) (*pgxpool.Pool, error) {

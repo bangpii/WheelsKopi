@@ -23,7 +23,7 @@ import { useStockAges } from "@/lib/use-stock-ages";
 import { StockAgeBadge } from "@/components/stock/stock-age-badge";
 import { isOldStock, oldestDate, summarizeByYear, yearOf, type StockLayer } from "@/lib/stock-age";
 import { OtpDialog } from "@/components/otp-dialog";
-import { useSortedAccess } from "@/lib/sorted-access";
+import { useCategoryAccess } from "@/lib/role-limits";
 import { fetchJson, setOtpGrant } from "@/lib/api";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
@@ -126,7 +126,9 @@ function DistribusiContent() {
   const { storeNames } = useFormStores();
   const can = useCan();
   const division = useDivision();
-  const { sortedBlocked } = useSortedAccess();
+  const access = useCategoryAccess();
+  const canAddIn = (kategori: string | undefined) => access.canAdd("distribusi", kategori);
+  const canWriteIn = (kategori: string | undefined) => access.canWrite("distribusi", kategori);
   const showHargaAsli = useCanSeeHargaAsli();
   const { confirmDelete, dialog: deleteDialog } = useDeleteApproval();
   // Registrasi barang tugas Backoffice; divisi lain di cabang wajib OTP.
@@ -465,8 +467,9 @@ function DistribusiContent() {
   const { page: currentReceiptPage, rows: pagedReceiptRows } = paginateRows(filteredReceiptRows, receiptPage, PAGE_SIZE);
 
   const handleRegister = (values: DistribusiFormValues) => {
-    if (sortedBlocked && values.kategori === "Sorted" && editItem?.kategoriUtama !== "Sorted") {
-      setNotice("Backoffice tidak bisa menambahkan barang Sorted.");
+    const sameCategory = editItem?.kategoriUtama === values.kategori;
+    if ((editItem && !canWriteIn(editItem.kategoriUtama)) || !(sameCategory ? canWriteIn(values.kategori) : canAddIn(values.kategori))) {
+      setNotice(`Role Anda tidak boleh mengelola barang ${values.kategori}.`);
       return;
     }
     if (needsOtp && !editItem) {
@@ -526,6 +529,7 @@ function DistribusiContent() {
   // --- FUNGSI MASTER MEREK & TIPE ---
   const handleAddBrand = () => {
     const brand = newBrand.trim(); const type = newBrandType.trim();
+    if (!canAddIn("Ban")) { setNotice("Role Anda tidak boleh mengelola Merek Ban."); return; }
     if (!brand || !type || banData[brand]) return;
     setNewBrand(""); setNewBrandType("");
 
@@ -542,6 +546,7 @@ function DistribusiContent() {
 
   const handleAddTypeToBrand = (brand: string) => {
     const type = newTypeInput.trim(); if (!type) return;
+    if (!canAddIn("Ban")) { setNotice("Role Anda tidak boleh mengelola Tipe Ban."); return; }
     if ((banData[brand] ?? []).includes(type)) return;
     setNewTypeInput("");
 
@@ -682,7 +687,7 @@ function DistribusiContent() {
 
   // --- FUNGSI MASTER KATEGORI (OTHERS & SORTED) ---
   const handleAddMasterCategory = (type: "Others" | "Sorted") => {
-    if (sortedBlocked && type === "Sorted") { setNotice("Backoffice tidak bisa menambahkan kategori Sorted."); return; }
+    if (!canAddIn(type)) { setNotice(`Role Anda tidak boleh menambah kategori ${type}.`); return; }
     const name = (type === "Others" ? newOtherCategory : newSortedCategory).trim(); if (!name) return;
     const existing = type === "Others" ? otherCategories : sortedCategories;
     if (existing.some((item) => item.toLowerCase() === name.toLowerCase())) return;
@@ -745,7 +750,7 @@ function DistribusiContent() {
   };
 
   const commitCategory = () => {
-    const name = newCategory.trim(); if (!name) return;
+    const name = newCategory.trim(); if (!name || !canAddIn(category)) return;
 
     if (category === "Others") {
       setOtherCategories((prev) => prev.some((item) => item.toLowerCase() === name.toLowerCase()) ? prev : [...prev, name]);
@@ -954,7 +959,7 @@ function DistribusiContent() {
       return;
     }
 
-    if (sortedBlocked && category === "Sorted") { setNotice("Backoffice tidak bisa menambahkan barang Sorted."); return; }
+    if (!canAddIn(category)) { setNotice(`Role Anda tidak boleh menambahkan barang ${category}.`); return; }
 
     const dataRows = rows.slice(1);
     const imported: Product[] = dataRows.map((cols, index) => {
@@ -996,7 +1001,7 @@ function DistribusiContent() {
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Kelola pendaftaran barang, supplier, dan stok dalam satu tampilan.</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            {can("distribusi", "input") && (
+            {can("distribusi", "input") && ["Ban", "Others", "Sorted"].some(canAddIn) && (
               <>
                 <button type="button" onClick={() => { setEditItem(null); setRegisterOpen(true); }} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground shadow-[0_16px_32px_-16px_var(--primary)] transition-transform hover:-translate-y-0.5 active:translate-y-0"><Plus className="size-4" /> Register Produk Baru</button>
               </>
@@ -1040,7 +1045,7 @@ function DistribusiContent() {
                 {isAddingCategory ? (
                   <input autoFocus value={newCategory} onChange={(e) => setNewCategory(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commitCategory(); } if (e.key === "Escape") { setNewCategory(""); setIsAddingCategory(false); } }} onBlur={() => { if (!newCategory.trim()) setIsAddingCategory(false); }} placeholder="Kategori..." className="w-32 rounded-lg border border-border bg-background px-2.5 py-1.5 text-xs outline-none focus:border-primary" />
                 ) : (
-                  can("distribusi", "input") && !(sortedBlocked && category === "Sorted") && <button type="button" onClick={() => setIsAddingCategory(true)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-card"><Plus className="size-3" /> Kategori</button>
+                  can("distribusi", "input") && canAddIn(category) && <button type="button" onClick={() => setIsAddingCategory(true)} className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-card"><Plus className="size-3" /> Kategori</button>
                 )}
               </div>
             )}
@@ -1112,7 +1117,7 @@ function DistribusiContent() {
             )}
             <div className="flex flex-wrap gap-2 lg:col-span-4 lg:justify-end">
               <input ref={fileInputRef} type="file" accept=".csv,.xlsx" className="hidden" onChange={handleImportFile} />
-              {can("distribusi", "input") && !(sortedBlocked && category === "Sorted") && <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Upload className="size-4" /> Import CSV/Excel</button>}
+              {can("distribusi", "input") && canAddIn(category) && <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Upload className="size-4" /> Import CSV/Excel</button>}
               <button type="button" onClick={handleDownloadTemplate} className="inline-flex items-center gap-2 rounded-xl border border-border bg-background/70 px-3.5 py-2.5 text-xs font-semibold transition-colors hover:bg-muted"><Download className="size-4" /> Template CSV</button>
               <button type="button" onClick={handleExportExcel} className="inline-flex items-center gap-2 rounded-xl bg-success px-3.5 py-2.5 text-xs font-semibold text-white transition-transform hover:-translate-y-0.5 active:translate-y-0"><FileSpreadsheet className="size-4" /> Excel</button>
               <button type="button" onClick={handleExportDocument} className="inline-flex items-center gap-2 rounded-xl bg-danger px-3.5 py-2.5 text-xs font-semibold text-white transition-transform hover:-translate-y-0.5 active:translate-y-0"><FileText className="size-4" /> PDF</button>
@@ -1231,7 +1236,7 @@ function DistribusiContent() {
                         <div className="flex flex-col items-center justify-center gap-3 text-center">
                           <span className="flex size-14 items-center justify-center rounded-2xl bg-muted text-muted-foreground"><Box className="size-6" /></span>
                           <div><p className="text-sm font-semibold">Belum ada barang terdaftar</p><p className="mt-1 text-xs text-muted-foreground">Tambahkan produk atau import CSV/Excel.</p></div>
-                          {can("distribusi", "input") && !(sortedBlocked && category === "Sorted") && <button type="button" onClick={() => { setEditItem(null); setRegisterOpen(true); }} className="mt-1 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"><Plus className="size-3.5" /> Register Produk Baru</button>}
+                          {can("distribusi", "input") && canAddIn(category) && <button type="button" onClick={() => { setEditItem(null); setRegisterOpen(true); }} className="mt-1 inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground"><Plus className="size-3.5" /> Register Produk Baru</button>}
                         </div>
                       </td>
                     </tr>
@@ -1267,8 +1272,8 @@ function DistribusiContent() {
                           <td className="px-3 py-3.5">
                             <div className="flex justify-center gap-1">
                               <button onClick={() => setDetailItem(item)} className="rounded-xl p-2 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><Eye className="size-4" /></button>
-                              {can("distribusi", "edit") && <button onClick={() => openEdit(item)} className="rounded-xl p-2 text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary"><Pencil className="size-4" /></button>}
-                              {can("distribusi", "delete") && <button onClick={() => handleDelete(item)} className="rounded-xl p-2 text-muted-foreground transition-colors hover:border-danger/20 hover:bg-danger-soft hover:text-danger"><Trash2 className="size-4" /></button>}
+                              {can("distribusi", "edit") && canWriteIn(item.kategoriUtama) && <button onClick={() => openEdit(item)} className="rounded-xl p-2 text-muted-foreground transition-colors hover:bg-primary-soft hover:text-primary"><Pencil className="size-4" /></button>}
+                              {can("distribusi", "delete") && canWriteIn(item.kategoriUtama) && <button onClick={() => handleDelete(item)} className="rounded-xl p-2 text-muted-foreground transition-colors hover:border-danger/20 hover:bg-danger-soft hover:text-danger"><Trash2 className="size-4" /></button>}
                             </div>
                           </td>
                         </tr>
@@ -1299,7 +1304,7 @@ function DistribusiContent() {
           stores={storeNames}
           defaultStore={branch !== "All" ? branch : storeNames.includes(currentUserStore) ? currentUserStore : ""}
           categories={otherCategories}
-          blockSorted={sortedBlocked && editItem?.kategoriUtama !== "Sorted"}
+          blockedCategories={["Ban", "Others", "Sorted"].filter((name) => name !== editItem?.kategoriUtama && !canAddIn(name))}
           sortedCategories={sortedCategories} // Passing data sorted ke modal
           banData={banData}
           ringData={ringData}
@@ -1365,8 +1370,8 @@ function DistribusiContent() {
                         ) : (
                           <>
                             <span>{cat}</span>
-                            {can("distribusi", "edit") && <button onClick={() => setEditMasterCategoryData({ type: "Others", index: idx, value: cat })} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
-                            {can("distribusi", "delete") && <button onClick={() => handleDeleteMasterCategory("Others", idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
+                            {can("distribusi", "edit") && canWriteIn("Others") && <button onClick={() => setEditMasterCategoryData({ type: "Others", index: idx, value: cat })} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
+                            {can("distribusi", "delete") && canWriteIn("Others") && <button onClick={() => handleDeleteMasterCategory("Others", idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
                           </>
                         )}
                       </div>
@@ -1395,8 +1400,8 @@ function DistribusiContent() {
                         ) : (
                           <>
                             <span>{cat}</span>
-                            {can("distribusi", "edit") && <button onClick={() => setEditMasterCategoryData({ type: "Sorted", index: idx, value: cat })} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
-                            {can("distribusi", "delete") && <button onClick={() => handleDeleteMasterCategory("Sorted", idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
+                            {can("distribusi", "edit") && canWriteIn("Sorted") && <button onClick={() => setEditMasterCategoryData({ type: "Sorted", index: idx, value: cat })} className="ml-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
+                            {can("distribusi", "delete") && canWriteIn("Sorted") && <button onClick={() => handleDeleteMasterCategory("Sorted", idx)} className="text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
                           </>
                         )}
                       </div>
@@ -1440,8 +1445,8 @@ function DistribusiContent() {
                         )}
                         {!isEditingBrand && (
                           <div className="flex gap-1">
-                            {can("distribusi", "edit") && <button onClick={() => { setEditBrandName(brand); setEditBrandValue(brand); }} className="p-1 text-muted-foreground hover:text-primary"><Pencil className="size-3.5" /></button>}
-                            {can("distribusi", "delete") && <button onClick={() => handleDeleteBrand(brand)} className="p-1 text-muted-foreground hover:text-danger"><Trash2 className="size-3.5" /></button>}
+                            {can("distribusi", "edit") && canWriteIn("Ban") && <button onClick={() => { setEditBrandName(brand); setEditBrandValue(brand); }} className="p-1 text-muted-foreground hover:text-primary"><Pencil className="size-3.5" /></button>}
+                            {can("distribusi", "delete") && canWriteIn("Ban") && <button onClick={() => handleDeleteBrand(brand)} className="p-1 text-muted-foreground hover:text-danger"><Trash2 className="size-3.5" /></button>}
                           </div>
                         )}
                       </div>
@@ -1462,8 +1467,8 @@ function DistribusiContent() {
                                 )}
                                 {!isEditingType && (
                                   <div className="flex gap-1">
-                                    {can("distribusi", "edit") && <button onClick={() => setEditTypeData({ brand, index: idx, value: type })} className="p-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
-                                    {can("distribusi", "delete") && <button onClick={() => handleDeleteType(brand, idx)} className="p-1 text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
+                                    {can("distribusi", "edit") && canWriteIn("Ban") && <button onClick={() => setEditTypeData({ brand, index: idx, value: type })} className="p-1 text-muted-foreground hover:text-primary"><Pencil className="size-3" /></button>}
+                                    {can("distribusi", "delete") && canWriteIn("Ban") && <button onClick={() => handleDeleteType(brand, idx)} className="p-1 text-muted-foreground hover:text-danger"><Trash2 className="size-3" /></button>}
                                   </div>
                                 )}
                               </div>

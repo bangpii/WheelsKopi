@@ -56,6 +56,10 @@ export function oldestDate(layers: StockLayer[]): string {
 
 /** PO yang barangnya sudah diterima untuk satu produk, terbaru dulu. */
 function lotsOf(product: Product, orders: PurchaseOrderDetail[]): Lot[] {
+  // Barang hasil Movement hanya memakai PO cabang pemberi (origins), tidak pernah
+  // PO toko sendiri walaupun nama atau kodenya sama.
+  if (product.asalCabang) return [];
+
   const code = norm(product.kodeBarang);
   const name = norm(product.namaBarang);
 

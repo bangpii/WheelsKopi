@@ -179,7 +179,7 @@ export function MekanikHome({ initialQuery = "" }: MekanikHomeProps) {
 
   const stats = [
     { value: String(skuCount), label: "SKU tersedia" },
-    { value: String(totalUnit), label: "Total stok unit" },
+    { value: String(totalUnit), label: "Total stok qty" },
     { value: String(lowStockCount), label: "Stok menipis" },
   ];
 

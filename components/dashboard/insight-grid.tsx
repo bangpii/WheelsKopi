@@ -71,8 +71,7 @@ function buildTopProducts(
   }
 
   return Array.from(sales.values())
-    .sort((a, b) => b.revenue - a.revenue)
-    .slice(0, 4);
+    .sort((a, b) => b.revenue - a.revenue);
 }
 
 function buildCustomers(transactions: Transaction[]): CustomerSales[] {
@@ -99,8 +98,7 @@ function buildCustomers(transactions: Transaction[]): CustomerSales[] {
   }
 
   return Array.from(grouped.values())
-    .sort((a, b) => b.spend - a.spend)
-    .slice(0, 4);
+    .sort((a, b) => b.spend - a.spend);
 }
 
 export function InsightGrid({ startDate, endDate }: InsightGridProps) {
@@ -155,10 +153,10 @@ export function InsightGrid({ startDate, endDate }: InsightGridProps) {
           </Link>
         </div>
 
-        <div className="mt-4 space-y-3">
+        <div className="mt-4 max-h-[20rem] space-y-3 overflow-y-auto pr-2">
           {topProducts.length === 0 ? (
             <p className="rounded-xl bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
-              Belum ada penjualan pada periode ini.
+              Belum ada penjualan hari ini.
             </p>
           ) : (
             topProducts.map((product, index) => (
@@ -168,7 +166,7 @@ export function InsightGrid({ startDate, endDate }: InsightGridProps) {
                 className="flex items-center gap-3 rounded-xl px-1 py-1 transition-colors hover:bg-muted/60"
               >
                 <span className="flex size-9 items-center justify-center rounded-xl bg-muted font-display text-xs font-semibold">
-                  0{index + 1}
+                  {String(index + 1).padStart(2, "0")}
                 </span>
                 <div className="min-w-0 flex-1">
                   <p className="truncate text-sm font-medium">{product.name}</p>
@@ -202,7 +200,7 @@ export function InsightGrid({ startDate, endDate }: InsightGridProps) {
               Target Penjualan
             </h2>
             <p className="mt-1 text-[13px] text-muted-foreground">
-              Akumulasi periode aktif
+              Penjualan hari ini
             </p>
           </div>
           <Link
@@ -240,10 +238,10 @@ export function InsightGrid({ startDate, endDate }: InsightGridProps) {
               Semua
             </Link>
           </div>
-          <div className="mt-3 space-y-2">
+          <div className="mt-3 max-h-[17rem] space-y-2 overflow-y-auto pr-2">
             {customers.length === 0 ? (
               <p className="rounded-xl bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
-                Belum ada pelanggan pada periode ini.
+                Belum ada pelanggan hari ini.
               </p>
             ) : (
               customers.map((customer) => (
@@ -296,7 +294,7 @@ export function InsightGrid({ startDate, endDate }: InsightGridProps) {
           </Link>
         </div>
 
-        <div className="mt-4 space-y-2">
+        <div className="mt-4 max-h-[20rem] space-y-2 overflow-y-auto pr-2">
           {sourceSuppliers.length === 0 ? (
             <p className="rounded-xl bg-muted/40 px-3 py-6 text-center text-xs text-muted-foreground">
               Belum ada supplier terdaftar.

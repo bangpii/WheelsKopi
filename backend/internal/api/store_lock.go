@@ -18,8 +18,10 @@ import (
 	"wheelskopi-backend/internal/auth"
 )
 
-// Kunci jaringan toko: role yang dicentang hanya boleh mengubah sellout dari
-// IP tokonya. Semua data disimpan di database pusat.
+// Kunci jaringan toko: toko yang "Aktif" hanya boleh mengubah Sellout dan
+// Movement dari IP publiknya. Bila ada role yang dicentang, hanya role itu yang
+// dikunci; bila tidak ada satu pun, semua akun yang terdaftar di toko dikunci.
+// Administrator/Owner pusat tidak pernah dikunci. Semua data di database pusat.
 
 type storeLock struct {
 	ID     string   `json:"id"`
@@ -73,18 +75,36 @@ func devPublicIP() string {
 	return devIP.value
 }
 
+type peerAddrKey struct{}
+
+// KeepPeerAddr menyimpan alamat koneksi asli sebelum middleware.RealIP
+// menimpanya dengan isi header yang bisa dipalsukan pengirim.
+func KeepPeerAddr(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), peerAddrKey{}, r.RemoteAddr)))
+	})
+}
+
 // clientIP hanya mempercayai X-Forwarded-For bila request datang dari proxy
 // lokal (ngrok/nginx), supaya header tidak bisa dipalsukan dari luar.
 func clientIP(r *http.Request) string {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	remote := r.RemoteAddr
+	if peer, ok := r.Context().Value(peerAddrKey{}).(string); ok {
+		remote = peer
+	}
+	host, _, err := net.SplitHostPort(remote)
 	if err != nil {
-		host = r.RemoteAddr
+		host = remote
 	}
 	addr, err := netip.ParseAddr(host)
 	if err == nil && (addr.IsLoopback() || addr.IsPrivate()) {
 		parts := strings.Split(strings.Join(r.Header.Values("X-Forwarded-For"), ","), ",")
 		if last, err := netip.ParseAddr(strings.TrimSpace(parts[len(parts)-1])); err == nil {
 			return last.Unmap().String()
+		}
+		// Proxy yang hanya mengirim X-Real-IP (mis. sebagian konfigurasi nginx).
+		if real, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get("X-Real-IP"))); err == nil {
+			return real.Unmap().String()
 		}
 		if os.Getenv("APP_ENV") == "development" {
 			if public := devPublicIP(); public != "" {
@@ -122,18 +142,23 @@ func ipAllowed(ip string, rules []string) bool {
 	return false
 }
 
-// storeLocked: true bila role user dikunci, toko user aktif dikunci, dan IP beda.
-// User berrole terkunci tanpa toko hanya lolos dari salah satu IP toko aktif.
+// storeLocked: true bila toko user aktif dikunci dan IP-nya berbeda.
+// User tanpa toko hanya terkunci bila rolenya dicentang; ia lolos dari salah
+// satu IP toko aktif.
 func (h *Handler) storeLocked(ctx context.Context, claim *auth.Claims, ip string) (bool, error) {
 	if isCentralRole(claim.Role) {
 		return false, nil
 	}
 	pool := h.deps.DB.Pool()
-	var roleLocked bool
-	err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u
-		JOIN store_lock_roles l ON l.role_id = u.role_id WHERE u.id = $1::uuid)`, claim.UserID).Scan(&roleLocked)
-	if err != nil || !roleLocked {
+	var anyRole, roleChecked bool
+	err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM store_lock_roles),
+		EXISTS (SELECT 1 FROM users u JOIN store_lock_roles l ON l.role_id = u.role_id WHERE u.id = $1::uuid)`,
+		claim.UserID).Scan(&anyRole, &roleChecked)
+	if err != nil {
 		return false, err
+	}
+	if anyRole && !roleChecked || !anyRole && claim.StoreID == "" {
+		return false, nil
 	}
 	rows, err := pool.Query(ctx, `SELECT ips FROM store_network_locks
 		WHERE active AND ($1 = '' OR store_id::text = $1)
@@ -156,7 +181,7 @@ func (h *Handler) storeLocked(ctx context.Context, claim *auth.Claims, ip string
 	return found, rows.Err()
 }
 
-// requireStoreNetwork menolak perubahan sellout dari luar jaringan toko.
+// requireStoreNetwork menolak perubahan Sellout/Movement dari luar jaringan toko.
 func (h *Handler) requireStoreNetwork(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		claim, ok := claims(r)
@@ -172,8 +197,12 @@ func (h *Handler) requireStoreNetwork(next http.Handler) http.Handler {
 			return
 		}
 		if locked {
-			h.deps.Logger.Warn("sellout ditolak: di luar jaringan toko", "user", claim.UserID, "ip", ip)
-			writeError(w, http.StatusForbidden, "outside_store_network", "Sellout terkunci. Gunakan internet toko.")
+			subject := "Sellout"
+			if strings.Contains(r.URL.Path, "/movements") {
+				subject = "Movement"
+			}
+			h.deps.Logger.Warn("ditolak: di luar jaringan toko", "menu", subject, "user", claim.UserID, "ip", ip)
+			writeError(w, http.StatusForbidden, "outside_store_network", subject+" terkunci. Gunakan internet toko.")
 			return
 		}
 		next.ServeHTTP(w, r)

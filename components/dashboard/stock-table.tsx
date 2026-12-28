@@ -4,9 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, ArrowUpRight, Filter } from "lucide-react";
 import { rupiah } from "@/lib/dashboard-data";
-import { getDynamicMinStock } from "@/lib/analytics-data";
 import { useClientReady } from "@/lib/context/data-context";
 import { useDashboardData } from "@/lib/dashboard-scope";
+import { useCanSeeHargaAsli } from "@/lib/use-division";
 import { filterTransactions } from "@/lib/dashboard-filter";
 
 interface StockTableProps {
@@ -17,9 +17,12 @@ interface StockTableProps {
 
 const filters = ["Semua", "Ban", "Velg", "Aksesori"];
 
+const HEAD = "sticky top-0 z-10 whitespace-nowrap border-b border-border bg-muted px-3 py-2.5 text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase";
+
 export function StockTable({ startDate, endDate, branch }: StockTableProps) {
   const { products, transactions } = useDashboardData();
   const hydrated = useClientReady();
+  const showHargaAsli = useCanSeeHargaAsli();
   const [activeFilter, setActiveFilter] = useState("Semua");
 
   const sourceProducts = hydrated ? products : [];
@@ -53,29 +56,34 @@ export function StockTable({ startDate, endDate, branch }: StockTableProps) {
         : product.subKategori === "Velg"
           ? "Velg"
           : "Aksesori";
-      const size = isBan
+      // Sama dengan kolom Spesifikasi di menu Distribusi.
+      const spec = isBan
         ? [
             product.ukuranTapak && product.ukuranTinggi
               ? `${product.ukuranTapak}/${product.ukuranTinggi}`
-              : product.ukuran,
+              : product.ukuranTapak || product.ukuranTinggi,
             product.ring,
-          ]
-            .filter(Boolean)
-            .join(" ")
-        : [product.ring, product.wide].filter(Boolean).join(" ");
+          ].filter(Boolean).join(" ")
+        : product.subKategori === "Velg"
+          ? [product.typeVelg, product.ring, product.wide, product.hole, product.et ? `ET ${product.et}` : "", product.colour, product.nobes].filter(Boolean).join(" • ")
+          : product.keterangan || product.ukuran;
 
       return {
         id: product.id,
         name: product.namaBarang,
         brand:
           product.merekBan || product.merekProduk || product.subKategori || "-",
-        size: size || "-",
+        image: product.gambar,
+        subCategory: product.subKategori,
+        owner: product.asalCabang || product.stockOwner || "Semua Cabang",
+        supplier: product.supplier || "-",
+        spec: spec || "-",
         category,
-        price: product.hargaModalToko || 0,
+        capitalPrice: product.standarPrice || product.hargaModalAsli || 0,
+        storePrice: product.hargaModalToko || 0,
         stock: product.stok || 0,
-        minStock: getDynamicMinStock(product.id),
         sold: soldByProduct.get(product.id) ?? 0,
-        href: `/distribusi?tab=${isBan ? "ban" : "others"}`,
+        href: `/distribusi?tab=${isBan ? "ban" : product.kategoriUtama === "Sorted" ? "sorted" : "others"}`,
       };
     })
     .filter((row) => activeFilter === "Semua" || row.category === activeFilter);
@@ -92,7 +100,7 @@ export function StockTable({ startDate, endDate, branch }: StockTableProps) {
             Manajemen Stok
           </h2>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            Pantau harga jual, stok, dan titik restock
+            Stok saat ini dari Distribusi
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -129,119 +137,67 @@ export function StockTable({ startDate, endDate, branch }: StockTableProps) {
         </div>
       </div>
 
-      <div className="mt-5 overflow-x-auto">
-        <table className="w-full min-w-[980px] text-sm">
+      {/* Scroll internal: sekitar 7 baris terlihat, header tetap menempel. */}
+      <div className="mt-5 max-h-[32rem] overflow-auto">
+        <table className="w-full min-w-[1100px] border-separate border-spacing-0 text-sm">
           <thead>
-            <tr className="border-y border-border bg-muted/40">
-              <th className="px-5 py-2.5 text-left text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase sm:px-6">
-                Kode
-              </th>
-              <th className="px-3 py-2.5 text-left text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                Produk
-              </th>
-              <th className="px-3 py-2.5 text-left text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                Ukuran
-              </th>
-              <th className="px-3 py-2.5 text-left text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                Kategori
-              </th>
-              <th className="px-3 py-2.5 text-right text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                Harga Jual
-              </th>
-              <th className="px-3 py-2.5 text-right text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                Stok
-              </th>
-              <th className="px-3 py-2.5 text-right text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                Min.Stok
-              </th>
-              <th className="px-3 py-2.5 text-right text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase">
-                Terjual
-              </th>
-              <th className="px-5 py-2.5 text-right text-[11px] font-semibold tracking-[0.12em] text-muted-foreground uppercase sm:px-6">
-                Status
-              </th>
+            <tr>
+              <th className={`${HEAD} pl-5 text-left sm:pl-6`}>Nama Barang</th>
+              <th className={`${HEAD} text-left`}>Pemilik Barang</th>
+              <th className={`${HEAD} text-left`}>Supplier</th>
+              <th className={`${HEAD} text-left`}>Spesifikasi</th>
+              <th className={`${HEAD} text-right`}>Stok</th>
+              <th className={`${HEAD} text-center`}>Status</th>
+              {showHargaAsli && <th className={`${HEAD} text-right`}>Harga Asli</th>}
+              <th className={`${HEAD} text-right`}>Tagihan Toko</th>
+              <th className={`${HEAD} pr-5 text-right sm:pr-6`}>Terjual Hari Ini</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr>
-                <td
-                  colSpan={9}
-                  className="px-6 py-12 text-center text-sm text-muted-foreground"
-                >
+                <td colSpan={showHargaAsli ? 9 : 8} className="px-6 py-12 text-center text-sm text-muted-foreground">
                   Belum ada produk pada filter ini.
                 </td>
               </tr>
             ) : (
               rows.map((item) => {
-                const low = item.stock <= item.minStock;
-                const out = item.stock <= 0;
+                const out = item.stock < 2;
+                const low = item.stock <= 5;
+                const tone = out ? "bg-danger-soft text-danger" : low ? "bg-warning-soft text-warning" : "bg-success-soft text-success";
+                const cell = "border-b border-border/70 px-3 py-3 text-xs";
 
                 return (
-                  <tr
-                    key={item.id}
-                    className="group border-b border-border/70 transition-colors hover:bg-muted/40"
-                  >
-                    <td className="px-5 py-3 font-mono text-xs font-medium tabular-nums sm:px-6">
-                      {item.id}
-                    </td>
-                    <td className="px-3 py-3">
-                      <Link href={item.href} className="flex items-center gap-3">
-                        <span className="flex size-9 items-center justify-center rounded-xl bg-primary/10 font-display text-[10px] font-semibold text-primary">
-                          {item.brand.slice(0, 3).toUpperCase()}
-                        </span>
+                  <tr key={item.id} className="group transition-colors hover:bg-muted/40">
+                    <td className={`${cell} pl-5 sm:pl-6`}>
+                      <Link href={item.href} className="flex min-w-56 items-center gap-3">
+                        {item.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={item.image} alt={item.name} loading="lazy" className="size-10 shrink-0 rounded-xl border border-border object-cover" />
+                        ) : (
+                          <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 font-display text-[10px] font-semibold text-primary">
+                            {item.brand.slice(0, 3).toUpperCase()}
+                          </span>
+                        )}
                         <div className="min-w-0">
-                          <p className="truncate font-medium group-hover:text-primary">
-                            {item.name}
-                          </p>
-                          <p className="truncate text-[11px] text-muted-foreground">
-                            {item.brand}
-                          </p>
+                          <p className="max-w-56 truncate text-sm font-medium group-hover:text-primary">{item.name}</p>
+                          <p className="truncate text-[11px] text-muted-foreground">{item.subCategory}</p>
                         </div>
                       </Link>
                     </td>
-                    <td className="px-3 py-3 text-muted-foreground">
-                      {item.size}
-                    </td>
-                    <td className="px-3 py-3">
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-xs">
-                        {item.category}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums">
-                      {item.price > 0 ? rupiah.format(item.price) : "-"}
-                    </td>
-                    <td className="px-3 py-3 text-right">
-                      <span
-                        className={`font-mono tabular-nums ${out ? "text-danger" : low ? "text-warning" : ""}`}
-                      >
-                        {item.stock}
-                      </span>
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-muted-foreground">
-                      {item.minStock}
-                    </td>
-                    <td className="px-3 py-3 text-right font-mono tabular-nums text-muted-foreground">
-                      {item.sold}
-                    </td>
-                    <td className="px-5 py-3 text-right sm:px-6">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-semibold ${
-                          out
-                            ? "bg-danger-soft text-danger"
-                            : low
-                              ? "bg-warning-soft text-warning"
-                              : "bg-success-soft text-success"
-                        }`}
-                      >
+                    <td className={`${cell} whitespace-nowrap`}>{item.owner}</td>
+                    <td className={`${cell} whitespace-nowrap`}>{item.supplier}</td>
+                    <td className={`${cell} whitespace-nowrap`}>{item.spec}</td>
+                    <td className={`${cell} text-right font-mono tabular-nums`}>{item.stock}</td>
+                    <td className={`${cell} text-center`}>
+                      <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 font-semibold ${tone}`}>
                         {out && <AlertTriangle className="size-3.5" />}
-                        {out
-                          ? "Stok Habis"
-                          : low
-                            ? "Segera Restock"
-                            : "Aman"}
+                        {out ? "Wajib Pesan" : low ? "Menipis" : "Tersedia"}
                       </span>
                     </td>
+                    {showHargaAsli && <td className={`${cell} whitespace-nowrap text-right font-mono tabular-nums`}>{money(item.capitalPrice)}</td>}
+                    <td className={`${cell} whitespace-nowrap text-right font-mono tabular-nums`}>{money(item.storePrice)}</td>
+                    <td className={`${cell} pr-5 text-right font-mono tabular-nums sm:pr-6`}>{item.sold}</td>
                   </tr>
                 );
               })
@@ -252,3 +208,5 @@ export function StockTable({ startDate, endDate, branch }: StockTableProps) {
     </section>
   );
 }
+
+const money = (value: number) => (value > 0 ? rupiah.format(value) : "-");

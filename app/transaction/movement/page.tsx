@@ -7,6 +7,8 @@ import { BxPencil, BxShow, BxTrash } from "@/components/box-icons";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { isApiMode } from "@/lib/api";
 import { rupiah } from "@/lib/dashboard-data";
+import { hasFullAccessRole, isOwnerRole } from "@/lib/auth";
+import { useCurrentUser } from "@/lib/use-current-user";
 import { closeOnBackdrop } from "@/lib/modal";
 import {
   createTransfer,
@@ -78,6 +80,7 @@ const dateText = (value: string) => (value ? displayDate(value) : "-");
 
 export default function MovementPage() {
   const can = useCan();
+  const { role } = useCurrentUser();
   const showBranchFilter = useShowBranchFilter();
   const { transfers, loading, loadError, reload } = useTransfers();
   const [branches, setBranches] = useState<TransferBranch[]>([]);
@@ -267,8 +270,21 @@ export default function MovementPage() {
                     const progress = transferProgress(row);
                     const payments = row.payments ?? [];
                     const pending = payments.filter((payment) => payment.done && payment.spendPending);
-                    const editable = row.status === "Menunggu";
-                    const deletable = editable || row.status === "Ditolak" || row.status === "Dibatalkan";
+                    // Administrator/Owner, atau Owner cabang peminta: boleh ubah/hapus
+                    // selama belum ada yang terjual atau dibayar.
+                    const override =
+                      hasFullAccessRole(role) || (isOwnerRole(role) && ownStoreId === row.requesterStoreId);
+                    const lockReason = !override
+                      ? `status ${row.status}`
+                      : payments.length > 0 || row.paid
+                        ? "sudah ada pembayaran, batalkan dulu"
+                        : approved && progress.sold > 0
+                          ? "sudah ada yang terjual"
+                          : "";
+                    const editable = override ? !lockReason : row.status === "Menunggu";
+                    const deletable = override
+                      ? !lockReason
+                      : row.status === "Menunggu" || row.status === "Ditolak" || row.status === "Dibatalkan";
                     const button = (type: ModalAction, label: string) => (
                       <button type="button" className={smallButton} onClick={() => setAction({ row, type })}>{label}</button>
                     );
@@ -357,12 +373,12 @@ export default function MovementPage() {
                               <BxShow className="size-4" />
                             </button>
                             {tab === "request" && canInput && (
-                              <button type="button" disabled={!editable} onClick={() => setEditing(row)} className={`${iconButton} bg-primary text-primary-foreground`} title={editable ? "Edit" : `Tidak bisa diubah: status ${row.status}`} aria-label="Edit">
+                              <button type="button" disabled={!editable} onClick={() => setEditing(row)} className={`${iconButton} bg-primary text-primary-foreground`} title={editable ? "Edit" : `Tidak bisa diubah: ${lockReason}`} aria-label="Edit">
                                 <BxPencil className="size-4" />
                               </button>
                             )}
                             {tab === "request" && canDelete && (
-                              <button type="button" disabled={!deletable} onClick={() => setAction({ row, type: "delete" })} className={`${iconButton} bg-red-600 text-white`} title={deletable ? "Hapus" : `Tidak bisa dihapus: status ${row.status}`} aria-label="Hapus">
+                              <button type="button" disabled={!deletable} onClick={() => setAction({ row, type: "delete" })} className={`${iconButton} bg-red-600 text-white`} title={deletable ? "Hapus" : `Tidak bisa dihapus: ${lockReason}`} aria-label="Hapus">
                                 <BxTrash className="size-4" />
                               </button>
                             )}
@@ -455,7 +471,7 @@ function RequestModal({
   useEffect(() => {
     if (!source) return;
     let active = true;
-    listTransferStock(source)
+    listTransferStock(source, editing?.id)
       .then((rows) => active && setLoaded({ store: source, rows }))
       .catch((failure) => {
         if (!active) return;
@@ -465,7 +481,7 @@ function RequestModal({
     return () => {
       active = false;
     };
-  }, [source]);
+  }, [source, editing?.id]);
 
   const stockLoading = Boolean(source) && loaded.store !== source;
   const stock = useMemo(() => (loaded.store === source ? loaded.rows : []), [loaded, source]);
@@ -805,7 +821,10 @@ function ActionModal({
     "post-spend": toConfirm
       ? `${rupiah.format(toConfirm.amount)} akan dicatat sebagai pengeluaran (Movement) di Daily Spend ${row.requesterName}.`
       : "",
-    delete: "Permintaan ini dihapus permanen. Stok tidak berubah.",
+    delete:
+      row.status === "Disetujui" || row.status === "Diproses"
+        ? `Movement ini dihapus permanen. Stok dikembalikan dari ${row.requesterName} ke ${row.sourceName}.`
+        : "Permintaan ini dihapus permanen. Stok tidak berubah.",
   };
 
   const submit = async (event: React.FormEvent<HTMLFormElement>) => {

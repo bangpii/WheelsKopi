@@ -31,7 +31,7 @@ import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { StockOwnerSelect } from "@/components/stock-owner-select";
 import { LEGACY_STOCK_OWNERS } from "@/lib/stock-owners";
-import { useSortedAccess } from "@/lib/sorted-access";
+import { useCategoryAccess } from "@/lib/role-limits";
 
 export interface POColumn {
   key: string;
@@ -286,7 +286,9 @@ export default function PurchaseOrdersPage() {
   );
 
   const can = useCan();
-  const { canAdd, canWrite } = useSortedAccess();
+  const access = useCategoryAccess();
+  const canAdd = (category: string | undefined) => access.canAdd("purchase-order", category);
+  const canWrite = (category: string | undefined) => access.canWrite("purchase-order", category);
   const addable = (["Ban", "Others", "Sorted"] as const).filter((category) => canAdd(category));
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
@@ -758,7 +760,7 @@ export default function PurchaseOrdersPage() {
                               <Pencil className="size-4" />
                             </button>
                           )}
-                          <button type="button" onClick={() => setSelected(row)} className="rounded-lg bg-muted p-2 text-muted-foreground transition hover:text-accent" title="Detail">
+                          <button type="button" onClick={() => setSelected(row)} className="rounded-lg bg-muted p-2 text-muted-foreground transition hover:text-primary" title="Detail">
                             <Eye className="size-4" />
                           </button>
                           {can("purchase-order", "delete") && canWrite(row.category) && (
@@ -851,7 +853,7 @@ export default function PurchaseOrdersPage() {
               {/* DATA DARI DISTRIBUSI */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4 rounded-xl border border-accent/20 bg-accent/5 p-4">
                 <div className="sm:col-span-2 lg:col-span-4">
-                  <h3 className="text-sm font-semibold text-accent mb-3">Pilih Barang dari Distribusi</h3>
+                  <h3 className="text-sm font-semibold text-primary mb-3">Pilih Barang dari Distribusi</h3>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <Field label="Item Terdaftar" required>
                       <select 

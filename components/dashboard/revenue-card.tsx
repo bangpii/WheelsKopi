@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useDashboardData } from "@/lib/dashboard-scope";
+import { filterTransactions } from "@/lib/dashboard-filter";
 import { rupiah } from "@/lib/dashboard-data";
 
 const WIDTH = 720;
@@ -15,8 +16,6 @@ interface RevenueCardProps {
   startDate?: string;
   endDate?: string;
 }
-
-const MONTHS = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Ags", "Sep", "Okt", "Nov", "Des"];
 
 function smoothPath(points: [number, number][]): string {
   if (points.length < 2) return "";
@@ -35,68 +34,36 @@ function smoothPath(points: [number, number][]): string {
   return path;
 }
 
-export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
+export function RevenueCard({ startDate }: RevenueCardProps) {
   const { transactions } = useDashboardData();
   const [mounted, setMounted] = useState(false);
-  
-  // Default statis untuk SSR, lalu disesuaikan di browser
-  const [currentYear, setCurrentYear] = useState<number>(2026);
-  const [currentMonth, setCurrentMonth] = useState<number>(0);
 
   useEffect(() => {
     setMounted(true);
-    const now = new Date();
-    setCurrentYear(now.getFullYear());
-    setCurrentMonth(now.getMonth());
   }, []);
 
-  // 1. FILTER TRANSAKSI
+  // Pendapatan per jam untuk tanggal yang dipantau, dibandingkan dengan kemarin.
   const sourceTransactions = mounted ? transactions : [];
+  const day = startDate ?? "";
+  const todays = filterTransactions(sourceTransactions, day, day);
 
-  const filteredTransactions = sourceTransactions.filter((trx) => {
-    if (!startDate && !endDate) return true;
-    const trxDateStr = trx.tanggal || trx.date || trx.createdAt;
-    if (!trxDateStr) return false;
-    const trxDate = new Date(trxDateStr);
-    if (startDate && trxDate < new Date(new Date(startDate).setHours(0,0,0,0))) return false;
-    if (endDate && trxDate > new Date(new Date(endDate).setHours(23,59,59,999))) return false;
-    return true;
-  });
+  const dailyData = Array.from({ length: 24 }, (_, hour) => ({
+    day: `${String(hour).padStart(2, "0")}:00`,
+    value: todays.reduce(
+      (acc, trx) => (parseInt(trx.time ?? "", 10) === hour ? acc + (trx.total || 0) : acc),
+      0,
+    ),
+  }));
 
-  // 2. TENTUKAN PERIODE (mengikuti filter tanggal bila ada)
-  const filterStart = startDate ? new Date(startDate) : null;
-  const periodYear = filterStart ? filterStart.getFullYear() : currentYear;
-  const periodMonth = filterStart ? filterStart.getMonth() : currentMonth;
-  const periodLabel = `${MONTHS[periodMonth]} ${periodYear}`;
+  const dynamicRevenue = todays.reduce((acc, trx) => acc + (trx.total || 0), 0);
 
-  // 3. HITUNG PENDAPATAN HARIAN SATU BULAN PENUH
-  const daysInMonth = new Date(periodYear, periodMonth + 1, 0).getDate();
-  const dailyData = Array.from({ length: daysInMonth }, (_, i) => i + 1).map((day) => {
-    const total = filteredTransactions.reduce((acc, trx) => {
-      const dateStr = trx.tanggal || trx.date || trx.createdAt;
-      if (!dateStr) return acc;
-
-      const date = new Date(dateStr);
-      const isSamePeriod =
-        date.getFullYear() === periodYear &&
-        date.getMonth() === periodMonth &&
-        date.getDate() === day;
-
-      return isSamePeriod ? acc + (trx.total || 0) : acc;
-    }, 0);
-
-    return { day: String(day).padStart(2, "0"), value: total };
-  });
-
-  const dynamicRevenue = dailyData.reduce((acc, point) => acc + point.value, 0);
-
-  const previous = new Date(periodYear, periodMonth - 1, 1);
-  const previousRevenue = sourceTransactions.reduce((acc, trx) => {
-    const date = new Date(trx.tanggal || trx.date || trx.createdAt || "");
-    return date.getFullYear() === previous.getFullYear() && date.getMonth() === previous.getMonth()
-      ? acc + (trx.total || 0)
-      : acc;
-  }, 0);
+  const before = new Date(`${day || "1970-01-02"}T00:00:00Z`);
+  before.setUTCDate(before.getUTCDate() - 1);
+  const yesterday = before.toISOString().slice(0, 10);
+  const previousRevenue = filterTransactions(sourceTransactions, yesterday, yesterday).reduce(
+    (acc, trx) => acc + (trx.total || 0),
+    0,
+  );
   const change = previousRevenue > 0 ? ((dynamicRevenue - previousRevenue) / previousRevenue) * 100 : null;
 
   // 4. LOGIKA GRAFIK
@@ -125,14 +92,12 @@ export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
         <div>
           <h2 className="font-display text-base font-semibold tracking-tight">Performa Penjualan</h2>
           <p className="mt-1 text-[13px] text-muted-foreground">
-            {mounted
-              ? `Pendapatan harian · ${periodLabel}`
-              : "Pendapatan harian"}
+            Pendapatan hari ini per jam
           </p>
         </div>
         <div className="flex items-center gap-2 rounded-xl border border-border bg-muted/60 p-1 text-xs font-medium">
           <span className="rounded-lg bg-card px-3 py-1.5 text-foreground shadow-sm">
-            Per Hari
+            Per Jam
           </span>
           <Link
             href="/report/profit"
@@ -149,7 +114,7 @@ export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
         </p>
         {change !== null && (
           <span className="text-xs text-muted-foreground">
-            {change >= 0 ? "Naik" : "Turun"} {Math.abs(change).toFixed(1)}% dari bulan lalu
+            {change >= 0 ? "Naik" : "Turun"} {Math.abs(change).toFixed(1)}% dari kemarin
           </span>
         )}
       </div>
@@ -185,7 +150,7 @@ export function RevenueCard({ startDate, endDate }: RevenueCardProps) {
         </svg>
 
         <div className="mt-3 flex justify-between px-0.5 text-center text-[10px] font-medium text-muted-foreground sm:text-[11px]">
-          {dailyData.filter((_, i) => i % 5 === 0).map((point) => (
+          {dailyData.filter((_, i) => i % 6 === 0 || i === 23).map((point) => (
             <span key={point.day}>{point.day}</span>
           ))}
         </div>

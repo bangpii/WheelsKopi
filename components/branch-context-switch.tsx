@@ -3,6 +3,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { Building2, ChevronDown } from "lucide-react";
 import {
+  fetchJson,
   getActiveBranchStoreId,
   setActiveBranchStoreId,
 } from "@/lib/api";
@@ -36,6 +37,18 @@ export function BranchContextSwitch({ isPusat }: BranchContextSwitchProps) {
     void fetchBranchOptions().then((rows) => {
       if (!cancelled) setBranches(rows);
     });
+
+    // Cabang yang sedang dibuka sudah dihapus (mis. reset data): kembali ke pusat.
+    // Gagal memuat daftar tidak mengubah apa pun.
+    void fetchJson<{ branches?: { store_id?: string }[] }>("/api/v1/branches", { method: "GET" })
+      .then((res) => {
+        const current = getActiveBranchStoreId();
+        if (cancelled || !current || !res.branches) return;
+        if (res.branches.some((row) => row.store_id === current)) return;
+        setActiveBranchStoreId("");
+        window.location.reload();
+      })
+      .catch(() => {});
 
     return () => {
       cancelled = true;

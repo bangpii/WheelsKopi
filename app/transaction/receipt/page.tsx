@@ -27,7 +27,7 @@ import { useModalDraft } from "@/lib/use-modal-draft";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
 import { poColumns } from "@/app/purchase-orders/page";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
-import { useSortedAccess } from "@/lib/sorted-access";
+import { useCategoryAccess } from "@/lib/role-limits";
 
 const PAGE_SIZE = 8;
 
@@ -204,7 +204,9 @@ export default function ReceiptPurchaseOrderPage() {
   const can = useCan();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
-  const { canAdd, canWrite } = useSortedAccess();
+  const access = useCategoryAccess();
+  const canAdd = (category: string | undefined) => access.canAdd("receipt", category);
+  const canWrite = (category: string | undefined) => access.canWrite("receipt", category);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [viewing, setViewing] = useState<ReceiptPORecord | null>(null);

@@ -28,3 +28,25 @@ func TestSortedForbidden(t *testing.T) {
 		}
 	}
 }
+
+func TestCategoryAllowed(t *testing.T) {
+	keys := map[string]bool{"purchase-order-ban_kelola": true, "distribusi-others_kelola": true}
+	cases := []struct {
+		resource, method, category string
+		want                       bool
+	}{
+		{poPath, http.MethodPost, "Ban", true},
+		{receiptPath, http.MethodPost, "Ban", true},
+		{poPath, http.MethodPost, "Sorted", false},
+		{poPath, http.MethodPost, "Others", false},
+		{poPath, http.MethodPut, "Others", true},
+		{"/products", http.MethodPost, "Others", true},
+		{"/products", http.MethodDelete, "Sorted", false},
+		{poPath, http.MethodDelete, "", true},
+	}
+	for _, c := range cases {
+		if got := categoryAllowed(keys, c.resource, c.method, c.category); got != c.want {
+			t.Errorf("%+v: got %v", c, got)
+		}
+	}
+}

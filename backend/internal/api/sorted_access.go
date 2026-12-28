@@ -1,9 +1,13 @@
 package api
 
-// Hak akses kategori Sorted untuk cabang Koko Wheels & Golden Rims:
+// Hak akses kategori barang.
+//
+// Role yang sudah diatur di Utility (punya key "kategori_diatur") mengikuti
+// centang Utility di semua cabang. Role yang belum diatur memakai aturan bawaan
+// Sorted untuk cabang Koko Wheels & Golden Rims:
 //   - Backoffice tidak boleh menambah barang, PO, atau Receipt PO Sorted.
 //   - Penjualan hanya boleh menulis PO & Receipt PO Sorted.
-// Administrator dan Owner tidak dibatasi. Aturan yang sama di lib/sorted-access.ts.
+// Administrator dan Owner tidak dibatasi. Aturan yang sama di lib/role-limits.ts.
 
 import (
 	"bytes"
@@ -36,6 +40,50 @@ func sortedForbidden(division, resource, method, category string, previous strin
 	return (category != "" && category != "Sorted") || (previous != "" && previous != "Sorted")
 }
 
+const categoryCustomKey = "kategori_diatur"
+
+// categoryAllowed memeriksa centang Utility. Server menerima izin dari modul
+// mana pun yang menulis ke resource yang sama, karena simpan PO ikut menulis
+// Receipt PO (dan sebaliknya) serta terima barang ikut menulis data barang.
+// Batasan per menu ditegakkan oleh tampilan.
+func categoryAllowed(keys map[string]bool, resource, method, category string) bool {
+	if category != "Ban" && category != "Others" && category != "Sorted" {
+		return true
+	}
+	modules := []string{"purchase-order", "receipt"}
+	// Edit barang di Distribusi ikut memperbarui kode barang di PO (PUT).
+	if resource == "/products" || (resource == poPath && method == http.MethodPut) {
+		modules = append(modules, "distribusi")
+	}
+	for _, module := range modules {
+		if keys[module+"-"+strings.ToLower(category)+"_kelola"] {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *Handler) permissionKeys(ctx context.Context, userID string) (map[string]bool, error) {
+	rows, err := h.deps.DB.Pool().Query(ctx, `
+		SELECT p.key FROM users u
+		JOIN role_permissions rp ON rp.role_id = u.role_id
+		JOIN permissions p ON p.id = rp.permission_id
+		WHERE u.id = $1::uuid`, userID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	keys := map[string]bool{}
+	for rows.Next() {
+		var key string
+		if err := rows.Scan(&key); err != nil {
+			return nil, err
+		}
+		keys[key] = true
+	}
+	return keys, rows.Err()
+}
+
 func (h *Handler) sortedGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/v1"), "/")
@@ -48,9 +96,21 @@ func (h *Handler) sortedGuard(next http.Handler) http.Handler {
 			}
 		}
 		claim, ok := claims(r)
-		// Untuk barang hanya penambahan (POST) yang dibatasi.
-		if resource == "" || !isWrite(r.Method) || (resource == "/products" && r.Method != http.MethodPost) ||
+		// PUT barang tidak dibatasi di server: dipakai juga untuk update stok.
+		if resource == "" || !isWrite(r.Method) || (resource == "/products" && r.Method == http.MethodPut) ||
 			!ok || isCentralRole(claim.Role) || isBranchOwner(claim.Role) || h.deps.DB == nil || h.deps.DB.Pool() == nil {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		keys, err := h.permissionKeys(r.Context(), claim.UserID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "permission_check_failed", "Gagal memeriksa permission.")
+			return
+		}
+		custom := keys[categoryCustomKey]
+		// Aturan bawaan: untuk barang hanya penambahan (POST) yang dibatasi.
+		if !custom && resource == "/products" && r.Method != http.MethodPost {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -62,7 +122,7 @@ func (h *Handler) sortedGuard(next http.Handler) http.Handler {
 			writeError(w, http.StatusInternalServerError, "permission_check_failed", "Gagal memeriksa permission.")
 			return
 		}
-		if !sortedRuleStore.MatchString(store) {
+		if !custom && !sortedRuleStore.MatchString(store) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -88,6 +148,9 @@ func (h *Handler) sortedGuard(next http.Handler) http.Handler {
 		switch resource {
 		case "/products":
 			category = pick(body, "kategori", "kind")
+			if r.Method == http.MethodDelete && looksLikeUUID(id) && pool != nil {
+				_ = pool.QueryRow(r.Context(), `SELECT kind FROM products WHERE id = $1::uuid`, id).Scan(&category)
+			}
 		case poPath:
 			category = pick(body, "category", "kategori")
 			if looksLikeUUID(id) {
@@ -103,7 +166,11 @@ func (h *Handler) sortedGuard(next http.Handler) http.Handler {
 			}
 		}
 
-		if sortedForbidden(user.Division, resource, r.Method, category, previous) {
+		forbidden := sortedForbidden(user.Division, resource, r.Method, category, previous)
+		if custom {
+			forbidden = !categoryAllowed(keys, resource, r.Method, category) || !categoryAllowed(keys, resource, r.Method, previous)
+		}
+		if forbidden {
 			writeError(w, http.StatusForbidden, "category_forbidden", "Role Anda tidak boleh menyimpan kategori ini.")
 			return
 		}

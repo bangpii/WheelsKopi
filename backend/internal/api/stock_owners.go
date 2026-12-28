@@ -16,7 +16,8 @@ CREATE TABLE IF NOT EXISTS stock_owner_options (
 	name       text NOT NULL,
 	created_at timestamptz NOT NULL DEFAULT now()
 );
-CREATE UNIQUE INDEX IF NOT EXISTS stock_owner_options_key ON stock_owner_options (store_key, lower(name));`
+CREATE UNIQUE INDEX IF NOT EXISTS stock_owner_options_key ON stock_owner_options (store_key, lower(name));
+ALTER TABLE stock_owner_options ADD COLUMN IF NOT EXISTS hidden boolean NOT NULL DEFAULT false;`
 
 // stockOwnerContext: user cabang hanya boleh mengelola daftar tokonya sendiri.
 func (h *Handler) stockOwnerContext(w http.ResponseWriter, r *http.Request, store string) (*pgxpool.Pool, string, bool) {
@@ -64,22 +65,27 @@ func (h *Handler) handleListStockOwners(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	rows, err := pool.Query(r.Context(), `SELECT name FROM stock_owner_options WHERE store_key = $1 ORDER BY created_at, name`, key)
+	rows, err := pool.Query(r.Context(), `SELECT name, hidden FROM stock_owner_options WHERE store_key = $1 ORDER BY created_at, name`, key)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 		return
 	}
 	defer rows.Close()
-	names := []string{}
+	names, hidden := []string{}, []string{}
 	for rows.Next() {
 		var name string
-		if err := rows.Scan(&name); err != nil {
+		var isHidden bool
+		if err := rows.Scan(&name, &isHidden); err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 			return
 		}
-		names = append(names, name)
+		if isHidden {
+			hidden = append(hidden, name)
+		} else {
+			names = append(names, name)
+		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": names})
+	writeJSON(w, http.StatusOK, map[string]any{"data": names, "hidden": hidden})
 }
 
 // handleChangeStockOwner menambah (POST) atau menghapus (DELETE) satu pilihan.
@@ -103,9 +109,20 @@ func (h *Handler) handleChangeStockOwner(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "validation_error", "Nama Stock Owner wajib diisi (maks. 80 karakter).")
 		return
 	}
-	query := `INSERT INTO stock_owner_options (store_key, name) VALUES ($1, $2) ON CONFLICT DO NOTHING`
+	// Menambah kembali nama yang disembunyikan akan menampilkannya lagi.
+	query := `INSERT INTO stock_owner_options (store_key, name) VALUES ($1, $2)
+		ON CONFLICT (store_key, lower(name)) DO UPDATE SET hidden = false`
 	if r.Method == http.MethodDelete {
 		query = `DELETE FROM stock_owner_options WHERE store_key = $1 AND lower(name) = lower($2)`
+		// hide=true: pilihan bawaan disembunyikan, khusus Administrator/Owner.
+		if hide, _ := body["hide"].(bool); hide {
+			if !isCentralRole(claim.Role) && !isBranchOwner(claim.Role) {
+				writeError(w, http.StatusForbidden, "forbidden", "Pilihan bawaan hanya bisa dihapus Administrator/Owner.")
+				return
+			}
+			query = `INSERT INTO stock_owner_options (store_key, name, hidden) VALUES ($1, $2, true)
+				ON CONFLICT (store_key, lower(name)) DO UPDATE SET hidden = true`
+		}
 	}
 	if _, err := pool.Exec(r.Context(), query, key, name); err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())

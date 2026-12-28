@@ -63,6 +63,9 @@ func (h *Handler) syncRolesToBranches(next http.Handler) http.Handler {
 			if err := h.deps.Branch.SyncRoleToBranches(ctx, id, deleted); err != nil {
 				h.deps.Logger.Warn("sinkron role ke cabang gagal", "role_id", id, "err", err)
 			}
+			// Kabari ulang setelah database cabang diperbarui, supaya user cabang
+			// yang sedang login langsung memuat izin terbaru (realtime).
+			h.broadcast("roles.permissions.updated", map[string]string{"role_id": id})
 		}()
 	})
 }

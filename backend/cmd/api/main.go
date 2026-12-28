@@ -180,10 +180,12 @@ func main() {
 	defer stopSync()
 
 	var syncNow func(uuid.UUID, string)
+	var pauseSync func() func()
 	if db != nil && branchManager != nil {
 		syncer := branchsync.New(db.Pool(), branchManager, cfg.BranchSync.Interval, logger)
 		syncer.OnSynced(func(event string) { hub.Broadcast(realtime.Event{Type: event}) })
 		syncNow = syncer.Trigger
+		pauseSync = syncer.Pause
 		go syncer.Run(syncCtx)
 	}
 
@@ -203,7 +205,8 @@ func main() {
 		Media:  mediaService,
 		Branch: branchManager,
 
-		SyncNow: syncNow,
+		SyncNow:   syncNow,
+		PauseSync: pauseSync,
 	})
 
 	app := server.New(server.Deps{

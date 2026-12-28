@@ -194,6 +194,15 @@ func (m *Manager) Drop(ctx context.Context, storeID uuid.UUID) error {
 		return fmt.Errorf("baca database cabang: %w", err)
 	}
 
+	// Pengaman: database pusat tidak boleh ikut terhapus walau catatannya salah.
+	var current string
+	if err := m.central.QueryRow(ctx, `SELECT current_database()`).Scan(&current); err != nil {
+		return fmt.Errorf("baca nama database pusat: %w", err)
+	}
+	if mode == "database" && (name == current || m.stockDatabaseOf(ctx, storeID) == current) {
+		return fmt.Errorf("database %s adalah database pusat, tidak dihapus", current)
+	}
+
 	// Tutup pool yang sedang dipakai agar koneksi ke database cabang lepas.
 	m.mu.Lock()
 	if pool, ok := m.pools[name]; ok {
@@ -399,7 +408,9 @@ func (m *Manager) runMigrations(ctx context.Context, pool *pgxpool.Pool) error {
 }
 
 var masterTables = []string{
-	"tenants", "stores", "roles", "permissions", "role_permissions", "users",
+	// "permissions" harus sebelum "roles": trigger role Owner di database cabang
+	// membuat izin yang belum ada, dan ID-nya harus sama dengan ID di pusat.
+	"tenants", "stores", "permissions", "roles", "role_permissions", "users",
 	"suppliers", "payments", "product_categories", "product_brands", "product_brand_types",
 	"product_rings", "products", "product_tire_details", "product_wheel_details",
 	"inventory_stocks", "services", "library_cars", "library_car_sizes",

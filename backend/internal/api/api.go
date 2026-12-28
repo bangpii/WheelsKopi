@@ -40,6 +40,9 @@ type Deps struct {
 	Branch *branch.Manager
 	// SyncNow memicu sinkron cabang ke pusat (boleh nil).
 	SyncNow func(storeID uuid.UUID, event string)
+
+	// PauseSync menahan sinkron cabang selama reset data (boleh nil).
+	PauseSync func() (resume func())
 }
 
 // Handler membungkus seluruh endpoint domain.

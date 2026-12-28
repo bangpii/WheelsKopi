@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,6 +36,17 @@ type Syncer struct {
 
 	queue    chan request
 	onSynced func(event string)
+
+	// busy dipegang selama satu pekerjaan sinkron berjalan.
+	busy sync.Mutex
+}
+
+// Pause menunggu sinkron yang sedang berjalan selesai lalu menahan sinkron
+// berikutnya sampai fungsi hasil dipanggil. Dipakai saat reset data agar
+// baris cabang yang baru dihapus tidak disalin lagi ke pusat.
+func (s *Syncer) Pause() (resume func()) {
+	s.busy.Lock()
+	return s.busy.Unlock
 }
 
 type request struct {
@@ -103,13 +115,19 @@ func (s *Syncer) Run(ctx context.Context) {
 			return
 		case req := <-s.queue:
 			// Satu goroutine dengan sinkron periodik, jadi tidak pernah tumpang tindih.
-			if err := s.syncOne(ctx, req); err != nil {
+			s.busy.Lock()
+			err := s.syncOne(ctx, req)
+			s.busy.Unlock()
+			if err != nil {
 				s.logger.Warn("sinkron langsung gagal", "store_id", req.storeID, "err", err)
 			} else if s.onSynced != nil {
 				s.onSynced(req.event)
 			}
 		case <-timer.C:
-			if err := s.SyncOnce(ctx); err != nil && !errors.Is(err, context.Canceled) {
+			s.busy.Lock()
+			err := s.SyncOnce(ctx)
+			s.busy.Unlock()
+			if err != nil && !errors.Is(err, context.Canceled) {
 				s.logger.Warn("sinkron cabang gagal", "err", err)
 			}
 

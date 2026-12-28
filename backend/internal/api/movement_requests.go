@@ -91,6 +91,8 @@ type transferItem struct {
 	DestProductID string   `json:"destProductId,omitempty"`
 	// SoldQty dihitung saat dibaca: sudah terjual di cabang peminta.
 	SoldQty int `json:"soldQty,omitempty"`
+	// Locked: harga sudah dikunci ACC sebelumnya (movement diubah).
+	Locked bool `json:"locked,omitempty"`
 }
 
 // installment adalah satu kali pembayaran movement (boleh bertahap).
@@ -478,7 +480,8 @@ func metaNumber(meta map[string]any, keys ...string) float64 {
 // sourceCatalog membaca barang yang benar-benar tersedia di sebuah cabang.
 // Stok = baris inventory_stocks toko itu; bila barang belum punya baris stok
 // sama sekali, angka stok Distribusi (meta.stok) seperti pada sellout.
-func sourceCatalog(ctx context.Context, db rowQuerier, store branchStore, productID string) ([]sourceProduct, error) {
+// returned: qty tambahan per produk (movement yang sedang diubah).
+func sourceCatalog(ctx context.Context, db rowQuerier, store branchStore, productID string, returned ...map[string]int) ([]sourceProduct, error) {
 	rows, err := db.Query(ctx, `
 		SELECT row_to_json(p),
 			(SELECT qty FROM inventory_stocks s WHERE s.product_id = p.id AND s.store_id = $1::uuid LIMIT 1),
@@ -514,6 +517,9 @@ func sourceCatalog(ctx context.Context, db rowQuerier, store branchStore, produc
 			if (owner == "" || strings.EqualFold(owner, store.Name)) && (tenant == "" || tenant == store.TenantID) {
 				stock = int(asFloat(meta["stok"]))
 			}
+		}
+		if len(returned) > 0 {
+			stock += returned[0][asString(row["id"])]
 		}
 		if stock <= 0 {
 			continue
@@ -568,10 +574,31 @@ func (h *Handler) handleTransferStock(w http.ResponseWriter, r *http.Request) {
 		writeTransferError(w, err)
 		return
 	}
-	products, err := sourceCatalog(ctx, pool, store, "")
+	// Saat mengubah movement yang sudah di-ACC: qty-nya dihitung tersedia lagi
+	// dan harganya tetap harga semula.
+	var editing transfer
+	returned := map[string]int{}
+	if id := r.URL.Query().Get("transfer_id"); looksLikeUUID(id) {
+		claim, _ := claims(r)
+		t, err := scanTransfer(central.QueryRow(ctx, transferSelect+` WHERE id = $1::uuid`, id))
+		if err == nil && canOverrideTransfer(claim, t) && stockMoved(t) && t.SourceStoreID == store.ID {
+			editing = t
+			for _, item := range t.Items {
+				returned[item.ProductID] = item.Qty
+			}
+		}
+	}
+	products, err := sourceCatalog(ctx, pool, store, "", returned)
 	if err != nil {
 		writeTransferError(w, err)
 		return
+	}
+	for i := range products {
+		for _, item := range editing.Items {
+			if item.ProductID == products[i].ProductID {
+				products[i].Price = item.Price
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": products})
 }
@@ -711,7 +738,11 @@ func (h *Handler) createTransfer(ctx context.Context, central *pgxpool.Pool, cla
 // editTransfer: hanya selama Menunggu, karena stok belum berpindah. Nomor dan
 // cabang peminta tidak berubah.
 func (h *Handler) editTransfer(ctx context.Context, central *pgxpool.Pool, claim *auth.Claims, t transfer, body map[string]any) error {
-	if t.Status != transferWaiting {
+	override := canOverrideTransfer(claim, t)
+	if override && stockMoved(t) {
+		return h.overrideEditTransfer(ctx, central, claim, t, body)
+	}
+	if t.Status != transferWaiting && !override {
 		return refuse(http.StatusConflict, "Movement berstatus %s tidak bisa diubah.", t.Status)
 	}
 	input := map[string]any{}
@@ -764,9 +795,21 @@ func (h *Handler) handleDeleteTransfer(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "forbidden", "Hanya cabang peminta yang bisa menghapus permintaan ini.")
 		return
 	}
-	if t.Status != transferWaiting && t.Status != transferRejected && t.Status != transferCancelled {
-		writeTransferError(w, refuse(http.StatusConflict, "Movement berstatus %s tidak bisa dihapus karena stok sudah berpindah.", t.Status))
-		return
+	moved := stockMoved(t)
+	if moved {
+		if !canOverrideTransfer(claim, t) {
+			writeTransferError(w, refuse(http.StatusConflict, "Movement berstatus %s tidak bisa dihapus karena stok sudah berpindah.", t.Status))
+			return
+		}
+		if err := h.guardTransferChange(ctx, central, t); err != nil {
+			writeTransferError(w, err)
+			return
+		}
+		if err := h.revertTransferStock(ctx, central, t); err != nil {
+			writeTransferError(w, err)
+			return
+		}
+		h.removeEmptyTransferred(ctx, central, t)
 	}
 	if _, err := central.Exec(ctx, `DELETE FROM branch_transfers WHERE id = $1::uuid`, t.ID); err != nil {
 		writeTransferError(w, err)
@@ -965,6 +1008,13 @@ func (h *Handler) approveTransfer(ctx context.Context, central *pgxpool.Pool, cl
 			p := found[0]
 			if p.Stock < item.Qty {
 				return &stockError{name: p.Name, available: p.Stock}
+			}
+			// Movement yang diubah: barang lama tetap dengan harga semula.
+			if item.Locked {
+				p.Price = item.Price
+				if item.UnitCost != nil {
+					p.cost = *item.UnitCost
+				}
 			}
 			if p.Price <= 0 {
 				return refuse(http.StatusConflict, "Tagihan Toko %s belum diisi di Distribusi %s.", p.Name, source.Name)

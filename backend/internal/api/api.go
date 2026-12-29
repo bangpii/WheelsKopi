@@ -119,6 +119,7 @@ func (h *Handler) Mount(r chi.Router) {
 	h.mountDailyOpsLive(protected, unlocked)
 	h.mountClosings(protected)
 	h.mountStoreLock(r)
+	h.mountStorePos(r)
 	h.mountActivityLogs(r)
 
 	protected.Get("/reports/{report}", h.handleReport)

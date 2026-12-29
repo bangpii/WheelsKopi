@@ -130,4 +130,6 @@ type AuthResult struct {
 	RefreshToken string  `json:"refreshToken"`
 	ExpiresIn    int64   `json:"expiresIn"`
 	TokenType    string  `json:"tokenType"`
+	// IdleTimeout: detik tanpa aktivitas sebelum sesi berakhir.
+	IdleTimeout int64 `json:"idleTimeout"`
 }

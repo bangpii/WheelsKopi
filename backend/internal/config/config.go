@@ -34,6 +34,8 @@ type JWTConfig struct {
 	Issuer          string
 	AccessTokenTTL  time.Duration
 	RefreshTokenTTL time.Duration
+	// IdleTTL: lama tanpa aktivitas sebelum auto logout.
+	IdleTTL time.Duration
 }
 
 // OTPConfig mengatur kode OTP yang dikirim lewat email.
@@ -97,6 +99,7 @@ func Load() Config {
 			Issuer:          getenv("JWT_ISSUER", "wheelskopi"),
 			AccessTokenTTL:  getduration("JWT_ACCESS_TTL", 15*time.Minute),
 			RefreshTokenTTL: getduration("JWT_REFRESH_TTL", 7*24*time.Hour),
+			IdleTTL:         getduration("SESSION_IDLE_TTL", 15*time.Minute),
 		},
 		AESKey: getenv("AES_KEY", ""),
 		OTP: OTPConfig{

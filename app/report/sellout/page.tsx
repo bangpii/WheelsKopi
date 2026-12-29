@@ -10,6 +10,7 @@ import { displayDate, todayInputDate } from "@/lib/transaction-data";
 import { useData } from "@/lib/context/data-context";
 import { buildTradeLines } from "@/lib/trade-lines";
 import { buildSelloutLines, type SelloutGroup, type SelloutLine } from "@/lib/sellout-lines";
+import { accountLabel, usePosSettings } from "@/lib/pos";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const thClass =
@@ -20,7 +21,7 @@ const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 const PAGE_SIZE = 20;
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const MODES = [["hari", "Per Hari"], ["bulan", "Per Bulan"], ["tahun", "Per Tahun"]] as const;
-const GROUPS = ["Semua", "Velg", "Other", "Sorted"] as const;
+const GROUPS = ["Semua", "Ban", "Other Velg", "Other Non Velg", "Sorted"] as const;
 
 type Mode = (typeof MODES)[number][0];
 type Group = "Semua" | SelloutGroup;
@@ -56,6 +57,7 @@ export default function ReportSelloutPage() {
   const { trades } = useData();
   const showBranchFilter = useShowBranchFilter();
   const showHargaAsli = useCanSeeHargaAsli();
+  usePosSettings();
   const today = useSyncExternalStore(subscribeToday, todayInputDate, () => "");
 
   const [mode, setMode] = useState<Mode>("hari");
@@ -84,16 +86,18 @@ export default function ReportSelloutPage() {
     : [];
   const groupLines = group === "Semua" ? periodLines : periodLines.filter((l) => l.group === group);
 
-  // Sub menu Other: Ban, Per, dan kategori lain yang dibuat di data barang.
+  // Sub menu Non Velg: Per, Shock, dan kategori lain yang dibuat di data barang.
   const otherSubs = Array.from(new Set([
-    "Ban",
     ...products
       .filter((p) => p.kategori === "Others" && (p.subKategori ?? "").trim().toLowerCase() !== "velg")
       .map((p) => p.subKategori || "Lain-lain"),
-    ...allLines.filter((l) => l.group === "Other").map((l) => l.sub),
+    ...allLines.filter((l) => l.group === "Other Non Velg").map((l) => l.sub),
   ])).sort((a, b) => a.localeCompare(b));
 
-  const lines = group === "Other" && sub !== "Semua" ? groupLines.filter((l) => l.sub === sub) : groupLines;
+  const lines = group === "Other Non Velg" && sub !== "Semua" ? groupLines.filter((l) => l.sub === sub) : groupLines;
+  const payments = Array.from(new Set(lines.filter((l) => l.method).map((l) => `${l.method} ${accountLabel(l.account, l.store)}`)))
+    .sort()
+    .map((name) => ({ name, total: sumOf(lines.filter((l) => `${l.method} ${accountLabel(l.account, l.store)}` === name)).total }));
   const total = sumOf(lines);
   const showAdjustment = lines.some((l) => l.adjustment !== 0);
   const { page: currentPage, rows } = paginateRows(lines, page, PAGE_SIZE);
@@ -105,7 +109,7 @@ export default function ReportSelloutPage() {
   const periodLabel = mode === "hari"
     ? `${displayDate(day)}${day === today ? " (hari ini)" : ""}`
     : mode === "bulan" ? `${MONTHS[Number(month) - 1] ?? ""} ${year}` : `Tahun ${year}`;
-  const menuLabel = group === "Other" && sub !== "Semua" ? `Other · ${sub}` : group === "Semua" ? "Semua" : group;
+  const menuLabel = group === "Other Non Velg" && sub !== "Semua" ? `Other Non Velg · ${sub}` : group === "Semua" ? "Semua" : group;
 
   return (
     <AppShell>
@@ -176,7 +180,7 @@ export default function ReportSelloutPage() {
               );
             })}
           </div>
-          {group === "Other" && (
+          {group === "Other Non Velg" && (
             <div className="flex flex-wrap gap-2 border-t border-border pt-3" aria-label="Sub menu Other">
               {["Semua", ...otherSubs].map((name) => (
                 <button key={name} type="button" aria-pressed={sub === name} onClick={() => { setSub(name); setPage(1); }} className={chipClass(sub === name)}>
@@ -186,6 +190,17 @@ export default function ReportSelloutPage() {
             </div>
           )}
         </div>
+
+        {payments.length > 0 && (
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {payments.map((p) => (
+              <div key={p.name} className="surface p-4">
+                <p className="text-xs text-muted-foreground">{p.name}</p>
+                <p className="mt-1 font-semibold tabular-nums">{rupiah.format(p.total)}</p>
+              </div>
+            ))}
+          </div>
+        )}
 
         <section className="surface overflow-hidden">
           <div className="border-b border-border p-5">

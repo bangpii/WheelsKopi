@@ -20,6 +20,7 @@ var usernamePattern = regexp.MustCompile(`^[a-z0-9._-]{3,32}$`)
 
 // Service menjalankan logika autentikasi di atas Repository dan Manager JWT.
 type Service struct {
+	idleTTL time.Duration
 	repo    *Repository
 	jwt     *Manager
 	cipher  *secure.Cipher
@@ -112,7 +113,7 @@ func (s *Service) RegisterAdmin(ctx context.Context, input RegisterAdminInput, m
 		return AuthResult{}, normalizeWriteError(err)
 	}
 
-	return s.issueTokens(ctx, user, meta)
+	return s.issueTokens(ctx, user, meta, "")
 }
 
 // Login memverifikasi kredensial dan menerbitkan pasangan token.
@@ -176,7 +177,7 @@ func (s *Service) Login(ctx context.Context, input LoginInput, meta RequestMeta)
 		}
 	}
 
-	return s.issueTokens(ctx, user, meta)
+	return s.issueTokens(ctx, user, meta, "")
 }
 
 func isCentralRole(role string) bool {
@@ -201,6 +202,15 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string, meta Request
 		return AuthResult{}, ErrInvalidRefresh
 	}
 
+	// Sesi yang sudah idle tidak boleh mendapat token baru.
+	if err := s.repo.CheckSession(ctx, claims.SessionID, claims.UserID, s.IdleTTL()); err != nil {
+		if errors.Is(err, ErrSessionInvalid) {
+			return AuthResult{}, ErrInvalidRefresh
+		}
+
+		return AuthResult{}, err
+	}
+
 	userID, err := s.repo.ConsumeRefreshToken(ctx, hashToken(refreshToken))
 
 	if err != nil {
@@ -221,7 +231,7 @@ func (s *Service) Refresh(ctx context.Context, refreshToken string, meta Request
 		return AuthResult{}, ErrInactiveUser
 	}
 
-	return s.issueTokens(ctx, user, meta)
+	return s.issueTokens(ctx, user, meta, claims.SessionID)
 }
 
 // Logout mencabut refresh token.
@@ -234,6 +244,13 @@ func (s *Service) Logout(ctx context.Context, refreshToken string) error {
 
 	if refreshToken == "" {
 		return nil
+	}
+
+	// Sesi ikut dicabut supaya access token lama langsung tidak berlaku.
+	if claims, err := s.jwt.Parse(refreshToken); err == nil && claims.SessionID != "" {
+		if err := s.repo.RevokeSession(ctx, claims.SessionID, s.IdleTTL()); err != nil {
+			return err
+		}
 	}
 
 	return s.repo.RevokeRefreshToken(ctx, hashToken(refreshToken))
@@ -254,7 +271,17 @@ func (s *Service) Me(ctx context.Context, userID string) (UserDTO, error) {
 	return user.DTO(), nil
 }
 
-func (s *Service) issueTokens(ctx context.Context, user User, meta RequestMeta) (AuthResult, error) {
+// issueTokens membuat sesi baru bila sessionID kosong (login/registrasi).
+func (s *Service) issueTokens(ctx context.Context, user User, meta RequestMeta, sessionID string) (AuthResult, error) {
+	if sessionID == "" {
+		created, err := s.repo.CreateSession(ctx, user.ID)
+		if err != nil {
+			return AuthResult{}, err
+		}
+
+		sessionID = created
+	}
+
 	access, refresh, err := s.jwt.GeneratePair(Identity{
 		UserID:   user.ID,
 		TenantID: user.TenantID,
@@ -264,6 +291,8 @@ func (s *Service) issueTokens(ctx context.Context, user User, meta RequestMeta) 
 		Role:     user.RoleName,
 		Store:    user.StoreName,
 		Tenant:   user.TenantSlug,
+
+		SessionID: sessionID,
 	})
 
 	if err != nil {
@@ -282,6 +311,7 @@ func (s *Service) issueTokens(ctx context.Context, user User, meta RequestMeta) 
 		RefreshToken: refresh,
 		ExpiresIn:    int64(s.jwt.AccessTTL().Seconds()),
 		TokenType:    "Bearer",
+		IdleTimeout:  int64(s.IdleTTL().Seconds()),
 	}, nil
 }
 

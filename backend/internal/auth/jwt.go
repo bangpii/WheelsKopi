@@ -33,6 +33,8 @@ type Claims struct {
 	Tenant    string    `json:"tenant,omitempty"`
 	TokenType TokenType `json:"typ"`
 	Jti       string    `json:"jti"`
+	// SessionID menunjuk baris auth_sessions ("sid" sudah dipakai untuk store).
+	SessionID string `json:"ssn,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -46,6 +48,8 @@ type Identity struct {
 	Role     string
 	Store    string
 	Tenant   string
+	// SessionID dipertahankan saat refresh token dirotasi.
+	SessionID string
 }
 
 // Manager menandatangani dan memvalidasi JWT memakai HS256.
@@ -110,6 +114,7 @@ func (m *Manager) sign(identity Identity, tokenType TokenType, ttl time.Duration
 		Tenant:    identity.Tenant,
 		TokenType: tokenType,
 		Jti:       fmt.Sprintf("%x", jti),
+		SessionID: identity.SessionID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    m.issuer,
 			Subject:   identity.UserID,

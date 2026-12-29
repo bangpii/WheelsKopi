@@ -28,7 +28,7 @@ const centralStoreCondition = `(
 // Tabel yang tidak dikosongkan sekaligus. Sebagian dibersihkan per baris di bawah.
 var resetKeptTables = []string{
 	"tenants", "stores", "users", "roles", "permissions", "role_permissions",
-	"refresh_tokens", "branch_databases", "schema_migrations",
+	"refresh_tokens", "auth_sessions", "branch_databases", "schema_migrations",
 }
 
 func (h *Handler) handleResetData(w http.ResponseWriter, r *http.Request) {
@@ -168,6 +168,7 @@ func wipeCentralData(ctx context.Context, pool *pgxpool.Pool) error {
 	const notAdmin = `NOT IN (SELECT u.id FROM users u JOIN roles r ON r.id = u.role_id WHERE lower(r.name) = 'administrator')`
 	for _, statement := range []string{
 		`DELETE FROM refresh_tokens WHERE user_id ` + notAdmin,
+		`DELETE FROM auth_sessions WHERE user_id ` + notAdmin,
 		`DELETE FROM users WHERE id ` + notAdmin,
 		`DELETE FROM stores s WHERE NOT ` + centralStoreCondition,
 		`DELETE FROM branch_databases`,

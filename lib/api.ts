@@ -2,6 +2,7 @@
 
 import { readTenantCookie, resolveTenant } from "@/lib/tenant";
 import { redirectToServerError } from "@/lib/server-error";
+import { announceSessionEnded } from "@/lib/session-idle";
 
 const API_BASE =
   typeof process !== "undefined" && process.env.NEXT_PUBLIC_API_URL
@@ -194,7 +195,17 @@ async function tryRefreshAccessToken(): Promise<string | null> {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ refreshToken: refresh }),
       });
-      if (!res.ok) return null;
+      if (!res.ok) {
+        if (res.status !== 401) return null;
+        const body = (await res.json().catch(() => ({}))) as ErrorBody;
+        if (body.code !== "session_idle") {
+          // Tab lain bisa saja baru merotasi refresh token; beri waktu sebentar.
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          if (getRefreshToken() !== refresh) return getAccessToken() || null;
+        }
+        announceSessionEnded(body.code === "session_idle" ? "idle" : "expired");
+        return null;
+      }
       const data = (await res.json()) as AuthResult;
       if (data.accessToken && data.refreshToken) {
         saveAuthTokens(data.accessToken, data.refreshToken);
@@ -296,6 +307,8 @@ async function fetchJson<T>(
     } catch {
       // Biarkan body kosong bila response bukan JSON.
     }
+
+    if (body.code === "session_idle") announceSessionEnded("idle");
 
     // Bentrok tulis bersamaan di database cabang (SQLSTATE 40001): transaksinya
     // sudah dibatalkan PostgreSQL, jadi request yang sama aman dikirim ulang.
@@ -399,6 +412,8 @@ export interface AuthResult {
   refreshToken: string;
   expiresIn: number;
   tokenType: string;
+  /** Detik tanpa aktivitas sebelum auto logout. */
+  idleTimeout?: number;
 }
 
 export async function postLogin(

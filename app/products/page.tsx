@@ -1,5 +1,6 @@
 "use client";
 
+import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import { useDeleteApproval } from "@/components/delete-approval";
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -46,6 +47,7 @@ export default function ProductsPage() {
   const { confirmDelete, dialog: deleteDialog } = useDeleteApproval();
   const can = useCan();
   const [search, setSearch] = useState("");
+  const [split, setSplit] = useState<OtherSplit>("Semua");
   const [category, setCategory] = useState<CategoryFilter>("Semua");
   const [branch, setBranch] = useState("All");
   const [page, setPage] = useState(1);
@@ -80,6 +82,7 @@ export default function ProductsPage() {
 
   const filteredProducts = products.filter((product) => {
     if (category !== "Semua" && product.kategoriUtama !== category) return false;
+    if (!matchSplit(split, category, product.subKategori)) return false;
     if (branch !== "All" && (product.stockOwner || "") !== branch) return false;
 
     const searchTarget = [
@@ -177,6 +180,7 @@ export default function ProductsPage() {
                 </option>
               ))}
             </select>
+            <OtherSplitChips category={category} value={split} onChange={(value) => { setSplit(value); setPage(1); }} />
             <div className="relative w-full sm:w-80">
               <Search className="absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
               <input

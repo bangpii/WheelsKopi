@@ -343,6 +343,7 @@ var excludedTables = map[string]struct{}{
 	"attendances":        {},
 	"activity_logs":      {},
 	"audit_logs":         {},
+	"auth_sessions":      {},
 	"branch_databases":   {},
 	"document_sequences": {},
 	"otp_codes":          {},

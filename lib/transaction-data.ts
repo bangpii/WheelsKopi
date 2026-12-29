@@ -76,6 +76,8 @@ export interface DailySpendItemRecord {
   store: string;
   description: string;
   category: string;
+  /** Pos: ban, velg, nonvelg, sorted. */
+  pos?: string;
   amount: number;
   spooring: number;
   salary: number;

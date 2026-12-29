@@ -1,5 +1,6 @@
 "use client";
 
+import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRightLeft, Check, Minus, Plus, Search, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -460,6 +461,7 @@ function RequestModal({
   const [date, setDate] = useState(() => editing?.requestDate ?? todayInputDate());
   const [notes, setNotes] = useState(editing?.notes ?? "");
   const [loaded, setLoaded] = useState<{ store: string; rows: TransferStock[] }>({ store: "", rows: [] });
+  const [split, setSplit] = useState<OtherSplit>("Semua");
   const [category, setCategory] = useState<(typeof CATEGORIES)[number]>("Semua");
   const [search, setSearch] = useState("");
   const [picked, setPicked] = useState<Record<string, number>>(() =>
@@ -488,6 +490,7 @@ function RequestModal({
   const visible = stock.filter(
     (product) =>
       (category === "Semua" || product.kind === category) &&
+      matchSplit(split, category, product.velg ? "velg" : "") &&
       product.name.toLowerCase().includes(search.trim().toLowerCase()),
   );
   // Total selalu dihitung langsung dari qty yang diisi.
@@ -624,6 +627,7 @@ function RequestModal({
                   </button>
                 ))}
               </div>
+              <OtherSplitChips category={category} value={split} onChange={(value) => { setSplit(value); }} />
               <div className="relative sm:w-56">
                 <Search className="absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
                 <input value={search} onChange={(event) => setSearch(event.target.value)} className={`${fieldClass} py-2 pl-8`} placeholder="Cari barang..." aria-label="Cari barang" />

@@ -1,5 +1,6 @@
 "use client";
 
+import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import { useEffect, useState } from "react";
 import {
   Box,
@@ -25,6 +26,7 @@ const PAGE_SIZE = 8;
 export default function StockListPage() {
   const { products } = useData();
   const [search, setSearch] = useState("");
+  const [split, setSplit] = useState<OtherSplit>("Semua");
   const [categoryFilter, setCategoryFilter] = useState("Semua Kategori");
   const [mounted, setMounted] = useState(false);
   const [page, setPage] = useState(1);
@@ -48,7 +50,7 @@ export default function StockListPage() {
       categoryFilter === "Semua Kategori" || 
       item.kategoriUtama === categoryFilter;
 
-    return matchSearch && matchCategory;
+    return matchSearch && matchCategory && matchSplit(split, categoryFilter, item.subKategori);
   });
 
   const { page: currentPage, rows: pagedProducts } = paginateRows(filtered, page, PAGE_SIZE);
@@ -157,6 +159,7 @@ export default function StockListPage() {
                 <option value="Ban">Ban</option>
                 <option value="Others">Others</option>
               </select>
+              <OtherSplitChips category={categoryFilter} value={split} onChange={(value) => { setSplit(value); setPage(1); }} />
               <span className="rounded-full border border-border bg-muted/60 px-3 py-1.5 font-mono text-[10px] tracking-wide text-muted-foreground uppercase">
                 {mounted ? filtered.length : "0"} produk
               </span>

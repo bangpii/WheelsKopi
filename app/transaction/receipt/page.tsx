@@ -1,5 +1,8 @@
 "use client";
 
+import { poSub } from "@/lib/po-sub";
+import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
+import { findBanProduct } from "@/lib/ban-match";
 import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Eye, Pencil, Plus, Printer, ReceiptText, Search, Trash2, X } from "lucide-react";
@@ -200,7 +203,7 @@ function recalcPurchaseOrder(po: PurchaseOrderDetail, shippingTotal: number) {
 }
 
 export default function ReceiptPurchaseOrderPage() {
-  const { purchaseOrders, setPurchaseOrders, receipts, setReceipts, setProducts, setFinanceStores, suppliers } = useData();
+  const { products, purchaseOrders, setPurchaseOrders, receipts, setReceipts, setProducts, setFinanceStores, suppliers } = useData();
   const can = useCan();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
@@ -212,6 +215,7 @@ export default function ReceiptPurchaseOrderPage() {
   const [viewing, setViewing] = useState<ReceiptPORecord | null>(null);
   const [search, setSearch] = useState("");
   const [branchFilter, setBranchFilter] = useState("All");
+  const [split, setSplit] = useState<OtherSplit>("Semua");
   const [categoryFilter, setCategoryFilter] = useState<"Semua" | "Ban" | "Others" | "Sorted">("Semua");
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
@@ -246,6 +250,7 @@ export default function ReceiptPurchaseOrderPage() {
     return receipts.filter((receipt) => {
       const order = findOrderForReceipt(purchaseOrders, receipt);
       if (categoryFilter !== "Semua" && order?.category !== categoryFilter) return false;
+      if (!matchSplit(split, categoryFilter, poSub(products, order))) return false;
       if (branchFilter !== "All" && order?.deliverTo !== branchFilter) return false;
       if (!keyword) return true;
       return [
@@ -258,7 +263,7 @@ export default function ReceiptPurchaseOrderPage() {
         order?.kodeBarang ?? "",
       ].some((value) => String(value).toLowerCase().includes(keyword));
     });
-  }, [receipts, purchaseOrders, categoryFilter, branchFilter, search]);
+  }, [receipts, purchaseOrders, categoryFilter, branchFilter, search, split, products]);
 
   const visiblePoColumns = useMemo(() => {
     return poColumns.filter((column) => {
@@ -272,7 +277,7 @@ export default function ReceiptPurchaseOrderPage() {
       }
       return true;
     });
-  }, [categoryFilter]);
+  }, [categoryFilter, split]);
 
   const { page: currentPage, rows: pagedReceipts } = paginateRows(filteredReceipts, page, PAGE_SIZE);
 
@@ -440,10 +445,16 @@ export default function ReceiptPurchaseOrderPage() {
       }
 
       if (finalStatus !== "Completed" && editingId && previousReceipt?.status === "Completed" && order.received) {
-        setProducts((current) => current.map((product) =>
-          (Boolean(order.kodeBarang) && product.kodeBarang === order.kodeBarang) || product.namaBarang.toLowerCase() === order.item.toLowerCase()
-            ? { ...product, stok: Math.max(0, product.stok - order.qty) }
-            : product));
+        setProducts((current) => {
+          const banId = order.category === "Ban" ? findBanProduct(current, order)?.id : undefined;
+
+          return current.map((product) =>
+            (order.category === "Ban"
+              ? product.id === banId
+              : (Boolean(order.kodeBarang) && product.kodeBarang === order.kodeBarang) || product.namaBarang.toLowerCase() === order.item.toLowerCase())
+              ? { ...product, stok: Math.max(0, product.stok - order.qty) }
+              : product);
+        });
       }
     }
 
@@ -537,6 +548,7 @@ export default function ReceiptPurchaseOrderPage() {
               </button>
             ))}
           </div>
+          <OtherSplitChips category={categoryFilter} value={split} onChange={(value) => { setSplit(value); setPage(1); }} />
         </div>
 
         {notice && (

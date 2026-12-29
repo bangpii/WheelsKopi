@@ -11,7 +11,7 @@ export function StockOwnerSelect({ store, value, onChange, className }: {
   onChange: (value: string) => void;
   className: string;
 }) {
-  const { options, custom, defaults, add, remove, error } = useStockOwners(store);
+  const { auto, options, custom, defaults, add, remove, error } = useStockOwners(store);
   const isAdministrator = useIsAdministrator();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
@@ -30,9 +30,9 @@ export function StockOwnerSelect({ store, value, onChange, className }: {
     <div className="space-y-1.5 text-sm">
       <div className="flex items-center justify-between gap-2">
         <span className="font-medium">Stock Owner</span>
-        <button type="button" disabled={!store} onClick={() => setAdding((open) => !open)} className="inline-flex items-center gap-1 text-xs font-semibold text-primary disabled:opacity-50">
+        {!auto && <button type="button" disabled={!store} onClick={() => setAdding((open) => !open)} className="inline-flex items-center gap-1 text-xs font-semibold text-primary disabled:opacity-50">
           <Plus className="size-3" /> Tambah
-        </button>
+        </button>}
       </div>
       <select aria-label="Stock Owner" value={value} onChange={(e) => onChange(e.target.value)} className={className}>
         <option value="">Pilih Stock Owner</option>
@@ -40,7 +40,7 @@ export function StockOwnerSelect({ store, value, onChange, className }: {
         {value && !options.includes(value) && <option value={value}>{value}</option>}
         {options.map((option) => <option key={option} value={option}>{option}</option>)}
       </select>
-      {adding && (
+      {!auto && adding && (
         <div className="space-y-2 rounded-xl border border-border bg-muted/30 p-2">
           <div className="flex gap-2">
             <input autoFocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Nama Stock Owner baru" aria-label="Nama Stock Owner baru" maxLength={80} className={className}

@@ -1,5 +1,6 @@
 import type { DistribusiItem } from "./distribusi-data";
 import type { SelloutItem, SelloutRecord } from "./transaction-data";
+import { posOf, type PosKey } from "./pos";
 import { accountOf, type SalesAccount } from "./sales-account";
 
 const MONTH_SHORT = [
@@ -46,6 +47,7 @@ export interface ReportProduct {
   id: string;
   product: string;
   category: string;
+  pos: PosKey;
   account: SalesAccount;
   store: string;
   qty: number;
@@ -150,6 +152,7 @@ export function buildReportData(
         product: "Lain-lain",
         category: "Lain-lain",
         account: accountOf(undefined),
+        pos: posOf(undefined),
         store: sellout.store,
         qty: 0,
         revenue: 0,
@@ -189,6 +192,7 @@ export function buildReportData(
         product: product?.namaBarang ?? item.name,
         category: categoryName,
         account: accountOf(product, item.kind),
+        pos: posOf(product, item.kind),
         store: sellout.store,
         qty: 0,
         revenue: 0,

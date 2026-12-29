@@ -1,3 +1,4 @@
+import { findBanProduct } from "@/lib/ban-match";
 import type { Product } from "@/lib/context/data-context";
 import { parseDisplayDate } from "@/lib/display-date";
 import { ledgerFromRecord, ledgerTotals } from "@/lib/finance-store";
@@ -148,6 +149,10 @@ export function resolveArrivalDate(product: Product, orders: PurchaseOrderDetail
 
   const order = orders.find((po) => {
     if (!parseDisplayDate(po.arrivalDate)) return false;
+    if (po.category === "Ban") {
+      if (po.productId) return po.productId === product.id;
+      return po.item.trim().toLowerCase() === name;
+    }
     if (product.poNumber && po.number === product.poNumber) return true;
     if (product.branchScope && po.deliverTo !== product.branchScope) return false;
     if (po.productId) return po.productId === product.id;
@@ -225,12 +230,14 @@ export function applyPurchaseOrderToStock(
   const code = po.kodeBarang.trim().toLowerCase();
   const name = po.item.trim().toLowerCase();
   // Barang titipan dari Movement tidak pernah digabung dengan PO cabang sendiri.
-  const match = products.filter((product) => !product.asalCabang).find(
-    (product) =>
-      (code && product.id.toLowerCase() === code) ||
-      (name && product.namaBarang.toLowerCase() === name) ||
-      (code && product.kodeBarang?.toLowerCase() === code),
-  );
+  const match = po.category === "Ban"
+    ? findBanProduct(products, po)
+    : products.filter((product) => !product.asalCabang).find(
+        (product) =>
+          (code && product.id.toLowerCase() === code) ||
+          (name && product.namaBarang.toLowerCase() === name) ||
+          (code && product.kodeBarang?.toLowerCase() === code),
+      );
 
   if (!match) {
     return [productFromPurchaseOrder(po), ...products];
@@ -251,7 +258,7 @@ export function applyPurchaseOrderToStock(
 
 export function syncPurchaseOrderCodes(
   orders: PurchaseOrderDetail[],
-  previous: { kodeBarang?: string; namaBarang: string },
+  previous: { id?: string; kodeBarang?: string; namaBarang: string },
   next: { kodeBarang?: string; namaBarang: string },
 ): PurchaseOrderDetail[] {
   const oldCode = (previous.kodeBarang ?? "").trim().toLowerCase();
@@ -262,9 +269,12 @@ export function syncPurchaseOrderCodes(
   return orders.map((order) => {
     const orderCode = (order.kodeBarang ?? "").trim().toLowerCase();
     const orderName = (order.item ?? "").trim().toLowerCase();
-    const matches =
-      (Boolean(oldCode) && orderCode === oldCode) ||
-      (Boolean(oldName) && orderName === oldName);
+    const matches = order.category === "Ban"
+      ? order.productId
+        ? order.productId === previous.id
+        : Boolean(oldName) && orderName === oldName
+      : (Boolean(oldCode) && orderCode === oldCode) ||
+        (Boolean(oldName) && orderName === oldName);
 
     if (!matches) return order;
 
@@ -363,14 +373,16 @@ export function applyReceiptToDistribusi(
   const code = po.kodeBarang.trim().toLowerCase();
   const name = po.item.trim().toLowerCase();
 
-  const match = products.filter((product) => !product.asalCabang).find(
-    (product) =>
-      product.receiptNumber === receipt.number ||
-      product.poNumber === po.number ||
-      (code && product.id.toLowerCase() === code) ||
-      (code && product.kodeBarang?.toLowerCase() === code) ||
-      (name && product.namaBarang.toLowerCase() === name),
-  );
+  const match = po.category === "Ban"
+    ? findBanProduct(products, po)
+    : products.filter((product) => !product.asalCabang).find(
+        (product) =>
+          product.receiptNumber === receipt.number ||
+          product.poNumber === po.number ||
+          (code && product.id.toLowerCase() === code) ||
+          (code && product.kodeBarang?.toLowerCase() === code) ||
+          (name && product.namaBarang.toLowerCase() === name),
+      );
 
   const historyLine = `[${new Date().toLocaleString("id-ID")}] Masuk dari Receipt PO ${receipt.number}`;
 
@@ -449,13 +461,15 @@ export function removeReceiptFromDistribusi(
     product.receiptNumber === receipt.number ||
     (order !== undefined && product.poNumber === order.number);
 
-  const match = products.filter((product) => !product.asalCabang).find(
-    (product) =>
-      isLinked(product) ||
-      (code && product.id.toLowerCase() === code) ||
-      (code && product.kodeBarang?.toLowerCase() === code) ||
-      (name && product.namaBarang.toLowerCase() === name),
-  );
+  const match = order?.category === "Ban"
+    ? findBanProduct(products, order)
+    : products.filter((product) => !product.asalCabang).find(
+        (product) =>
+          isLinked(product) ||
+          (code && product.id.toLowerCase() === code) ||
+          (code && product.kodeBarang?.toLowerCase() === code) ||
+          (name && product.namaBarang.toLowerCase() === name),
+      );
 
   if (!match) return products;
 

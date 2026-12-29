@@ -536,6 +536,7 @@ export function mapDailySpendFromApi(row: RawRecord): DailySpendItemRecord {
           ? "Bulanan"
           : undefined,
     category: str(row.category),
+    pos: str(row.pos) || undefined,
     total: num(row.total),
     status: statusRaw === "Approved" ? "Approved" : "Pending",
     createdAt: dateSlice(row.created_at),
@@ -1267,6 +1268,7 @@ function buildPayload(
         salary_period: ds.salaryPeriod ?? "",
         salary_period_type: ds.salaryPeriodType ?? "",
         category: ds.category,
+        pos: ds.pos ?? "",
         total: ds.total,
         status: ds.status,
       };

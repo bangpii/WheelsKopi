@@ -32,6 +32,7 @@ import {
   todayInputDate,
   type DailySpendItemRecord,
 } from "@/lib/transaction-data";
+import { POS_KEYS, posLabel, usePosSettings, type PosKey } from "@/lib/pos";
 
 const fieldClass =
   "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50";
@@ -61,6 +62,7 @@ interface SpendForm {
   amount: string;
   salary: string;
   employeeId: string;
+  pos: string;
 }
 
 const emptyForm: SpendForm = {
@@ -71,6 +73,7 @@ const emptyForm: SpendForm = {
   amount: "0",
   salary: "0",
   employeeId: "",
+  pos: "",
 };
 
 function isoWeekKey(value: string) {
@@ -126,7 +129,9 @@ export default function DailySpendPage() {
     setPage(1);
   };
 
-  const filtered = useMemo(
+  usePosSettings();
+  const [posFilter, setPosFilter] = useState<"" | PosKey>("");
+  const scoped = useMemo(
     () =>
       records.filter(
         (row) =>
@@ -135,6 +140,8 @@ export default function DailySpendPage() {
       ),
     [records, branchFilter, date],
   );
+  const filtered = posFilter ? scoped.filter((row) => row.pos === posFilter) : scoped;
+  const labelStore = branchFilter === "All" ? (storeNames.length === 1 ? storeNames[0] : "") : branchFilter;
 
   // Total dari semua baris yang lolos filter (bukan hanya halaman tabel yang tampil).
   const totals = filtered.reduce(
@@ -220,6 +227,7 @@ export default function DailySpendPage() {
       store: row.store,
       description: `Bonus jasa ${row.mechanic} ${bonusMonth} (${row.qty} pengerjaan)`,
       category: BONUS_CATEGORY,
+      pos: "sorted",
       amount: unpaid,
       spooring: 0,
       salary: 0,
@@ -248,6 +256,7 @@ export default function DailySpendPage() {
       store: row.store,
       description: `Jasa random 30% ${displayDate(weekStartOf(week))} - ${displayDate(week)}`,
       category: KEPALA_CATEGORY,
+      pos: "sorted",
       amount: unpaid,
       spooring: 0,
       salary: 0,
@@ -266,6 +275,8 @@ export default function DailySpendPage() {
       ...emptyForm,
       date: todayInputDate(),
       store: storeNames[0] ?? "",
+      // Kartu pos yang sedang dipilih langsung terisi di form.
+      pos: posFilter,
     });
     setError("");
     setIsOpen(true);
@@ -276,6 +287,12 @@ export default function DailySpendPage() {
 
     if (!form.description.trim()) {
       setError("Description wajib diisi.");
+
+      return;
+    }
+
+    if (!form.pos) {
+      setError("Pilih pos pengeluaran.");
 
       return;
     }
@@ -323,6 +340,7 @@ export default function DailySpendPage() {
       store: form.store,
       description: form.description,
       category: form.category,
+      pos: form.pos,
       amount,
       spooring: 0,
       salary,
@@ -428,25 +446,12 @@ export default function DailySpendPage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {[
-            { label: "Total Spend", value: totals.amount },
-            { label: "Total Gaji", value: totals.salary },
-            { label: "Total Keseluruhan", value: totals.total },
-          ].map((card) => (
-            <div key={card.label} className="surface flex items-center gap-4 p-5">
-              <span className="flex size-11 items-center justify-center rounded-2xl bg-primary-soft text-primary">
-                <Wallet className="size-5" />
-              </span>
-              <div>
-                <p className="text-[10px] font-medium uppercase tracking-[0.12em] text-muted-foreground">
-                  {card.label}
-                </p>
-                <p className="font-display mt-1 text-lg font-semibold tabular-nums">
-                  {rupiah.format(card.value)}
-                </p>
-              </div>
-            </div>
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Filter pos">
+          {POS_KEYS.map((key) => (
+            <button key={key} type="button" aria-pressed={posFilter === key} onClick={() => { setPosFilter(posFilter === key ? "" : key); setPage(1); }} className={`surface p-4 text-left ${posFilter === key ? "ring-2 ring-primary" : ""}`}>
+              <span className="block text-xs text-muted-foreground">{posLabel(key, labelStore)}</span>
+              <span className="mt-1 block font-semibold tabular-nums">{rupiah.format(scoped.reduce((sum, row) => sum + (row.pos === key ? row.total : 0), 0))}</span>
+            </button>
           ))}
         </div>
 
@@ -566,7 +571,10 @@ export default function DailySpendPage() {
                       <td className={`${tdClass} font-medium`}>
                         {row.description}
                       </td>
-                      <td className={tdClass}>{row.category}</td>
+                      <td className={tdClass}>
+                        {row.category}
+                        {row.pos && <span className="block text-[10px] text-muted-foreground">{posLabel(row.pos as PosKey, row.store)}</span>}
+                      </td>
                       <td className={tdClass}>
                         {row.employeeName ? (
                           <div>
@@ -602,6 +610,17 @@ export default function DailySpendPage() {
                   ))
                 )}
               </tbody>
+              {filtered.length > 0 && (
+                <tfoot className="border-t-2 border-border bg-muted/50 font-semibold">
+                  <tr>
+                    <td className={tdClass} colSpan={5}>Total Keseluruhan</td>
+                    <td className={`${tdClass} text-right font-mono`}>{rupiah.format(totals.amount)}</td>
+                    {hasLegacySpooring && <td />}
+                    <td className={`${tdClass} text-right font-mono`}>{rupiah.format(totals.salary)}</td>
+                    <td className={`${tdClass} text-right font-mono`}>{rupiah.format(totals.total)}</td>
+                  </tr>
+                </tfoot>
+              )}
             </table>
           </div>
           <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
@@ -677,6 +696,13 @@ export default function DailySpendPage() {
                     placeholder="Pembelian perlengkapan toko"
                     className={fieldClass}
                   />
+                </label>
+                <label className="space-y-1.5 text-sm sm:col-span-2">
+                  <span className="font-medium">Pos Pengeluaran</span>
+                  <select required value={form.pos} onChange={(event) => setForm({ ...form, pos: event.target.value })} className={fieldClass}>
+                    <option value="">Pilih pos</option>
+                    {POS_KEYS.map((key) => (<option key={key} value={key}>{posLabel(key, form.store)}</option>))}
+                  </select>
                 </label>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Category</span>

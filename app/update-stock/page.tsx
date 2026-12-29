@@ -1,5 +1,6 @@
 "use client";
 
+import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import { useMemo, useState } from "react";
 import { Box, Disc3, Layers, Search, Eye, X, ArrowDownRight, ArrowUpRight, Calendar } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -33,6 +34,7 @@ export default function UpdateStockPage() {
    const { products, purchaseOrders } = useData();
 // Mock data sementara untuk Sales (karena modul penjualan belum ada)
 const sales: any[] = []; 
+  const [split, setSplit] = useState<OtherSplit>("Semua");
   const [activeTab, setActiveTab] = useState<Category>("Ban");
   const [query, setQuery] = useState("");
   const [page, setPage] = useState(1);
@@ -40,8 +42,8 @@ const sales: any[] = [];
 
   // 1. FILTER PRODUK BERDASARKAN TAB
   const categoryProducts = useMemo(() => {
-    return products.filter((p) => p.kategoriUtama === activeTab);
-  }, [products, activeTab]);
+    return products.filter((p) => p.kategoriUtama === activeTab && matchSplit(split, activeTab, p.subKategori));
+  }, [products, activeTab, split]);
 
   // 2. HITUNG DATA TABEL STOK (IN, OUT, CLOSE)
   const stockRows = useMemo(() => {
@@ -172,6 +174,7 @@ const sales: any[] = [];
               );
             })}
           </div>
+          <OtherSplitChips category={activeTab} value={split} onChange={(value) => { setSplit(value); }} />
         </div>
 
         {/* SEARCH */}

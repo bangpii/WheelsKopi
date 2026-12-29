@@ -65,6 +65,7 @@ export interface TransferStock {
   stock: number;
   price: number;
   origin: string;
+  velg?: boolean;
 }
 
 const BASE = "/api/v1/transactions/movements/requests";

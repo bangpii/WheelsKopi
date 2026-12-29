@@ -177,6 +177,11 @@ func (h *Handler) handleCreateDailySpend(w http.ResponseWriter, r *http.Request)
 	}
 	dayID, daySection := "", ""
 	for _, target := range pools {
+		// Database cabang lama belum punya kolom pos.
+		if _, err := target.Exec(ctx, `ALTER TABLE daily_spends ADD COLUMN IF NOT EXISTS pos text`); err != nil {
+			writeSpendError(w, err)
+			return
+		}
 		err := inTx(ctx, target, func(tx pgx.Tx) error {
 			// Tenant mengikuti toko, supaya user cabang melihat input dari pusat.
 			if s.StoreID != "" {
@@ -209,6 +214,9 @@ func (h *Handler) handleCreateDailySpend(w http.ResponseWriter, r *http.Request)
 					NULLIF($10,''), NULLIF($11,''), $12, $13, NULLIF($14,''), NULLIF($15,''), NULLIF($16,''), true)`,
 				s.ID, s.TenantID, s.SectionID, s.Number, s.Date, s.Description, s.Amount, s.Spooring, s.Salary,
 				s.Period, s.PeriodType, s.Total, s.Status, s.Proof, s.Category, s.EmployeeName); err != nil {
+				return err
+			}
+			if _, err := tx.Exec(ctx, `UPDATE daily_spends SET pos = NULLIF($2,'') WHERE id = $1::uuid`, s.ID, asString(body["pos"])); err != nil {
 				return err
 			}
 			return applySpendFinance(ctx, tx, s, s.Total, &dayID, &daySection)

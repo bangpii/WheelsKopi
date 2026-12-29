@@ -1,5 +1,6 @@
 "use client";
 
+import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Car, Minus, PackageMinus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
@@ -24,13 +25,15 @@ import { useStockAges } from "@/lib/use-stock-ages";
 import { StockAgeBadge } from "@/components/stock/stock-age-badge";
 import { isOldStock, oldestDate, saleKey, summarizeByYear } from "@/lib/stock-age";
 import { TutupBukuBar, useClosings } from "@/components/sellout/closing";
+import { accountOf } from "@/lib/sales-account";
+import { accountLabel, usePosSettings } from "@/lib/pos";
 import { BackofficeSellout } from "@/components/sellout/backoffice-sellout";
 import {
   useBranchOptions,
   useFormStores,
   useShowBranchFilter,
 } from "@/lib/use-branch-options";
-import { isVelgProduct } from "@/lib/sales-account";
+
 import { usePriceApproval } from "@/components/sellout/price-approval";
 import { PriceInput } from "@/components/sellout/price-input";
 import { useAppStore } from "@/lib/store/app-store";
@@ -212,9 +215,11 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState("");
   const [kindFilter, setKindFilter] = useState<"all" | ItemKind>("all");
+  const [split, setSplit] = useState<OtherSplit>("Semua");
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [otbc, setOtbc] = useState<OtbcKey>("all");
   const [itemTab, setItemTab] = useState<ItemKind>("barang");
+  const [itemSplit, setItemSplit] = useState<OtherSplit>("Semua");
   const [productCategory, setProductCategory] = useState("All");
   const [serviceName, setServiceName] = useState("");
   const [mechanicId, setMechanicId] = useState("");
@@ -259,6 +264,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   };
 
   // Penanda pemilik barang hasil Movement; hanya tampil di layar, tidak di invoice.
+  usePosSettings();
   const ownerById = useMemo(
     () => new Map(products.flatMap((product) => (product.asalCabang ? [[product.id, product.asalCabang] as const] : []))),
     [products],
@@ -273,7 +279,8 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   const matchesItem = (item: SelloutItem) => {
     if (kindFilter !== "all" && itemKindOf(item) !== kindFilter) return false;
     if (kindFilter === "barang" && categoryFilter !== "All") {
-      return productCategoryById.get(item.productId) === categoryFilter;
+      return productCategoryById.get(item.productId) === categoryFilter
+        && matchSplit(split, categoryFilter, products.find((p) => p.id === item.productId)?.subKategori);
     }
     return true;
   };
@@ -852,6 +859,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                 <option value="jasa">Jasa saja</option>
               </select>
               {kindFilter === "barang" && (
+                <>
                 <select
                   value={categoryFilter}
                   onChange={(event) => { setCategoryFilter(event.target.value); setPage(1); }}
@@ -861,6 +869,8 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   <option value="All">Semua Kategori Barang</option>
                   {productCategories.map((name) => (<option key={name} value={name}>{name}</option>))}
                 </select>
+                <OtherSplitChips category={categoryFilter} value={split} onChange={(value) => { setSplit(value); setPage(1); }} />
+                </>
               )}
             </div>
             {otbc !== "B" && (
@@ -1120,6 +1130,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                 </div>
 
                 {itemTab === "barang" ? (
+                  <>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-[110px_1fr]">
                     <select value={productCategory} onChange={(event) => { setProductCategory(event.target.value); setSelectedProduct(""); }} className={fieldClass} aria-label="Kategori barang">
                       <option value="All">Semua</option>
@@ -1128,7 +1139,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                     <select value={selectedProduct} onChange={(event) => chooseProduct(event.target.value)} className={fieldClass} aria-label="Barang">
                       <option value="">Pilih barang dari stok/distribusi</option>
                       {products
-                        .filter((product) => productCategory === "All" || product.kategori === productCategory)
+                        .filter((product) => (productCategory === "All" || product.kategori === productCategory) && matchSplit(itemSplit, productCategory, product.subKategori))
                         .map((product) => {
                           const available = availableStock(product.id);
                           return (
@@ -1139,6 +1150,8 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                         })}
                     </select>
                   </div>
+                  <OtherSplitChips category={productCategory} value={itemSplit} onChange={(value) => { setItemSplit(value); setSelectedProduct(""); }} />
+                  </>
                 ) : (
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                     <div>
@@ -1207,7 +1220,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                               {owner && <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">{owner}</span>}
                               {itemKindOf(item) === "barang" && (
                                 <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold">
-                                  {isVelgProduct(product) ? "CV Koko Wheels (OCBC)" : "BCA"}
+                                  {accountLabel(accountOf(product), form.store)}
                                 </span>
                               )}
                             </div>

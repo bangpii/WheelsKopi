@@ -1,5 +1,6 @@
 "use client";
 
+import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import Link from "next/link";
 import { useState } from "react";
 import { Eye, Pencil, Plus, Trash2, X } from "lucide-react";
@@ -56,6 +57,7 @@ export default function TukarTambahPage() {
   const can = useCan();
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
+  const [split, setSplit] = useState<OtherSplit>("Semua");
   const [branch, setBranch] = useState(""); // kosong = semua cabang
   const [modal, setModal] = useState<Modal | null>(null);
   const [form, setForm] = useState(emptyForm);
@@ -107,7 +109,7 @@ export default function TukarTambahPage() {
   const storeName = pickStore ? form.store : (storeNames[0] ?? "");
   // Barang hanya milik toko yang dipilih (barang tanpa pemilik tetap tampil).
   const inCategory = products.filter(
-    (p) => storeName && p.kategori === form.category && (!p.stockOwner || p.stockOwner === storeName),
+    (p) => storeName && p.kategori === form.category && matchSplit(split, form.category, p.subKategori) && (!p.stockOwner || p.stockOwner === storeName),
   );
   const subCategories = Array.from(new Set(inCategory.map((p) => p.subKategori).filter(Boolean))).sort();
   const options = inCategory.filter((p) => form.sub === "Semua" || p.subKategori === form.sub);
@@ -297,6 +299,7 @@ export default function TukarTambahPage() {
                         {CATEGORIES.map((name) => <option key={name}>{name}</option>)}
                       </select>
                     </label>
+                    <OtherSplitChips category={form.category} value={split} onChange={(value) => { setSplit(value); setForm({ ...form, sub: "Semua", productId: "", total: "" }); }} />
                     {form.category !== "Ban" && (
                       <label className="text-sm">Sub Kategori
                         <select value={form.sub} onChange={(e) => setForm({ ...form, sub: e.target.value, productId: "", total: "" })} className={fieldClass}>

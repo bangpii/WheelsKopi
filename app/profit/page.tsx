@@ -1,5 +1,6 @@
 "use client";
 
+import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import { useState } from "react";
 import Link from "next/link";
 import {
@@ -29,6 +30,7 @@ export default function ProfitPage() {
   const showBranchFilter = useShowBranchFilter();
   const { storeNames: ownStoreNames, pickStore } = useFormStores();
   const { transfers } = useTransfers();
+  const [split, setSplit] = useState<OtherSplit>("Semua");
   const [activeTab, setActiveTab] = useState<"Ban" | "Others" | "Sorted">("Ban");
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
 
@@ -93,7 +95,7 @@ export default function ProfitPage() {
   });
 
   const bestSellers = products
-    .filter((p) => p.kategoriUtama === activeTab)
+    .filter((p) => matchSplit(split, activeTab, p.subKategori) && p.kategoriUtama === activeTab)
     .map((p) => {
       const s = salesMap.get(p.id) || { sold: 0, revenue: 0, cogs: 0 };
       return { ...p, sold: s.sold, revenue: s.revenue, cogs: s.cogs, profit: s.revenue - s.cogs };
@@ -104,12 +106,12 @@ export default function ProfitPage() {
 
   // 3. PRODUK YANG WAJIB RESTOCK (Stok < 2)
   const needRestock = products
-    .filter((p) => p.kategoriUtama === activeTab && p.stok < 2)
+    .filter((p) => matchSplit(split, activeTab, p.subKategori) && p.kategoriUtama === activeTab && p.stok < 2)
     .sort((a, b) => a.stok - b.stok);
 
   // 4. PROFIT AKTUAL (omzet - HPP/modal) dari sellout terfilter, sesuai kategori aktif
   const totalPotentialProfit = products
-    .filter((p) => p.kategoriUtama === activeTab)
+    .filter((p) => matchSplit(split, activeTab, p.subKategori) && p.kategoriUtama === activeTab)
     .reduce((acc, p) => {
       const s = salesMap.get(p.id);
       return acc + (s ? s.revenue - s.cogs : 0);
@@ -207,6 +209,7 @@ export default function ProfitPage() {
                   );
                 })}
               </div>
+              <OtherSplitChips category={activeTab} value={split} onChange={(value) => { setSplit(value); }} />
             </div>
 
             <div className="flex flex-col gap-2 lg:flex-row lg:items-end">

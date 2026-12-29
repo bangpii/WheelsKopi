@@ -1,5 +1,8 @@
 "use client";
 
+import { poSub } from "@/lib/po-sub";
+import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
+import { findBanProduct } from "@/lib/ban-match";
 import { type ReactNode, useMemo, useState } from "react";
 import { Eye, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -292,6 +295,7 @@ export default function PurchaseOrdersPage() {
   const addable = (["Ban", "Others", "Sorted"] as const).filter((category) => canAdd(category));
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
+  const [split, setSplit] = useState<OtherSplit>("Semua");
   const [activeTab, setActiveTab] = useState<Category>("Ban");
   const [query, setQuery] = useState("");
   const [branchFilter, setBranchFilter] = useState("All");
@@ -316,6 +320,7 @@ export default function PurchaseOrdersPage() {
     const normalized = query.trim().toLowerCase();
     return details.filter((row) => {
       if (row.category !== activeTab) return false;
+      if (!matchSplit(split, activeTab, poSub(products, row))) return false;
       if (branchFilter !== "All" && row.deliverTo !== branchFilter) return false;
       if (!normalized) return true;
       return [
@@ -323,7 +328,7 @@ export default function PurchaseOrdersPage() {
         row.invoiceNumber, row.nomorBon, row.deliverTo, row.item,
       ].some((value) => value.toLowerCase().includes(normalized));
     });
-  }, [activeTab, branchFilter, details, query]);
+  }, [activeTab, branchFilter, details, products, query, split]);
 
   const { page: currentPage, rows: pagedRows } = paginateRows(filtered, page, PAGE_SIZE);
 
@@ -437,6 +442,8 @@ export default function PurchaseOrdersPage() {
     const candidates = products.filter((p) => p.kategoriUtama === row.category);
     const code = (row.kodeBarang ?? "").trim();
     const byName = candidates.filter((p) => same(p.namaBarang, row.item));
+    if (row.category === "Ban") return findBanProduct(products, row)?.id ?? SAVED_ITEM;
+
     const match =
       candidates.find((p) => p.id === row.productId) ??
       (code ? candidates.find((p) => same(p.kodeBarang, code)) : undefined) ??
@@ -677,6 +684,7 @@ export default function PurchaseOrdersPage() {
               </button>
             ))}
           </div>
+          <OtherSplitChips category={activeTab} value={split} onChange={(value) => { setSplit(value); setPage(1); }} />
           <div className="flex flex-wrap items-center gap-2">
             <div className="relative">
               <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />

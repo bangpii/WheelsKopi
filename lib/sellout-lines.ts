@@ -4,7 +4,7 @@ import type { DistribusiItem } from "./distribusi-data";
 import type { SelloutRecord } from "./transaction-data";
 import { accountOf, isVelgProduct, type SalesAccount } from "./sales-account";
 
-export type SelloutGroup = "Velg" | "Other" | "Sorted";
+export type SelloutGroup = "Ban" | "Other Velg" | "Other Non Velg" | "Sorted";
 
 export interface SelloutLine {
   id: string;
@@ -16,6 +16,7 @@ export interface SelloutLine {
   /** Sub menu: Ban, Per, Parfum, Jasa, dan seterusnya. */
   sub: string;
   account: SalesAccount;
+  method?: "TF" | "Cash";
   qty: number;
   /** Harga per unit dari menu Distribusi; null untuk jasa. */
   distribusi: DistribusiPrices | null;
@@ -41,21 +42,22 @@ export function distribusiPrices(product: DistribusiItem | undefined): Distribus
 
 function classify(product: DistribusiItem | undefined, kind?: string): { group: SelloutGroup; sub: string } {
   if (kind === "jasa") return { group: "Sorted", sub: "Jasa" };
-  if (isVelgProduct(product)) return { group: "Velg", sub: "Velg" };
+  if (isVelgProduct(product)) return { group: "Other Velg", sub: "Velg" };
   if (product?.kategori === "Sorted") return { group: "Sorted", sub: product.subKategori || "Lain-lain" };
-  if (product?.kategori === "Ban") return { group: "Other", sub: "Ban" };
-  return { group: "Other", sub: product?.subKategori || "Lain-lain" };
+  if (product?.kategori === "Ban") return { group: "Ban", sub: "Ban" };
+  return { group: "Other Non Velg", sub: product?.subKategori || "Lain-lain" };
 }
 
 export function buildSelloutLines(sellouts: SelloutRecord[], products: DistribusiItem[]): SelloutLine[] {
   const productMap = new Map(products.map((p) => [p.id, p]));
 
   return sellouts.flatMap((sellout) => {
-    const base = { date: sellout.dateISO ?? sellout.date, number: sellout.number, store: sellout.store };
+    const base = { date: sellout.dateISO ?? sellout.date, number: sellout.number, store: sellout.store,
+      method: sellout.paymentKind ? (sellout.paymentKind === "debit" || sellout.paymentKind === "tf" ? "TF" as const : "Cash" as const) : undefined };
 
     if (sellout.items.length === 0) {
       return [{
-        ...base, id: sellout.id, name: "Tanpa rincian barang", group: "Other" as const, sub: "Lain-lain",
+        ...base, id: sellout.id, name: "Tanpa rincian barang", group: "Other Non Velg" as const, sub: "Lain-lain",
         account: accountOf(undefined), qty: 0, distribusi: distribusiPrices(undefined), price: 0, adjustment: 0, total: sellout.total,
       }];
     }

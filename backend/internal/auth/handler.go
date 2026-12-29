@@ -24,6 +24,7 @@ func (s *Service) Mount(r chi.Router) {
 		r.Group(func(r chi.Router) {
 			r.Use(s.RequireAuth)
 			r.Get("/me", s.handleMe)
+			r.Post("/activity", s.handleActivity)
 		})
 	})
 }
@@ -204,6 +205,10 @@ func (s *Service) respondError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusForbidden, "inactive_user", "Akun ini tidak aktif. Hubungi Administrator.")
 	case errors.Is(err, ErrInvalidRefresh):
 		writeError(w, http.StatusUnauthorized, "invalid_refresh", "Sesi sudah berakhir. Silakan login kembali.")
+	case errors.Is(err, ErrSessionIdle):
+		writeError(w, http.StatusUnauthorized, "session_idle", "Sesi berakhir karena tidak ada aktivitas.")
+	case errors.Is(err, ErrSessionInvalid):
+		writeError(w, http.StatusUnauthorized, "unauthorized", "Sesi tidak valid atau sudah kedaluwarsa.")
 	case errors.Is(err, ErrDatabaseUnready):
 		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
 	default:

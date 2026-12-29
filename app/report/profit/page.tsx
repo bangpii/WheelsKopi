@@ -13,10 +13,10 @@ import {
 import { AppShell } from "@/components/app-shell";
 import { AccountSummary } from "@/components/report/account-summary";
 import { useReportData } from "@/lib/use-report-data";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useFormStores, useShowBranchFilter } from "@/lib/use-branch-options";
 import { rupiah } from "@/lib/dashboard-data";
 import { buildReportData, unitCostOf } from "@/lib/report-data";
-import { SALES_ACCOUNTS, type SalesAccount } from "@/lib/sales-account";
+import { accountGroups, usePosSettings } from "@/lib/pos";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { movementProfitRows, useTransfers } from "@/lib/movement";
 
@@ -37,7 +37,13 @@ export default function ReportProfitPage() {
   const { transfers } = useTransfers();
   const [selectedStore, setSelectedStore] = useState("Semua Toko");
   const [search, setSearch] = useState("");
-  const [account, setAccount] = useState<"Semua" | SalesAccount>("Semua");
+  const [account, setAccount] = useState("Semua");
+  usePosSettings();
+  // Website cabang tidak punya filter toko, jadi nama rekening mengikuti toko itu sendiri.
+  const { storeNames, pickStore } = useFormStores();
+  const labelStore = selectedStore !== "Semua Toko" ? selectedStore : !pickStore || storeNames.length === 1 ? (storeNames[0] ?? "") : "";
+  const groups = accountGroups(labelStore);
+  const activeGroup = groups.find((group) => group.label === account);
   const [page, setPage] = useState(1);
 
   const filteredSellouts = useMemo(
@@ -74,7 +80,7 @@ export default function ReportProfitPage() {
 
   const filtered = report.products.filter(
     (row) =>
-      (account === "Semua" || row.account === account) &&
+      (!activeGroup || activeGroup.accounts.includes(row.account)) &&
       (keyword.length === 0 ||
         row.product.toLowerCase().includes(keyword) ||
         row.category.toLowerCase().includes(keyword) ||
@@ -132,7 +138,7 @@ export default function ReportProfitPage() {
           </p>
         )}
 
-        <AccountSummary sellouts={periodSellouts} allSellouts={filteredSellouts} products={products} store={selectedStore} />
+        <AccountSummary sellouts={periodSellouts} allSellouts={filteredSellouts} products={products} store={selectedStore} labelStore={labelStore} />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <div className="surface flex items-center gap-4 p-5">
@@ -230,7 +236,7 @@ export default function ReportProfitPage() {
             </div>
           </div>
           <div className="flex flex-wrap gap-2 border-b border-border px-5 py-3" role="group" aria-label="Filter akun">
-            {(["Semua", ...SALES_ACCOUNTS] as const).map((name) => (
+            {["Semua", ...groups.map((group) => group.label)].map((name) => (
               <button
                 key={name}
                 type="button"
@@ -241,6 +247,11 @@ export default function ReportProfitPage() {
                 {name}
               </button>
             ))}
+          </div>
+          <div className="border-b border-border px-5 py-3">
+            <p className="w-full text-sm text-muted-foreground">
+              Omzet {rupiah.format(filtered.reduce((s, r) => s + r.revenue, 0))}, HPP {rupiah.format(filtered.reduce((s, r) => s + r.cogs, 0))}, Laba Kotor {rupiah.format(filtered.reduce((s, r) => s + r.profit, 0))}
+            </p>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[900px] text-left">

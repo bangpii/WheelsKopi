@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from "react";
 import type { CSSProperties, FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import {
@@ -29,6 +29,7 @@ import {
   saveAuthTokens,
 } from "@/lib/api";
 import type { AuthResult as ApiAuthResult } from "@/lib/api";
+import { readLogoutMessage, startIdleSession } from "@/lib/session-idle";
 import type { UserRecord } from "@/lib/master-data";
 import { useTenant } from "@/lib/use-tenant";
 import { usernameFromEmail } from "@/lib/username";
@@ -44,6 +45,12 @@ const fieldClass =
 
 const labelClass =
   "mb-1.5 block text-[11px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
+
+function subscribeStorage(onChange: () => void): () => void {
+  window.addEventListener("storage", onChange);
+
+  return () => window.removeEventListener("storage", onChange);
+}
 
 export function LoginModal({ users }: LoginModalProps) {
   const router = useRouter();
@@ -68,6 +75,7 @@ export function LoginModal({ users }: LoginModalProps) {
   const [checkingSetup, setCheckingSetup] = useState(isApiMode());
 
   const apiMode = isApiMode();
+  const logoutMessage = useSyncExternalStore(subscribeStorage, readLogoutMessage, () => "");
   const isSetup = apiMode && needsSetup;
   const checking = apiMode && checkingSetup;
 
@@ -106,6 +114,7 @@ export function LoginModal({ users }: LoginModalProps) {
 
   const applyAuthResult = (result: ApiAuthResult) => {
     saveAuthTokens(result.accessToken, result.refreshToken);
+    startIdleSession(result.idleTimeout);
     saveSession({
       name: result.user.name,
       email: result.user.email,
@@ -237,6 +246,15 @@ export function LoginModal({ users }: LoginModalProps) {
                   : `Masuk menggunakan akun karyawan ${tenant.name}.`}
             </p>
           </div>
+
+          {logoutMessage && !isSetup && (
+            <p
+              role="status"
+              className="mt-5 rounded-xl border border-warning/30 bg-warning-soft px-4 py-3 text-center text-sm font-medium text-warning"
+            >
+              {logoutMessage}
+            </p>
+          )}
 
           {checking ? (
             <p className="mt-7 text-center text-sm text-muted-foreground">

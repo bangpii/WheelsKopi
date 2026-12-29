@@ -7,6 +7,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import { OWNER_ROLE } from "@/lib/auth";
 import { useCurrentUser } from "@/lib/use-current-user";
 import { getAccountCapitals, isApiMode, putAccountCapital } from "@/lib/api";
+import { accountGroups, accountLabel, usePosSettings } from "@/lib/pos";
 import { unitCostOf } from "@/lib/report-data";
 import { accountOf, SALES_ACCOUNTS, type SalesAccount } from "@/lib/sales-account";
 
@@ -25,6 +26,7 @@ export function AccountSummary({
   sellouts,
   products,
   store,
+  labelStore = store,
   allSellouts,
 }: {
   /** Diisi bila periode sudah difilter oleh halaman. */
@@ -32,11 +34,14 @@ export function AccountSummary({
   sellouts: SelloutRecord[];
   products: DistribusiItem[];
   store: string;
+  /** Toko untuk nama rekening. */
+  labelStore?: string;
 }) {
   const isOwner = useCurrentUser()?.role === OWNER_ROLE;
+  usePosSettings();
   const [year, setYear] = useState("Semua");
   const [month, setMonth] = useState("Semua");
-  const [account, setAccount] = useState<"Semua" | SalesAccount>("Semua");
+  const [account, setAccount] = useState("Semua");
   const [capital, setCapital] = useState<Record<string, number>>({});
 
   const [draft, setDraft] = useState<Record<string, number>>({});
@@ -57,17 +62,20 @@ export function AccountSummary({
       .catch(() => setStatus(Object.fromEntries(SALES_ACCOUNTS.map((name) => [`${store}|${name}`, "Gagal memuat modal tersimpan."]))));
   }, [isOwner, store]);
 
-  const saveCapital = async (name: SalesAccount) => {
+  const saveCapital = async (accounts: SalesAccount[]) => {
+    const [name, ...merged] = accounts;
     const key = `${store}|${name}`;
     const value = draft[key];
     if (value === undefined) return;
     try {
       if (isApiMode()) {
         await putAccountCapital({ store, account: name, amount: value });
+        // Rekening gabungan: modalnya disimpan di satu akun saja.
+        for (const other of merged) await putAccountCapital({ store, account: other, amount: 0 });
       } else {
-        localStorage.setItem(CAPITAL_KEY, JSON.stringify({ ...capital, [key]: value }));
+        localStorage.setItem(CAPITAL_KEY, JSON.stringify({ ...capital, ...Object.fromEntries(merged.map((other) => [`${store}|${other}`, 0])), [key]: value }));
       }
-      setCapital((current) => ({ ...current, [key]: value }));
+      setCapital((current) => ({ ...current, ...Object.fromEntries(merged.map((other) => [`${store}|${other}`, 0])), [key]: value }));
       setDraft((current) => {
         const next = { ...current };
         delete next[key];
@@ -118,17 +126,22 @@ export function AccountSummary({
   const { lifetime } = useMemo(() => summarize(allSellouts ?? sellouts), [allSellouts, sellouts, products]);
 
   const years = Array.from(new Set(Array.from(months.keys(), (key) => key.slice(0, 4)))).sort().reverse();
-  const shownAccounts = SALES_ACCOUNTS.filter((name) => account === "Semua" || name === account);
+  const groups = accountGroups(labelStore);
+  const shownGroups = groups.some((g) => g.label === account) ? groups.filter((g) => g.label === account) : groups;
   // Kartu hanya untuk rekening; Sorted cukup tampil di tabel.
-  const cardAccounts = shownAccounts.filter((name) => name !== SALES_ACCOUNTS[2]);
+  const cardGroups = shownGroups.filter((g) => g.accounts.some((name) => name !== SALES_ACCOUNTS[2]));
   const rows = Array.from(months.entries())
     .filter(([key]) => (year === "Semua" || key.startsWith(year)) && (month === "Semua" || key.slice(5, 7) === month))
     .sort(([a], [b]) => b.localeCompare(a));
 
   const sum = (list: Totals[]) =>
     list.reduce((acc, t) => ({ revenue: acc.revenue + t.revenue, cogs: acc.cogs + t.cogs }), { revenue: 0, cogs: 0 });
-  const totalOf = (name: SalesAccount) => sum(rows.map(([, bucket]) => bucket[name]));
-  const grand = sum(shownAccounts.map(totalOf));
+  const bucketOf = (bucket: Bucket, accounts: SalesAccount[]) => sum(accounts.map((name) => bucket[name]));
+  const totalOf = (accounts: SalesAccount[]) => sum(rows.map(([, bucket]) => bucketOf(bucket, accounts)));
+  const shownAccounts = shownGroups.flatMap((g) => g.accounts);
+  const grand = totalOf(shownAccounts);
+  const velgName = accountLabel(SALES_ACCOUNTS[1], labelStore);
+  const mainName = accountLabel(SALES_ACCOUNTS[0], labelStore);
 
   return (
     <section className="surface space-y-4 p-5 sm:p-6">
@@ -136,7 +149,7 @@ export function AccountSummary({
         <div>
           <h2 className="font-display text-base font-semibold tracking-tight">Omzet & Untung/Rugi per Akun</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            Velg masuk CV Koko Wheels (OCBC), barang lain masuk BCA, barang Sorted dan jasa masuk Sorted. Untung = omzet - Harga Modal (belum dikurangi biaya).
+            {velgName === mainName ? `Velg dan barang lain masuk ${mainName}` : `Velg masuk ${velgName}, barang lain masuk ${mainName}`}, barang Sorted dan jasa masuk Sorted. Untung = omzet - Harga Modal (belum dikurangi biaya).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -150,24 +163,26 @@ export function AccountSummary({
             {MONTHS.map((label, i) => (<option key={label} value={String(i + 1).padStart(2, "0")}>{label}</option>))}
           </select>
           </>)}
-          <select value={account} onChange={(e) => setAccount(e.target.value as "Semua" | SalesAccount)} className="field-select w-52" aria-label="Akun">
+          <select value={account} onChange={(e) => setAccount(e.target.value)} className="field-select w-52" aria-label="Akun">
             <option value="Semua">Semua Akun</option>
-            {SALES_ACCOUNTS.map((name) => (<option key={name} value={name}>{name}</option>))}
+            {groups.map((g) => (<option key={g.label} value={g.label}>{g.label}</option>))}
           </select>
         </div>
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {cardAccounts.map((name) => {
-          const total = totalOf(name);
+        {cardGroups.map(({ label, accounts }) => {
+          const name = accounts[0];
+          const total = totalOf(accounts);
           const profit = total.revenue - total.cogs;
           const key = `${store}|${name}`;
-          const modal = capital[key] ?? 0;
+          const modal = accounts.reduce((acc, a) => acc + (capital[`${store}|${a}`] ?? 0), 0);
           const input = draft[key] ?? modal;
-          const allProfit = lifetime[name].revenue - lifetime[name].cogs;
+          const all = sum(accounts.map((a) => lifetime[a]));
+          const allProfit = all.revenue - all.cogs;
           return (
             <div key={name} className="rounded-xl border border-border p-4 text-sm">
-              <p className="font-semibold">{name}</p>
+              <p className="font-semibold">{label}</p>
               <p className="mt-2 text-muted-foreground">Omzet: {rupiah.format(total.revenue)}</p>
               <p className="text-muted-foreground">HPP: {rupiah.format(total.cogs)}</p>
               <p className={`mt-1 font-semibold ${profitClass(profit)}`}>
@@ -193,7 +208,7 @@ export function AccountSummary({
                     />
                     <button
                       type="button"
-                      onClick={() => saveCapital(name)}
+                      onClick={() => saveCapital(accounts)}
                       disabled={draft[key] === undefined}
                       className="rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
                     >
@@ -218,20 +233,21 @@ export function AccountSummary({
           <thead className="border-b border-border text-xs text-muted-foreground">
             <tr>
               <th className="px-3 py-2">Bulan</th>
-              {shownAccounts.map((name) => (<th key={name} className="px-3 py-2 text-right">Untung {name}</th>))}
+              {shownGroups.map((g) => (<th key={g.label} className="px-3 py-2 text-right">Untung {g.label}</th>))}
               <th className="px-3 py-2 text-right">Omzet</th>
               <th className="px-3 py-2 text-right">Untung/Rugi</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-border/70">
             {rows.map(([key, bucket]) => {
-              const total = sum(shownAccounts.map((name) => bucket[name]));
+              const total = bucketOf(bucket, shownAccounts);
               return (
                 <tr key={key}>
                   <td className="px-3 py-2">{MONTHS[Number(key.slice(5, 7)) - 1]} {key.slice(0, 4)}</td>
-                  {shownAccounts.map((name) => (
-                    <td key={name} className="px-3 py-2 text-right font-mono">{rupiah.format(bucket[name].revenue - bucket[name].cogs)}</td>
-                  ))}
+                  {shownGroups.map((g) => {
+                    const t = bucketOf(bucket, g.accounts);
+                    return <td key={g.label} className="px-3 py-2 text-right font-mono">{rupiah.format(t.revenue - t.cogs)}</td>;
+                  })}
                   <td className="px-3 py-2 text-right font-mono">{rupiah.format(total.revenue)}</td>
                   <td className={`px-3 py-2 text-right font-mono ${profitClass(total.revenue - total.cogs)}`}>{rupiah.format(total.revenue - total.cogs)}</td>
                 </tr>
@@ -239,9 +255,10 @@ export function AccountSummary({
             })}
             <tr className="font-semibold">
               <td className="px-3 py-2">Total</td>
-              {shownAccounts.map((name) => (
-                <td key={name} className="px-3 py-2 text-right font-mono">{rupiah.format(totalOf(name).revenue - totalOf(name).cogs)}</td>
-              ))}
+              {shownGroups.map((g) => {
+                const t = totalOf(g.accounts);
+                return <td key={g.label} className="px-3 py-2 text-right font-mono">{rupiah.format(t.revenue - t.cogs)}</td>;
+              })}
               <td className="px-3 py-2 text-right font-mono">{rupiah.format(grand.revenue)}</td>
               <td className={`px-3 py-2 text-right font-mono ${profitClass(grand.revenue - grand.cogs)}`}>{rupiah.format(grand.revenue - grand.cogs)}</td>
             </tr>

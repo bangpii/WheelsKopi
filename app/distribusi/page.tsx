@@ -14,6 +14,7 @@ import { ProductDetailModal } from "@/components/distribusi/product-detail-modal
 import { rupiah } from "@/lib/dashboard-data";
 import { displayDate } from "@/lib/transaction-data";
 import { useData, toProduct, type Product } from "@/lib/context/data-context";
+import { findBanProduct } from "@/lib/ban-match";
 import type { DistribusiCategory, DistribusiFormValues } from "@/lib/distribusi-data";
 import { formToItem } from "@/lib/distribusi-data";
 import { computeReceiptTagihan, findOrderForReceipt, resolveArrivalDate, syncPurchaseOrderCodes } from "@/lib/integration";
@@ -199,6 +200,7 @@ function DistribusiContent() {
   const [editRingIndex, setEditRingIndex] = useState<number | null>(null);
   const [editRingValue, setEditRingValue] = useState("");
 
+  const [otherSplit, setOtherSplit] = useState<"Semua" | "Velg" | "Non Velg">("Semua");
   // State Master Kategori (Others & Sorted)
   const [newOtherCategory, setNewOtherCategory] = useState("");
   const [newSortedCategory, setNewSortedCategory] = useState("");
@@ -302,6 +304,8 @@ function DistribusiContent() {
     const computedStatus = statusOf(item.stok);
     const matchStatus = status === "Semua Status Stok" || computedStatus === status;
     
+    const velg = (item.subKategori ?? "").trim().toLowerCase() === "velg";
+    if (category === "Others" && otherSplit !== "Semua" && velg !== (otherSplit === "Velg")) return false;
     // Filter Sub-Kategori (berlaku untuk Others & Sorted)
     const matchSubCategory = (category !== "Others" && category !== "Sorted") || subCategory === "Semua" || item.subKategori === subCategory;
 
@@ -335,14 +339,16 @@ function DistribusiContent() {
       const code = order.kodeBarang.trim().toLowerCase();
       const itemName = order.item.trim().toLowerCase();
 
-      const matchedProduct = products.filter((product) => !product.asalCabang).find(
-        (product) =>
-          product.receiptNumber === receipt.number ||
-          product.poNumber === order.number ||
-          (code && product.id.toLowerCase() === code) ||
-          (code && product.kodeBarang?.toLowerCase() === code) ||
-          (itemName && product.namaBarang.toLowerCase() === itemName),
-      );
+      const matchedProduct = order.category === "Ban"
+        ? findBanProduct(products, order)
+        : products.filter((product) => !product.asalCabang).find(
+            (product) =>
+              product.receiptNumber === receipt.number ||
+              product.poNumber === order.number ||
+              (code && product.id.toLowerCase() === code) ||
+              (code && product.kodeBarang?.toLowerCase() === code) ||
+              (itemName && product.namaBarang.toLowerCase() === itemName),
+          );
 
       const pricing = computeReceiptTagihan(order, receipt.shippingFee);
 
@@ -781,10 +787,12 @@ function DistribusiContent() {
     for (const po of item.asalCabang ? [] : purchaseOrders) {
       const poCode = (po.kodeBarang ?? "").trim().toLowerCase();
       const poName = (po.item ?? "").trim().toLowerCase();
-      const matches =
-        (item.poNumber && po.number === item.poNumber) ||
-        (code && poCode && poCode === code) ||
-        (name && poName && poName === name);
+      // Ban: hanya PO milik barang ini, agar hapus satu ban tidak ikut menghapus PO ban lain.
+      const matches = po.category === "Ban"
+        ? findBanProduct(products, po)?.id === item.id
+        : (item.poNumber && po.number === item.poNumber) ||
+          (code && poCode && poCode === code) ||
+          (name && poName && poName === name);
       if (matches) linkedOrderIds.add(po.id);
     }
 
@@ -1035,11 +1043,21 @@ function DistribusiContent() {
               </div>
             </div>
 
+            {mounted && !showReceiptSummary && category === "Others" && (
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Velg atau Non Velg">
+                {(["Semua", "Velg", "Non Velg"] as const).map((name) => (
+                  <button key={name} type="button" aria-pressed={otherSplit === name} onClick={() => { setOtherSplit(name); setSubCategory("Semua"); }} className={`rounded-xl border px-4 py-2 text-sm font-semibold ${otherSplit === name ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60"}`}>
+                    {name}
+                  </button>
+                ))}
+              </div>
+            )}
+
             {/* Sub-Kategori Dinamis (Others / Sorted) */}
             {mounted && !showReceiptSummary && (category === "Others" || category === "Sorted") && (
               <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-border bg-muted/50 p-1">
                 <button type="button" onClick={() => { setSubCategory("Semua"); setItemsPage(1); }} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${subCategory === "Semua" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>Semua</button>
-                {(category === "Others" ? otherCategories : sortedCategories).map((item) => (
+                {(category === "Others" ? otherCategories.filter((name) => otherSplit === "Semua" || (name.toLowerCase() === "velg") === (otherSplit === "Velg")) : sortedCategories).map((item) => (
                   <button key={item} type="button" onClick={() => { setSubCategory(item); setItemsPage(1); }} className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition-colors ${subCategory === item ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>{item}</button>
                 ))}
                 {isAddingCategory ? (

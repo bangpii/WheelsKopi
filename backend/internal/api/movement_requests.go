@@ -458,6 +458,7 @@ type sourceProduct struct {
 	Stock     int     `json:"stock"`
 	Price     float64 `json:"price"`
 	Origin    string  `json:"origin"`
+	Velg      bool    `json:"velg"`
 
 	cost   float64
 	row    map[string]any
@@ -544,6 +545,7 @@ func sourceCatalog(ctx context.Context, db rowQuerier, store branchStore, produc
 			cost = price
 		}
 		out = append(out, sourceProduct{
+			Velg:      strings.EqualFold(strings.TrimSpace(asString(meta["subKategori"])), "velg"),
 			ProductID: asString(row["id"]), Name: asString(row["name"]), Kind: asString(row["kind"]),
 			Stock: stock, Price: price, Origin: firstNonEmpty(asString(meta["asalCabang"]), store.Name),
 			cost: cost, row: row, hasRow: qty != nil,

@@ -155,6 +155,7 @@ func main() {
 	hub := realtime.NewHub(logger, !cfg.IsProduction(), cfg.CORSOrigins)
 
 	authService := auth.NewService(auth.NewRepository(db), jwtManager, aesCipher, logger)
+	authService.SetIdleTTL(cfg.JWT.IdleTTL)
 
 	authItem := startup.Item{Tool: "Auth API", Status: startup.Warn, Detail: "menunggu database & JWT"}
 

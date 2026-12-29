@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LoginModal } from "../components/login-modal";
 import { DataLoadingOverlay } from "./data-loading-overlay";
+import { SessionIdleGuard } from "./session-idle-guard";
+import { isApiMode } from "@/lib/api";
 import { markDataBoundaryHydrated, useData } from "@/lib/context/data-context";
 import {
   clearSession,
@@ -122,6 +124,7 @@ export function AuthGate({ children }: AuthGateProps) {
         {children}
       </div>
       {status === "authed" && <DataLoadingOverlay />}
+      {status === "authed" && isApiMode() && <SessionIdleGuard />}
     </>
   );
 }

@@ -5,6 +5,7 @@
 // FIFO (barang yang dipesan lebih dulu dianggap terjual lebih dulu):
 //   stok sekarang = PO paling baru, penjualan = PO sebelum itu.
 
+import { findBanProduct } from "@/lib/ban-match";
 import type { Product } from "@/lib/context/data-context";
 import { parseDisplayDate } from "@/lib/display-date";
 import type { PurchaseOrderDetail } from "@/lib/purchase-data";
@@ -55,7 +56,11 @@ export function oldestDate(layers: StockLayer[]): string {
 }
 
 /** PO yang barangnya sudah diterima untuk satu produk, terbaru dulu. */
-function lotsOf(product: Product, orders: PurchaseOrderDetail[]): Lot[] {
+function lotsOf(
+  product: Product,
+  orders: PurchaseOrderDetail[],
+  banOwners: Map<string, string | undefined>,
+): Lot[] {
   // Barang hasil Movement hanya memakai PO cabang pemberi (origins), tidak pernah
   // PO toko sendiri walaupun nama atau kodenya sama.
   if (product.asalCabang) return [];
@@ -65,6 +70,7 @@ function lotsOf(product: Product, orders: PurchaseOrderDetail[]): Lot[] {
 
   const matches = orders.filter((po) => {
     if (!po.received) return false;
+    if (po.category === "Ban") return banOwners.get(po.id) === product.id;
     if (product.poNumber && po.number === product.poNumber) return true;
     if (po.productId) return po.productId === product.id;
 
@@ -147,9 +153,14 @@ export function computeStockAges(
     }
   }
 
+  // Pemilik tiap PO Ban dicari sekali saja.
+  const banOwners = new Map(
+    orders.filter((po) => po.category === "Ban").map((po) => [po.id, findBanProduct(products, po)?.id]),
+  );
+
   for (const product of products) {
     // Ditambah PO cabang pemberi untuk stok hasil movement (salinan, karena take() mengurangi qty).
-    const lots = [...lotsOf(product, orders), ...(origins[product.id] ?? []).map((lot) => ({ ...lot }))].sort(
+    const lots = [...lotsOf(product, orders, banOwners), ...(origins[product.id] ?? []).map((lot) => ({ ...lot }))].sort(
       (a, b) => b.date.localeCompare(a.date),
     );
 

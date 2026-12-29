@@ -21,6 +21,19 @@ func (s *Service) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
+		if !s.Ready() {
+			writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
+
+			return
+		}
+
+		// Gangguan database dijawab 5xx (bukan 401) supaya user tidak ter-logout.
+		if err := s.repo.CheckSession(r.Context(), claims.SessionID, claims.UserID, s.IdleTTL()); err != nil {
+			s.respondError(w, err)
+
+			return
+		}
+
 		ctx := context.WithValue(r.Context(), claimsContextKey, claims)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})

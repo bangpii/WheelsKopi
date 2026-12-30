@@ -1,4 +1,5 @@
 import { storeNames } from "./master-data";
+import type { PurchasePayment } from "./supplier-billing";
 import { othersRecords, type OthersRecord } from "./operations-data";
 
 // PERBAIKAN 1: Tambahkan "Sorted" ke tipe kategori
@@ -32,8 +33,16 @@ export interface PurchaseOrderDetail extends OthersRecord {
   manualUP?: string;
   /** Khusus Ban: diskon kedua (%), dipotong setelah Discount (%). */
   discountCase?: number;
+  /** true bila SSW Disc sudah dipotong ke Raws Price After Diskon. */
+  sswApplied?: boolean;
+  /** Id supplier, supaya profil supplier tetap terhubung walau namanya diganti. */
+  supplierId?: string;
+  /** Riwayat pembayaran ke supplier (cicil / lunas). */
+  payments?: PurchasePayment[];
   /** Id produk Distribusi yang dipilih, supaya terisi lagi saat PO diedit. */
   productId?: string;
+  /** Satuan tenor (ban bisa minggu). Default bulan bila kosong. */
+  tenorUnit?: "bulan" | "minggu";
 }
 
 /** Harga satuan Ban/Sorted setelah diskon bertingkat: harga x (1 - d1%) x (1 - d2%). */

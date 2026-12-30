@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
-import { Plus, Edit, Trash2, X, History, Upload, Building2, User, FileText, Download, ExternalLink } from "lucide-react";
+import { Plus, Edit, Trash2, X, History, Upload, Building2, User, FileText, Download, ExternalLink, Contact } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
@@ -10,6 +10,11 @@ import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options"
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
+import { SupplierProfileModal } from "@/components/suppliers/supplier-profile-modal";
+import { SupplierTermsFields } from "@/components/suppliers/terms-fields";
+import type { SupplierTerms } from "@/lib/master-data";
+import { rupiah } from "@/lib/dashboard-data";
+import { billSummary, ordersOfSupplier, supplierKinds } from "@/lib/supplier-billing";
 
 const PAGE_SIZE = 8;
 
@@ -24,6 +29,7 @@ interface SupplierData {
   fileDokumen: string; // Menyimpan nama file KTP/NPWP
   /** Isi file (data URL) agar bisa dipratinjau. Supplier lama hanya punya nama file. */
   fileDokumenData?: string;
+  terms?: SupplierTerms;
   createdAt: string;
   history: string[];
 }
@@ -37,6 +43,7 @@ interface SupplierFormData {
   phone: string;
   fileDokumen: string;
   fileDokumenData: string;
+  terms: SupplierTerms;
 }
 
 const emptyForm: SupplierFormData = {
@@ -47,7 +54,8 @@ const emptyForm: SupplierFormData = {
   primaryPhone: "",
   phone: "",
   fileDokumen: "",
-  fileDokumenData: ""
+  fileDokumenData: "",
+  terms: {}
 };
 
 const MAX_IMAGE_SIZE = 1400;
@@ -237,7 +245,8 @@ function DocumentPreview({ name, data, label }: DocumentPreviewProps) {
 }
 
 export default function SuppliersPage() {
-  const { suppliers, setSuppliers } = useData();
+  const { suppliers, setSuppliers, purchaseOrders } = useData();
+  const [profileId, setProfileId] = useState("");
   const can = useCan();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -265,12 +274,19 @@ export default function SuppliersPage() {
       primaryPhone: supplier.primaryPhone, 
       phone: supplier.phone,
       fileDokumen: supplier.fileDokumen || "",
-      fileDokumenData: supplier.fileDokumenData ?? ""
+      fileDokumenData: supplier.fileDokumenData ?? "",
+      terms: supplier.terms ?? {}
     });
     setIsModalOpen(true);
   };
 
   const handleDelete = (id: string) => {
+    const target = suppliers.find((s: SupplierData) => s.id === id);
+    const linkedPO = purchaseOrders.filter((po) => po.supplierId === id || (target && po.supplier?.trim().toLowerCase() === target.name.trim().toLowerCase()));
+    if (linkedPO.length > 0) {
+      window.alert(`Tidak bisa hapus supplier "${target?.name ?? ""}" karena masih dipakai ${linkedPO.length} PO/tagihan. Selesaikan atau pindahkan PO dulu.`);
+      return;
+    }
     if (confirm("Apakah Anda yakin ingin menghapus supplier ini?")) {
       setSuppliers(suppliers.filter((s: SupplierData) => s.id !== id)); 
     }
@@ -289,6 +305,7 @@ export default function SuppliersPage() {
       phone: formData.phone,
       fileDokumen: formData.fileDokumen,
       fileDokumenData: formData.fileDokumenData || undefined,
+      terms: formData.terms,
       createdAt: editingSupplier ? editingSupplier.createdAt : new Date().toLocaleString(),
       history: editingSupplier ? editingSupplier.history : ["Dibuat pada " + new Date().toLocaleString()],
     };
@@ -310,6 +327,8 @@ export default function SuppliersPage() {
 
       if (editingSupplier.fileDokumen !== formData.fileDokumen || (editingSupplier.fileDokumenData ?? "") !== formData.fileDokumenData) changes.push(`Dokumen: Diperbarui`);
 
+      if (JSON.stringify(editingSupplier.terms ?? {}) !== JSON.stringify(formData.terms ?? {})) changes.push(`Kategori/diskon/tenor: Diperbarui`);
+
       if (changes.length > 0) {
         supplierData.history = [`[${new Date().toLocaleString()}] Diubah: ${changes.join(", ")}`, ...supplierData.history];
       }
@@ -321,6 +340,13 @@ export default function SuppliersPage() {
 
     setIsModalOpen(false);
     discardDraft();
+  };
+
+  const profileSupplier: SupplierData | undefined = suppliers.find((s: SupplierData) => s.id === profileId);
+
+  const saveTerms = (id: string, terms: SupplierTerms) => {
+    const entry = `[${new Date().toLocaleString()}] Diubah: Kategori/diskon/tenor`;
+    setSuppliers(suppliers.map((s: SupplierData) => (s.id === id ? { ...s, terms, history: [entry, ...(s.history ?? [])] } : s)));
   };
 
   const [page, setPage] = useState(1);
@@ -379,36 +405,59 @@ export default function SuppliersPage() {
             <table className="w-full min-w-[1000px] text-left text-sm">
               <thead className="border-b border-border/60 bg-muted/25">
                 <tr>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Tipe</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Nama</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Contact Person</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Email</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Phone</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Dokumen</th>
-                  <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Tipe</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Nama</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Contact Person</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Kategori</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Sisa Tagihan</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Kontak</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Dokumen</th>
+                  <th className="whitespace-nowrap px-4 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-border/50">
                 {pagedSuppliers.map((s: SupplierData) => (
                   <tr key={s.id} className="transition-colors hover:bg-muted/25">
-                    <td className="px-5 py-4">
+                    <td className="px-4 py-4">
                        <span className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${s.tipe === "Badan Usaha" ? "bg-primary-soft text-primary" : "bg-green-100 text-green-700"}`}>
                          {s.tipe === "Badan Usaha" ? <Building2 className="size-3" /> : <User className="size-3" />}
                          {s.tipe}
                        </span>
                     </td>
-                    <td className="px-5 py-4 font-medium text-foreground">{s.name}</td>
-                    <td className="px-5 py-4 text-muted-foreground">{s.contactPerson}</td>
-                    <td className="px-5 py-4 text-muted-foreground">{s.email}</td>
-                    <td className="px-5 py-4 text-muted-foreground">
+                    <td className="px-4 py-4 font-medium text-foreground">{s.name}</td>
+                    <td className="px-4 py-4 text-muted-foreground">{s.contactPerson}</td>
+                    <td className="px-4 py-4">
+                      <div className="flex flex-wrap gap-1">
+                        {supplierKinds(s).map((kind) => (
+                          <span key={kind} className="whitespace-nowrap rounded-full bg-primary-soft px-2 py-0.5 text-[10px] font-semibold text-primary">{kind}</span>
+                        ))}
+                        {supplierKinds(s).length === 0 && <span className="text-muted-foreground">-</span>}
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-4 py-4">
+                      {(() => {
+                        const bills = ordersOfSupplier(purchaseOrders, s).map((order) => billSummary(order));
+                        const remaining = bills.reduce((total, bill) => total + bill.remaining, 0);
+                        const isLate = bills.some((bill) => bill.status === "Telat Bayar");
+                        return (
+                          <>
+                            <span className={`font-semibold tabular-nums ${isLate ? "text-danger" : ""}`}>{rupiah.format(remaining)}</span>
+                            {isLate && <span className="ml-2 rounded-full bg-danger-soft px-2 py-0.5 text-[10px] font-semibold text-danger">Telat</span>}
+                          </>
+                        );
+                      })()}
+                    </td>
+                    <td className="px-4 py-4 text-muted-foreground">
                       <div>{s.primaryPhone}</div>
+                      <div className="text-xs">{s.email}</div>
                       <div className="text-xs text-muted-foreground">{s.phone}</div>
                     </td>
-                    <td className="px-5 py-4 text-center">
+                    <td className="px-4 py-4 text-center">
                       <button onClick={() => setViewSupplier(s)} className="text-xs text-primary underline hover:text-primary/80">Lihat File</button>
                     </td>
-                    <td className="px-5 py-4">
+                    <td className="px-4 py-4">
                       <div className="flex justify-center gap-2">
+                        <button onClick={() => setProfileId(s.id)} className="rounded-lg border border-border bg-card p-2 text-foreground transition-colors hover:bg-primary hover:text-primary-foreground" title="Profil supplier" aria-label={`Profil ${s.name}`}><Contact className="size-4" /></button>
                         {can("supplier", "edit") && (
                           <button onClick={() => handleEditClick(s)} className="rounded-lg border border-primary/20 bg-primary-soft/60 p-2 text-primary transition-colors hover:bg-primary hover:text-primary-foreground" title="Edit"><Edit className="size-4" /></button>
                         )}
@@ -420,7 +469,7 @@ export default function SuppliersPage() {
                   </tr>
                 ))}
                 {filteredSuppliers.length === 0 && (
-                  <tr><td colSpan={7} className="px-5 py-12 text-center text-muted-foreground">Belum ada data supplier. Silakan klik &ldquo;Create Supplier&rdquo;.</td></tr>
+                  <tr><td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">Belum ada data supplier. Silakan klik &ldquo;Create Supplier&rdquo;.</td></tr>
                 )}
               </tbody>
             </table>
@@ -428,6 +477,16 @@ export default function SuppliersPage() {
           <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filteredSuppliers.length} onPageChange={setPage} />
         </div>
       </div>
+
+      {profileSupplier && (
+        <SupplierProfileModal
+          key={profileSupplier.id}
+          supplier={profileSupplier}
+          canEdit={can("supplier", "edit")}
+          onSaveTerms={(terms) => saveTerms(profileSupplier.id, terms)}
+          onClose={() => setProfileId("")}
+        />
+      )}
 
       {/* ================= MODAL CREATE / EDIT ================= */}
       {isModalOpen && (
@@ -479,6 +538,12 @@ export default function SuppliersPage() {
                   <label className="mb-2 block text-sm font-medium text-foreground">No. Telepon Alternatif</label>
                   <input type="text" value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder="021..." />
                 </div>
+              </div>
+
+              <div className="border-t border-border pt-4">
+                <p className="mb-1 text-sm font-medium text-foreground">Kategori Supplier, Diskon & Tenor</p>
+                <p className="mb-3 text-xs text-muted-foreground">Dipakai untuk mengisi Purchase Order secara otomatis.</p>
+                <SupplierTermsFields value={formData.terms ?? {}} onChange={(terms) => setFormData((current) => ({ ...current, terms }))} />
               </div>
 
               {/* UPLOAD DOKUMEN (KTP / NPWP) */}

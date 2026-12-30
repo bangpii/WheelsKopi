@@ -44,6 +44,20 @@ interface UpsertFinanceParams {
   entries: FinanceLedgerEntry[];
 }
 
+function rebuildFinanceRecord(record: FinanceStoreDayRecord, ledger: FinanceLedgerEntry[]): FinanceStoreDayRecord {
+  const totals = ledgerTotals(ledger);
+  return {
+    ...record,
+    payments: totals.payments,
+    purchases: totals.purchases,
+    sales: totals.sales,
+    spends: totals.spends,
+    remainder: totals.remainder,
+    ledger,
+    details: ledger.flatMap((entry) => (entry.description ? [entry.description] : [])).join("; "),
+  };
+}
+
 /**
  * Menambahkan entri ke Finance Store untuk kombinasi store + tanggal.
  * Jika belum ada record hari itu, record baru dibuat. Hari yang sudah
@@ -63,26 +77,7 @@ export function upsertFinanceLedger(
 
   if (existing) {
     if (existing.status === "Closed") return records;
-
-    const ledger = [...ledgerFromRecord(existing), ...params.entries];
-    const totals = ledgerTotals(ledger);
-
-    return records.map((row) =>
-      row.id === existing.id
-        ? {
-            ...row,
-            payments: totals.payments,
-            purchases: totals.purchases,
-            sales: totals.sales,
-            spends: totals.spends,
-            remainder: totals.remainder,
-            ledger,
-            details: ledger
-              .flatMap((entry) => (entry.description ? [entry.description] : []))
-              .join("; "),
-          }
-        : row,
-    );
+    return records.map((row) => (row.id === existing.id ? rebuildFinanceRecord(row, [...ledgerFromRecord(row), ...params.entries]) : row));
   }
 
   const totals = ledgerTotals(params.entries);
@@ -95,16 +90,36 @@ export function upsertFinanceLedger(
     sales: totals.sales,
     spends: totals.spends,
     remainder: totals.remainder,
-    details: params.entries
-      .map((entry) => entry.description)
-      .filter(Boolean)
-      .join("; "),
+    details: params.entries.map((entry) => entry.description).filter(Boolean).join("; "),
     ledger: params.entries,
     status: "Open",
     createdAt: new Date().toLocaleDateString("id-ID"),
   };
-
   return [record, ...records];
+}
+
+/** Hapus entri ledger berdasarkan ref (+ optional type). Hari Closed tidak diubah. */
+export function removeFinanceEntriesByRef(
+  records: FinanceStoreDayRecord[],
+  ref: string,
+  type?: FinanceLedgerType,
+): FinanceStoreDayRecord[] {
+  if (!ref) return records;
+  return records.map((row) => {
+    if (row.status === "Closed") return row;
+    const ledger = ledgerFromRecord(row);
+    const next = ledger.filter((entry) => !(entry.ref === ref && (!type || entry.type === type)));
+    return next.length === ledger.length ? row : rebuildFinanceRecord(row, next);
+  });
+}
+
+/** Ganti entri ledger untuk ref tertentu (hapus ref lama lalu tambah baru). */
+export function replaceFinanceEntriesByRef(
+  records: FinanceStoreDayRecord[],
+  params: UpsertFinanceParams & { ref: string; type?: FinanceLedgerType },
+): FinanceStoreDayRecord[] {
+  const removed = removeFinanceEntriesByRef(records, params.ref, params.type);
+  return upsertFinanceLedger(removed, { store: params.store, date: params.date, entries: params.entries });
 }
 
 /**
@@ -576,7 +591,11 @@ export function dailySpendFinanceEntry(
 export function purchaseFinanceEntry(
   po: PurchaseOrderDetail,
 ): FinanceLedgerEntry {
-  const amount = po.subTotal || po.modalToko * po.qty || po.totalPrice;
+  // Others: subTotal sudah total seluruh qty. Ban/Sorted: subTotal adalah harga
+  // per pcs, jadi total belanja = total harga barang (semua qty) + ongkir.
+  const amount = po.category === "Others"
+    ? po.subTotal || po.modalToko * po.qty || po.totalPrice
+    : (po.totalDPrice || (po.rawPrice || po.standarPrice) * po.qty) + (po.shippingFee || 0);
 
   return makeLedgerEntry(
     "purchase",

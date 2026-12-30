@@ -777,50 +777,29 @@ function DistribusiContent() {
   };
 
   const handleDelete = async (item: Product) => {
-    if (!(await confirmDelete(item.id, item.namaBarang, `Hapus "${item.namaBarang}" dari stock list?`))) return;
     const code = (item.kodeBarang ?? item.id ?? "").trim().toLowerCase();
     const name = (item.namaBarang ?? "").trim().toLowerCase();
-
     const linkedOrderIds = new Set<string>();
-    // Barang dari Movement tidak punya PO di cabang ini; jangan ikut menghapus
-    // PO milik sendiri yang kebetulan bernama sama.
     for (const po of item.asalCabang ? [] : purchaseOrders) {
       const poCode = (po.kodeBarang ?? "").trim().toLowerCase();
       const poName = (po.item ?? "").trim().toLowerCase();
-      // Ban: hanya PO milik barang ini, agar hapus satu ban tidak ikut menghapus PO ban lain.
       const matches = po.category === "Ban"
         ? findBanProduct(products, po)?.id === item.id
-        : (item.poNumber && po.number === item.poNumber) ||
-          (code && poCode && poCode === code) ||
-          (name && poName && poName === name);
+        : (item.poNumber && po.number === item.poNumber) || (code && poCode && poCode === code) || (name && poName && poName === name);
       if (matches) linkedOrderIds.add(po.id);
     }
-
     const linkedReceiptIds = new Set<string>();
     for (const receipt of item.asalCabang ? [] : receipts) {
-      const matches =
-        (item.receiptNumber && receipt.number === item.receiptNumber) ||
-        (item.poNumber && receipt.poNumber === item.poNumber) ||
-        (receipt.poId ? linkedOrderIds.has(receipt.poId) : false);
-      if (matches) {
-        linkedReceiptIds.add(receipt.id);
-        if (receipt.poId) linkedOrderIds.add(receipt.poId);
-      }
+      const matches = (item.receiptNumber && receipt.number === item.receiptNumber) || (item.poNumber && receipt.poNumber === item.poNumber) || (receipt.poId ? linkedOrderIds.has(receipt.poId) : false);
+      if (matches) { linkedReceiptIds.add(receipt.id); if (receipt.poId) linkedOrderIds.add(receipt.poId); }
     }
-
+    if (linkedOrderIds.size > 0 || linkedReceiptIds.size > 0) {
+      window.alert(`Tidak bisa hapus "${item.namaBarang}" karena masih terhubung transaksi (${linkedOrderIds.size} PO, ${linkedReceiptIds.size} Receipt). Hapus/batalkan PO-Receipt terkait dari menu PO/Receipt agar stok & finance ikut benar.`);
+      return;
+    }
+    if (!(await confirmDelete(item.id, item.namaBarang, `Hapus "${item.namaBarang}" dari stock list?`))) return;
     setProducts((prev) => prev.filter((entry) => entry.id !== item.id));
-    if (linkedReceiptIds.size > 0) {
-      setReceipts((prev) => prev.filter((entry) => !linkedReceiptIds.has(entry.id)));
-    }
-    if (linkedOrderIds.size > 0) {
-      setPurchaseOrders((prev) => prev.filter((entry) => !linkedOrderIds.has(entry.id)));
-    }
-
-    const extras: string[] = [];
-    if (linkedOrderIds.size > 0) extras.push(`${linkedOrderIds.size} PO`);
-    if (linkedReceiptIds.size > 0) extras.push(`${linkedReceiptIds.size} Receipt PO`);
-    const suffix = extras.length > 0 ? ` ${extras.join(" & ")} terkait ikut dihapus.` : "";
-    setNotice(`Produk "${item.namaBarang}" dihapus.${suffix}`);
+    setNotice(`Produk "${item.namaBarang}" dihapus.`);
   };
 
   const openEdit = (item: Product) => { setEditItem(item); setRegisterOpen(true); };

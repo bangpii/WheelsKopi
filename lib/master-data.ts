@@ -1,4 +1,24 @@
+export type SupplierKind = "Ban" | "Velg" | "Non Velg";
+
+/** Ketentuan per jenis supplier; dipakai mengisi form PO secara otomatis. */
+export interface SupplierTerm {
+  discount: number;
+  /** Khusus Ban. */
+  discountCase: number;
+  /** Khusus Velg / Non Velg. */
+  discTypeCash: number;
+  /** Khusus Velg / Non Velg. */
+  sswDisc: number;
+  tenorBulan: number;
+  /** Satuan tenor. Ban bisa minggu/bulan; lainnya default bulan. */
+  tenorUnit?: "bulan" | "minggu";
+}
+
+/** Jenis yang tidak disuplai tidak punya entri. */
+export type SupplierTerms = Partial<Record<SupplierKind, SupplierTerm>>;
+
 export interface SupplierRecord {
+  terms?: SupplierTerms;
   id: string;
   tipe: "Perorangan" | "Badan Usaha";
   name: string;
@@ -7,6 +27,8 @@ export interface SupplierRecord {
   primaryPhone: string;
   phone: string;
   fileDokumen: string;
+  /** Isi file (data URL) agar bisa dipratinjau setelah refresh. */
+  fileDokumenData?: string;
   createdAt: string;
   history: string[];
 }

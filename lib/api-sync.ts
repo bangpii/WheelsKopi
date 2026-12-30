@@ -114,6 +114,7 @@ export function mapUserFromApi(row: RawRecord): UserRecord {
 
 export function mapSupplierFromApi(row: RawRecord): SupplierRecord {
   const tipe = str(row.type, "Badan Usaha");
+  const meta = (row.meta as { terms?: SupplierRecord["terms"]; history?: string[]; fileDokumenData?: string } | null) ?? null;
   return {
     id: str(row.id),
     tipe: tipe === "Perorangan" ? "Perorangan" : "Badan Usaha",
@@ -123,8 +124,10 @@ export function mapSupplierFromApi(row: RawRecord): SupplierRecord {
     primaryPhone: str(row.primary_phone ?? row.primaryPhone),
     phone: str(row.phone),
     fileDokumen: str(row.document_file ?? row.fileDokumen),
+    fileDokumenData: typeof meta?.fileDokumenData === "string" ? meta.fileDokumenData : undefined,
     createdAt: dateSlice(row.created_at),
-    history: [],
+    history: Array.isArray(meta?.history) ? meta.history.filter((v): v is string => typeof v === "string") : [],
+    terms: meta?.terms,
   };
 }
 
@@ -1033,6 +1036,10 @@ function buildPayload(
     }
     case "suppliers": {
       const sup = item as SupplierRecord;
+      const meta: Record<string, unknown> = {};
+      if (sup.terms) meta.terms = sup.terms;
+      if (sup.history?.length) meta.history = sup.history.slice(0, 50);
+      if (sup.fileDokumenData) meta.fileDokumenData = sup.fileDokumenData;
       return {
         name: sup.name,
         type: sup.tipe,
@@ -1042,6 +1049,7 @@ function buildPayload(
         phone: sup.phone,
         document_file: sup.fileDokumen,
         status: "Aktif",
+        ...(Object.keys(meta).length ? { meta } : {}),
       };
     }
     case "customers": {

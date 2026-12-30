@@ -20,6 +20,8 @@ import {
   receiptBelongsToOrder,
   removeReceiptFromDistribusi,
   upsertFinanceLedger,
+  replaceFinanceEntriesByRef,
+  removeFinanceEntriesByRef,
 } from "@/lib/integration";
 import { parseDisplayDate } from "@/lib/display-date";
 import { todayInputDate } from "@/lib/transaction-data";
@@ -28,6 +30,7 @@ import type { PurchaseOrderDetail } from "@/lib/purchase-data";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { autoSettle, BILL_BADGE, billSummary, orderPayments, todayIso, withPayments } from "@/lib/supplier-billing";
 import { poColumns } from "@/app/purchase-orders/page";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { useCategoryAccess } from "@/lib/role-limits";
@@ -270,6 +273,8 @@ export default function ReceiptPurchaseOrderPage() {
       if (categoryFilter === "Ban" && column.hideForBan) return false;
       if (categoryFilter === "Sorted" && column.hideForSorted) return false;
       if (categoryFilter === "Others" && column.banOnly) return false;
+      // Status bayar sudah punya kolom sendiri di tabel ini.
+      if (column.key === "paymentStatus") return false;
       if (categoryFilter === "Semua") {
         // Saat "Semua", sembunyikan kolom yang khusus Others saja agar tabel tidak terlalu lebar;
         // detail lengkap tetap bisa dilihat per kategori via filter.
@@ -293,7 +298,7 @@ export default function ReceiptPurchaseOrderPage() {
     const poNumber = order?.number ?? "";
     const shippingTotal = Number(order?.shippingFee) || 0;
     const isSelesai = shippingTotal > 0;
-    const isLunas = order?.paymentStatus === "Lunas" || order?.lunas === "Lunas";
+    const isLunas = Boolean(order) && billSummary(order!).status === "Lunas";
     setForm((c) => ({
       ...c,
       poId,
@@ -326,23 +331,30 @@ export default function ReceiptPurchaseOrderPage() {
       shippingFeePercent: percentInputOf(order, receipt.shippingFee ?? order?.shippingFee ?? 0),
       manualUP: initialManualUP(receipt.manualUP ?? order?.manualUP, order),
       notes: autoNote(receipt.status, receipt.notes),
-      isLunas: order?.paymentStatus === "Lunas" || order?.lunas === "Lunas",
+      isLunas: Boolean(order) && billSummary(order!).status === "Lunas",
     });
     setError("");
     setIsOpen(true);
   };
 
   const handleDelete = (receipt: ReceiptPORecord) => {
-    if (!window.confirm(`Hapus Receipt PO ${receipt.number}?`)) return;
     const order = findOrderForReceipt(purchaseOrders, receipt);
     if (!canWrite(order?.category)) return;
+    if (order?.received && order.category) {
+      const current = products.find((p) => p.poNumber === order.number || p.receiptNumber === receipt.number || (p.kodeBarang && p.kodeBarang === order.kodeBarang));
+      const available = current?.stok ?? 0;
+      if (available < order.qty) {
+        window.alert(`Tidak bisa hapus Receipt/PO ${order.number}: stok saat ini (${available}) lebih kecil dari qty (${order.qty}). Kemungkinan sudah terjual.`);
+        return;
+      }
+    }
+    if (!window.confirm(`Hapus Receipt PO ${receipt.number}?`)) return;
     setReceipts((current) => current.filter((item) => item.id !== receipt.id));
     if (order) {
-      // Receipt dihapus -> PO terkait ikut dihapus (bukan dikembalikan ke Pending).
       setPurchaseOrders((current) => current.filter((item) => item.id !== order.id));
+      if (order.received) setFinanceStores((current) => removeFinanceEntriesByRef(current, order.number, "purchase"));
     }
     if (receipt.status === "Completed") {
-      // Kurangi stok dan hapus barisnya dari Iventory Menu Distribusi.
       setProducts((current) => removeReceiptFromDistribusi(current, receipt, order));
     }
   };
@@ -363,12 +375,6 @@ export default function ReceiptPurchaseOrderPage() {
 
     const shippingTotal = shippingTotalFor(order, form.shippingFee, form.shippingFeePercent);
     const finalStatus = shippingTotal > 0 ? "Completed" : form.status;
-    const finalLunas: PurchaseOrderDetail["lunas"] = form.isLunas ? "Lunas" : "Tidak Lunas";
-    const finalPaymentStatus: PurchaseOrderDetail["paymentStatus"] = form.isLunas
-      ? "Lunas"
-      : order.paymentStatus === "Telat Bayar"
-        ? "Telat Bayar"
-        : "Belum Lunas";
     if (finalStatus === "Completed" && order.received && !editingId) {
       setError("PO ini sudah selesai diterima.");
       return;
@@ -385,7 +391,7 @@ export default function ReceiptPurchaseOrderPage() {
     const r = recalcPurchaseOrder(order, shippingTotal);
     const manualUP = parseFormattedNumber(String(form.manualUP ?? "0"));
 
-    const updatedOrder: PurchaseOrderDetail = {
+    const receivedOrder: PurchaseOrderDetail = {
       ...order,
       ...r,
       // Harga jual final = modal/pcs (hasil rumus) + UP manual (sekali saja).
@@ -395,11 +401,16 @@ export default function ReceiptPurchaseOrderPage() {
         : {}),
       arrivalDate: new Date(form.date).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }),
       status: finalStatus === "Completed" ? "Completed" : "Pending",
-      lunas: finalLunas,
-      paymentStatus: finalPaymentStatus,
       received: finalStatus === "Completed" ? true : editingId ? false : order.received,
       notes: finalNotes,
     };
+
+    // Status bayar: centang "Lunas" melunasi sisa tagihan; cicilan tetap tersimpan.
+    const wasLunas = billSummary(order).status === "Lunas";
+    const payments = form.isLunas === wasLunas
+      ? orderPayments(order)
+      : autoSettle(receivedOrder, orderPayments(order), "receipt", form.isLunas, todayIso());
+    const updatedOrder = withPayments(receivedOrder, payments);
 
     const previousReceipt = editingId ? receipts.find((item) => item.id === editingId) : undefined;
 
@@ -425,36 +436,25 @@ export default function ReceiptPurchaseOrderPage() {
       setPurchaseOrders((c) => c.map((e) => (e.id === order.id ? updatedOrder : e)));
       setProducts((c) => {
         const withStock = applyPurchaseOrderToStock(c, { ...updatedOrder, received: false });
-
         return applyReceiptToDistribusi(withStock, updatedOrder, receipt);
       });
       setFinanceStores((c) =>
-        upsertFinanceLedger(c, {
-          store: updatedOrder.deliverTo,
-          date: updatedOrder.date,
-          entries: [purchaseFinanceEntry(updatedOrder)],
-        }),
+        replaceFinanceEntriesByRef(c, { store: updatedOrder.deliverTo, date: updatedOrder.date, ref: updatedOrder.number, type: "purchase", entries: [purchaseFinanceEntry(updatedOrder)] }),
       );
     } else {
       // Pending/draft penerimaan: simpan update ongkir/modal ke PO tanpa proses stok/finance
       setPurchaseOrders((c) => c.map((e) => (e.id === order.id ? updatedOrder : e)));
 
       if (finalStatus === "Completed") {
-        // Sinkronkan harga/ongkir Receipt PO ke produk Distribusi tanpa menambah stok lagi.
+        // Sudah received: sinkron harga/ongkir saja; pastikan finance ledger ada (idempotent by ref).
         setProducts((c) => applyReceiptToDistribusi(c, updatedOrder, receipt));
+        setFinanceStores((c) => replaceFinanceEntriesByRef(c, { store: updatedOrder.deliverTo, date: updatedOrder.date, ref: updatedOrder.number, type: "purchase", entries: [purchaseFinanceEntry(updatedOrder)] }));
       }
 
       if (finalStatus !== "Completed" && editingId && previousReceipt?.status === "Completed" && order.received) {
-        setProducts((current) => {
-          const banId = order.category === "Ban" ? findBanProduct(current, order)?.id : undefined;
-
-          return current.map((product) =>
-            (order.category === "Ban"
-              ? product.id === banId
-              : (Boolean(order.kodeBarang) && product.kodeBarang === order.kodeBarang) || product.namaBarang.toLowerCase() === order.item.toLowerCase())
-              ? { ...product, stok: Math.max(0, product.stok - order.qty) }
-              : product);
-        });
+        // Rollback: batalkan efek penerimaan (stok + finance).
+        setProducts((current) => removeReceiptFromDistribusi(current, previousReceipt!, updatedOrder));
+        setFinanceStores((c) => removeFinanceEntriesByRef(c, updatedOrder.number, "purchase"));
       }
     }
 
@@ -592,12 +592,12 @@ export default function ReceiptPurchaseOrderPage() {
               <tbody className="divide-y divide-border/70">
                 {pagedReceipts.map((receipt) => {
                   const linkedOrder = findOrderForReceipt(purchaseOrders, receipt);
-                  const payStatus = linkedOrder?.paymentStatus || (linkedOrder?.lunas === "Lunas" ? "Lunas" : "Belum Lunas");
+                  const payStatus = linkedOrder ? billSummary(linkedOrder).status : "Belum Lunas";
                   const isPaid = payStatus === "Lunas";
                   const isLate = payStatus === "Telat Bayar";
                   const arrived = receipt.status === "Completed";
                   // Lunas & barang sudah sampai => hijau. Lunas tapi belum sampai => tanpa warna. Telat => merah.
-                  const rowTint = isPaid && arrived ? "bg-emerald-50/70 hover:bg-emerald-50" : isLate ? "bg-red-50/50 hover:bg-red-50" : "hover:bg-muted/40";
+                  const rowTint = isPaid && arrived ? "bg-emerald-50/70 hover:bg-emerald-50" : isLate ? "bg-danger-soft/60 hover:bg-danger-soft" : "hover:bg-muted/40";
                   return (
                     <tr key={receipt.id} className={`transition-colors ${rowTint}`}>
                       <td className={tdClass}>
@@ -610,7 +610,7 @@ export default function ReceiptPurchaseOrderPage() {
                       </td>
                       <td className={`${tdClass} font-mono text-muted-foreground`}>{receipt.poNumber}</td>
                       <td className={`${tdClass} text-center`}>
-                        <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${isPaid && arrived ? "bg-emerald-100 text-emerald-700" : isPaid ? "bg-muted text-muted-foreground" : isLate ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>
+                        <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${isPaid && arrived ? "bg-emerald-100 text-emerald-700" : isPaid ? "bg-muted text-muted-foreground" : BILL_BADGE[payStatus]}`}>
                           {isPaid && !arrived ? "Lunas (Belum Sampai)" : payStatus}
                         </span>
                       </td>
@@ -827,6 +827,24 @@ export default function ReceiptPurchaseOrderPage() {
                       />
                       <span className="text-[11px] text-muted-foreground">{isOthersOrder ? "Otomatis dari UP (Tambahan dari Modal Toko) di PO. Bisa diubah bila perlu." : "Tambahan UP yang ditetapkan ke Harga Jual"}</span>
                     </label>
+                    {(() => {
+                      const bill = billSummary(selectedOrder);
+                      return (
+                        <div className={`rounded-xl border px-3 py-3 text-sm sm:col-span-2 ${bill.status === "Telat Bayar" ? "border-danger/40 bg-danger-soft" : "border-border bg-background/70"}`}>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <span className="font-medium">Pembayaran ke {selectedOrder.supplier}</span>
+                            <span className={`rounded-full px-2.5 py-1 text-[10px] font-semibold ${BILL_BADGE[bill.status]}`}>{bill.status}</span>
+                          </div>
+                          <div className="mt-2 grid grid-cols-2 gap-2 text-xs sm:grid-cols-4">
+                            <div><span className="text-muted-foreground">Tagihan</span><div className="font-semibold">{money(bill.total)}</div></div>
+                            <div><span className="text-muted-foreground">Dibayar</span><div className="font-semibold">{money(bill.paid)}</div></div>
+                            <div><span className="text-muted-foreground">Sisa</span><div className="font-semibold">{money(bill.remaining)}</div></div>
+                            <div><span className="text-muted-foreground">Tenggat</span><div className="font-semibold">{bill.due ? new Date(`${bill.due}T00:00:00`).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "-"}</div></div>
+                          </div>
+                          <p className="mt-2 text-[11px] text-muted-foreground">Untuk bayar cicil, buka profil supplier di Menu Supplier.</p>
+                        </div>
+                      );
+                    })()}
                     <label className="flex items-start gap-3 rounded-xl border border-border bg-background/70 px-3 py-3 text-sm sm:col-span-2">
                       <input
                         type="checkbox"
@@ -895,7 +913,7 @@ export default function ReceiptPurchaseOrderPage() {
                 ["Alamat", viewing.address],
                 ["Tanggal", viewing.date],
                 ["Status", viewing.status === "Completed" ? "Selesai" : "Pending"],
-                ["Status Bayar (PO)", viewingOrder?.paymentStatus || (viewingOrder?.lunas === "Lunas" ? "Lunas" : "Belum Lunas")],
+                ["Status Bayar (PO)", viewingOrder ? billSummary(viewingOrder).status : "-"],
                 ["Shipping Fee", viewing.shippingFee != null ? money(viewing.shippingFee) : "-"],
               ].map(([label, value]) => (
                 <div key={String(label)} className="rounded-xl border border-border bg-background/50 px-3 py-2">

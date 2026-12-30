@@ -20,6 +20,8 @@ import {
   removeReceiptFromDistribusi,
   syncReceiptWithPurchaseOrder,
   upsertFinanceLedger,
+  replaceFinanceEntriesByRef,
+  removeFinanceEntriesByRef,
 } from "@/lib/integration";
 import { parseDisplayDate } from "@/lib/display-date";
 import {
@@ -32,6 +34,18 @@ import { commitBonSequence, formatBonNumber, nextBonSequence } from "@/lib/po-nu
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
+import {
+  autoSettle,
+  BILL_BADGE,
+  billSummary,
+  findSupplier,
+  kindOf,
+  orderPayments,
+  supplierKinds,
+  termFor,
+  withPayments,
+  type BillStatus,
+} from "@/lib/supplier-billing";
 import { StockOwnerSelect } from "@/components/stock-owner-select";
 import { LEGACY_STOCK_OWNERS } from "@/lib/stock-owners";
 import { useCategoryAccess } from "@/lib/role-limits";
@@ -129,9 +143,11 @@ export const poColumns: POColumn[] = [
   { key: "arrivalDate", label: "Arrival Date", value: (row) => row.arrivalDate || "-" },
   { key: "paymentDate", label: "Payment Date", value: (row) => row.paymentDate || "-" },
   { key: "isSSW", label: "Pengecekan SSW", hideForBan: true, hideForSorted: true, align: "center", value: (row) => (row.isSSW ? "SSW" : "-") },
-  { key: "tenorBulan", label: "Tenor (Bulan)", hideForBan: true, hideForSorted: true, align: "right", value: (row) => (row.tenorBulan ? `${row.tenorBulan} bln` : "-") },
-  { key: "dueDate", label: "Tenggat Bayar", hideForBan: true, hideForSorted: true, value: (row) => row.dueDate || "-" },
-  { key: "paymentStatus", label: "Status Bayar", hideForBan: true, hideForSorted: true, align: "center", value: (row) => row.paymentStatus || (row.lunas === "Lunas" ? "Lunas" : "Belum Lunas") },
+  { key: "tenorBulan", label: "Tenor (Bulan)", align: "right", value: (row) => (row.tenorBulan ? `${row.tenorBulan} bln` : "-") },
+  { key: "dueDate", label: "Tenggat Bayar", value: (row) => toDisplayDate(billSummary(row).due) },
+  { key: "paymentStatus", label: "Status Bayar", align: "center", value: (row) => billSummary(row).status },
+  { key: "paid", label: "Sudah Dibayar", align: "right", value: (row) => money(billSummary(row).paid) },
+  { key: "remaining", label: "Sisa Tagihan", align: "right", value: (row) => money(billSummary(row).remaining) },
   { key: "nomorBon", label: "Nomor Bon", value: (row) => row.nomorBon },
   { key: "invoiceDate", label: "Invoice Date", value: (row) => row.invoiceDate },
   { key: "notes", label: "Notes", value: (row) => row.notes || "-" },
@@ -172,6 +188,7 @@ interface DetailForm {
   status: "Pending" | "Completed";
   isSSW: boolean;
   tenorBulan: string;
+  tenorUnit: "bulan" | "minggu";
 }
 
 const emptyForm: DetailForm = {
@@ -208,6 +225,7 @@ const emptyForm: DetailForm = {
   status: "Pending",
   isSSW: false,
   tenorBulan: "",
+  tenorUnit: "bulan",
 };
 
 const inputClass = "w-full rounded-xl border border-border bg-background/60 px-3 py-2 text-sm outline-none transition focus:border-accent focus:ring-2 focus:ring-accent/20";
@@ -226,42 +244,6 @@ const monthOf = (value: string) => {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return "-";
   return date.toLocaleDateString("id-ID", { month: "long" });
-};
-
-const addMonthsToDate = (value: string, months: number) => {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime()) || months <= 0) return "";
-  const day = date.getDate();
-  date.setMonth(date.getMonth() + months);
-  if (date.getDate() < day) date.setDate(0);
-  return date.toISOString().slice(0, 10);
-};
-
-const parseAnyDate = (value: string) => {
-  if (!value || value === "-") return null;
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? null : date;
-};
-
-const computeDueDate = (category: string, isSSW: boolean, baseDate: string, tenorBulan: number) => {
-  if (category !== "Others" || tenorBulan <= 0) return "";
-  if (isSSW) {
-    // SSW: Arrival Date + tenor bulan.
-    return baseDate ? addMonthsToDate(baseDate, tenorBulan) : "";
-  }
-  // Non-SSW: Tanggal Bon Pemesanan + tenor bulan.
-  return baseDate ? addMonthsToDate(baseDate, tenorBulan) : "";
-};
-
-const computePaymentStatus = (paymentDate: string, dueDate: string): "Lunas" | "Telat Bayar" | "Belum Lunas" => {
-  const pay = parseAnyDate(paymentDate);
-  const due = parseAnyDate(dueDate);
-  if (!pay || !due) return "Belum Lunas";
-  // Lunas jika bayar <= tenggat (sesuai/tidak telat).
-  pay.setHours(0,0,0,0);
-  due.setHours(0,0,0,0);
-  return pay.getTime() <= due.getTime() ? "Lunas" : "Telat Bayar";
 };
 
 function Field({ label, required, hint, children }: { label: string; required?: boolean; hint?: string; children: ReactNode; }) {
@@ -350,15 +332,45 @@ export default function PurchaseOrdersPage() {
     [products, form.selectedProductId],
   );
 
+  /**
+   * Isi diskon & tenor dari profil supplier. Hanya dipanggil saat user mengganti
+   * supplier / barang, sehingga PO yang diedit tetap memakai nilai tersimpannya.
+   */
+  const withSupplierTerms = (previous: DetailForm, next: DetailForm): DetailForm => {
+    const termOf = (values: DetailForm) =>
+      termFor(
+        findSupplier(suppliers, values.supplier)?.terms,
+        kindOf(values.category, products.find((item) => item.id === values.selectedProductId)?.subKategori),
+      );
+    const term = termOf(next);
+
+    if (term) {
+      return {
+        ...next,
+        discount: String(term.discount),
+        discountCase: term.discountCase ? String(term.discountCase) : "",
+        discTypeCash: String(term.discTypeCash),
+        sswDisc: String(term.sswDisc),
+        tenorBulan: term.tenorBulan ? String(term.tenorBulan) : "",
+        tenorUnit: term.tenorUnit ?? "bulan",
+      };
+    }
+
+    // Supplier baru tanpa ketentuan: buang nilai bawaan supplier sebelumnya.
+    if (!termOf(previous)) return next;
+    const { discount, discountCase, discTypeCash, sswDisc, tenorBulan, tenorUnit } = emptyForm;
+    return { ...next, discount, discountCase, discTypeCash, sswDisc, tenorBulan, tenorUnit };
+  };
+
   const handleSelectProduct = (productId: string) => {
     const p = products.find((prod) => prod.id === productId);
     if (!p) return;
 
-    setForm((current) => ({
+    setForm((current) => withSupplierTerms(current, {
       ...current,
       selectedProductId: productId,
       kodeBarang: p.kodeBarang ?? "",
-      supplier: p.supplier || "",
+      supplier: p.supplier || current.supplier,
       item: p.namaBarang,
       merek: p.merekBan || p.merekProduk || "",
       type: p.typeBan || p.typeVelg || "",
@@ -369,6 +381,17 @@ export default function PurchaseOrdersPage() {
       standarPrice: fmt(p.standarPrice || 0),
     }));
   };
+
+  const formKind = kindOf(form.category, selectedProduct?.subKategori);
+  const formTerm = termFor(findSupplier(suppliers, form.supplier)?.terms, formKind);
+  // Supplier yang sesuai jenis barang ditaruh paling atas.
+  const preferredKinds = formKind ? [formKind] : form.category === "Others" ? ["Velg", "Non Velg"] : [];
+  const matchesKind = (supplier: (typeof suppliers)[number]) =>
+    supplierKinds(supplier).some((kind) => preferredKinds.includes(kind));
+  const supplierGroups = [
+    { label: `Supplier ${formKind ?? form.category}`, items: suppliers.filter(matchesKind) },
+    { label: "Supplier lainnya", items: suppliers.filter((supplier) => !matchesKind(supplier)) },
+  ];
 
   const qty = Number(form.qty) || 0;
   const standarPrice = parseFormattedNumber(form.standarPrice);
@@ -383,7 +406,13 @@ export default function PurchaseOrdersPage() {
   // Raw Price = Total DPrice - Disc Type/Cash (%), dibulatkan ke rupiah penuh.
   const rawPrice = Math.round(totalDPrice - totalDPrice * (discTypePercent / 100));
   const rawCase = rawPrice;
-  const rawPriceAfterDisc = rawPrice;
+  // SSW: Raws Price After Diskon = Raw Price - SSW Disc (%), hanya bila SSW dicentang.
+  // PO SSW lama yang barangnya sudah diterima tetap memakai angka lamanya.
+  const sswPercent = Math.min(Math.max(Number(form.sswDisc) || 0, 0), 100);
+  const savedOrder = editingId ? details.find((row) => row.id === editingId) : undefined;
+  const keepOldSsw = Boolean(savedOrder?.received && savedOrder.isSSW && !savedOrder.sswApplied);
+  const applySsw = form.category === "Others" && form.isSSW && !keepOldSsw;
+  const rawPriceAfterDisc = applySsw ? Math.round(rawPrice * (1 - sswPercent / 100)) : rawPrice;
   const shippingFeePercentAmount = parseFormattedNumber(form.shippingFeePercent);
   // Ban/Sorted: Shipping Fee tidak diisi di form PO (diisi lewat Receipt PO), jadi
   // saat edit PO nilai ongkir yang sudah ada dipertahankan agar tidak tertimpa 0.
@@ -413,6 +442,30 @@ export default function PurchaseOrdersPage() {
     ? (qty > 0 ? (standarPrice * qty) / qty : 0)
     : discountedUnitPrice(standarPrice, discountPercent, discountCase);
   const totalHargaBan = Math.round(hargaSatuan * qty);
+
+  // Pratinjau tenggat & status bayar di form.
+  const previewDue = billSummary({
+    ...(editingRow ?? ({ payments: [] } as unknown as PurchaseDetail)),
+    date: form.date,
+    arrivalDate: form.arrivalDate,
+    isSSW: form.category === "Others" && form.isSSW,
+    tenorBulan: Math.max(0, Number(form.tenorBulan) || 0),
+    tenorUnit: form.category === "Ban" ? form.tenorUnit : "bulan",
+    category: form.category as Category,
+    qty,
+    standarPrice,
+    rawPrice: form.category === "Others" ? rawPrice : hargaSatuan,
+    rawsPriceAfterDiskon: form.category === "Others" ? rawPriceAfterDisc : hargaSatuan,
+    totalDPrice: form.category === "Others" ? totalDPrice : totalHargaBan,
+  });
+  const previewStatus: BillStatus = form.paymentDate ? "Lunas" : previewDue.status;
+  const dueBox = (
+    <div className={`rounded-xl border px-3 py-2 text-xs text-muted-foreground ${previewStatus === "Telat Bayar" ? "border-danger/40 bg-danger-soft" : "border-border bg-muted/30"}`}>
+      <p><span className="font-medium text-foreground">Tenggat Bayar: </span>{toDisplayDate(previewDue.due)}</p>
+      <p className="mt-1"><span className="font-medium text-foreground">Status Bayar: </span><span className={`inline-flex rounded-full px-2 py-0.5 text-[10px] font-semibold ${BILL_BADGE[previewStatus]}`}>{previewStatus}</span></p>
+      {previewDue.paid > 0 && <p className="mt-1">Sudah dibayar {money(previewDue.paid)}, sisa {money(previewDue.remaining)}</p>}
+    </div>
+  );
 
   const openCreate = () => {
     setEditingId(null);
@@ -492,6 +545,7 @@ export default function PurchaseOrdersPage() {
       status: row.status === "Completed" ? "Completed" : "Pending",
       isSSW: Boolean(row.isSSW),
       tenorBulan: row.tenorBulan ? String(row.tenorBulan) : "",
+      tenorUnit: row.tenorUnit === "minggu" ? "minggu" : "bulan",
     });
     setError("");
     setIsOpen(true);
@@ -519,13 +573,7 @@ export default function PurchaseOrdersPage() {
     const finalStatus = form.status === "Completed" || shippingFee > 0 ? "Completed" : "Pending";
 
     const isSSW = form.category === "Others" && form.isSSW;
-    const tenorBulan = form.category === "Others" ? Math.max(0, Number(form.tenorBulan) || 0) : 0;
-    const dueBase = isSSW ? form.arrivalDate : form.date;
-    const dueDateIso = computeDueDate(form.category, isSSW, dueBase, tenorBulan);
-    const dueDate = dueDateIso ? toDisplayDate(dueDateIso) : "";
-    const paymentStatus = form.category === "Others" && tenorBulan > 0
-      ? computePaymentStatus(form.paymentDate, dueDateIso)
-      : (finalStatus === "Completed" ? "Lunas" : "Belum Lunas");
+    const tenorBulan = Math.max(0, Math.floor(Number(form.tenorBulan) || 0));
 
     const record: PurchaseDetail = {
       id: editingId ?? newPurchaseOrderId(nomorBon),
@@ -535,7 +583,9 @@ export default function PurchaseOrdersPage() {
       date: toDisplayDate(form.date),
       deliverTo: form.deliverTo,
       invoiceNumber: form.invoiceNumber.trim(),
-      lunas: paymentStatus === "Lunas" ? "Lunas" : "Tidak Lunas",
+      // Status bayar dihitung oleh withPayments() di bawah.
+      lunas: "Tidak Lunas",
+      supplierId: findSupplier(suppliers, form.supplier)?.id,
       kodeBarang: form.kodeBarang.trim(),
       supplier: form.supplier,
       merek: form.merek,
@@ -559,6 +609,7 @@ export default function PurchaseOrdersPage() {
       discTypeCash: form.category === "Others" ? `${discTypePercent}` : "0",
       rawCase: form.category === "Others" ? rawCase : hargaSatuan,
       sswDisc,
+      sswApplied: applySsw,
       rawPrice: form.category === "Others" ? rawPrice : hargaSatuan,
       rawPriceAfterDisc: form.category === "Others" ? rawPriceAfterDisc : hargaSatuan,
       rawsPriceAfterDiskon: form.category === "Others" ? rawPriceAfterDisc : hargaSatuan,
@@ -581,37 +632,68 @@ export default function PurchaseOrdersPage() {
       received: finalStatus === "Completed",
       isSSW,
       tenorBulan,
-      dueDate,
-      paymentStatus,
+      tenorUnit: form.category === "Ban" ? form.tenorUnit : "bulan",
     };
 
-    setDetails((current) => editingId
-      ? current.map((item) => (item.id === editingId ? record : item))
-      : [record, ...current]);
-
-    if (!editingId) commitBonSequence(newSequence);
-
-    const nextOrders = editingId
-      ? details.map((item) => (item.id === editingId ? record : item))
-      : [record, ...details];
+    // Cicilan yang sudah dicatat tidak boleh hilang saat PO diedit. Payment Date
+    // di form = pelunasan; bila dikosongkan, pelunasan otomatisnya dibatalkan.
+    const oldPayments = original ? orderPayments(original) : [];
+    const savedPaidOn = original ? parseDisplayDate(original.paymentDate) : "";
+    const payments = form.paymentDate !== savedPaidOn
+      ? autoSettle(record, oldPayments, "po", Boolean(form.paymentDate), form.paymentDate)
+      : oldPayments;
+    const savedRecord = withPayments(record, payments);
 
     const previousOrder = editingId ? details.find((row) => row.id === editingId) : undefined;
     const previousReceived = previousOrder?.received ?? false;
     const existingReceipt = previousOrder
       ? receipts.find((item) => receiptBelongsToOrder(item, previousOrder, details))
       : undefined;
-    const baseReceipt = receiptFromPurchaseOrder(record);
+    const baseReceipt = receiptFromPurchaseOrder(savedRecord);
     // UP Manual yang sudah diisi di Receipt PO tidak boleh hilang saat PO diedit.
     const receipt = existingReceipt
-      ? { ...baseReceipt, manualUP: manualUPAfterOrderSave(existingReceipt.manualUP, previousOrder, record) }
+      ? { ...baseReceipt, manualUP: manualUPAfterOrderSave(existingReceipt.manualUP, previousOrder, savedRecord) }
       : baseReceipt;
 
-    setReceipts((current) => {
-      const synced = syncReceiptWithPurchaseOrder(current, record, nextOrders, previousOrder);
+    if (previousReceived && previousOrder) {
+      const linkedPrev = existingReceipt ?? receiptFromPurchaseOrder(previousOrder);
+      const currentProd = products.find((p) =>
+        p.poNumber === previousOrder.number ||
+        p.receiptNumber === linkedPrev.number ||
+        (previousOrder.productId && p.id === previousOrder.productId) ||
+        (p.kodeBarang && previousOrder.kodeBarang && p.kodeBarang === previousOrder.kodeBarang && p.namaBarang?.toLowerCase() === previousOrder.item.trim().toLowerCase())
+      );
+      const available = currentProd?.stok ?? 0;
+      const needsRemove =
+        !savedRecord.received ||
+        savedRecord.qty !== previousOrder.qty ||
+        savedRecord.kodeBarang !== previousOrder.kodeBarang ||
+        savedRecord.item !== previousOrder.item ||
+        savedRecord.deliverTo !== previousOrder.deliverTo ||
+        savedRecord.category !== previousOrder.category ||
+        (savedRecord.productId ?? "") !== (previousOrder.productId ?? "");
+      if (needsRemove && available < previousOrder.qty) {
+        setError(`Stok saat ini (${available}) lebih kecil dari qty PO lama (${previousOrder.qty}). Cek penjualan/mutasi sebelum ubah PO yang sudah diterima.`);
+        return;
+      }
+    }
 
-      return record.received
+    setDetails((current) => editingId
+      ? current.map((item) => (item.id === editingId ? savedRecord : item))
+      : [savedRecord, ...current]);
+
+    if (!editingId) commitBonSequence(newSequence);
+
+    const nextOrders = editingId
+      ? details.map((item) => (item.id === editingId ? savedRecord : item))
+      : [savedRecord, ...details];
+
+    setReceipts((current) => {
+      const synced = syncReceiptWithPurchaseOrder(current, savedRecord, nextOrders, previousOrder);
+
+      return savedRecord.received
         ? synced.map((item) =>
-            receiptBelongsToOrder(item, record, nextOrders) ? { ...item, sentToDistribusi: true } : item,
+            receiptBelongsToOrder(item, savedRecord, nextOrders) ? { ...item, sentToDistribusi: true } : item,
           )
         : synced;
     });
@@ -621,24 +703,44 @@ export default function PurchaseOrdersPage() {
 
     // Penerimaan barang/stok & finance diproses saat Selesai (Completed/received).
     // Saat Selesai, produk langsung otomatis masuk ke Menu Distribusi.
-    if (record.received) {
+    const needsStockReset = Boolean(
+      previousReceived && previousOrder && (
+        !savedRecord.received ||
+        savedRecord.qty !== previousOrder.qty ||
+        savedRecord.kodeBarang !== previousOrder.kodeBarang ||
+        savedRecord.item !== previousOrder.item ||
+        savedRecord.deliverTo !== previousOrder.deliverTo ||
+        savedRecord.category !== previousOrder.category ||
+        (savedRecord.productId ?? "") !== (previousOrder.productId ?? "")
+      )
+    );
+
+    if (savedRecord.received) {
       setProducts((current) => {
-        const withStock = previousReceived
-          ? current
-          : applyPurchaseOrderToStock(current, { ...record, received: false });
-
-        return applyReceiptToDistribusi(withStock, record, receipt);
+        let base = current;
+        if (previousReceived && previousOrder && needsStockReset) {
+          const linkedPrev = existingReceipt ?? receiptFromPurchaseOrder(previousOrder);
+          base = removeReceiptFromDistribusi(base, linkedPrev, previousOrder);
+          base = applyPurchaseOrderToStock(base, { ...savedRecord, received: false });
+        } else if (!previousReceived) {
+          base = applyPurchaseOrderToStock(base, { ...savedRecord, received: false });
+        }
+        return applyReceiptToDistribusi(base, savedRecord, receipt);
       });
-
-      if (!previousReceived) {
-        setFinanceStores((current) =>
-          upsertFinanceLedger(current, {
-            store: record.deliverTo,
-            date: record.date,
-            entries: [purchaseFinanceEntry(record)],
-          }),
-        );
-      }
+      setFinanceStores((current) =>
+        replaceFinanceEntriesByRef(current, {
+          store: savedRecord.deliverTo,
+          date: savedRecord.date,
+          ref: savedRecord.number,
+          type: "purchase",
+          entries: [purchaseFinanceEntry(savedRecord)],
+        }),
+      );
+    } else if (previousReceived && previousOrder) {
+      // Dibatalkan dari Selesai: lepas efek stok/finance PO ini.
+      const linked = existingReceipt ?? receiptFromPurchaseOrder(previousOrder);
+      setProducts((current) => removeReceiptFromDistribusi(current, linked, previousOrder));
+      setFinanceStores((current) => removeFinanceEntriesByRef(current, savedRecord.number, "purchase"));
     }
 
     setIsOpen(false);
@@ -647,16 +749,22 @@ export default function PurchaseOrdersPage() {
 
   const handleDelete = (id: string) => {
     if (!canWrite(details.find((row) => row.id === id)?.category)) return;
-    if (!window.confirm("Hapus purchase order ini?")) return;
     const target = details.find((row) => row.id === id);
+    if (target?.received) {
+      const linked = receipts.find((item) => receiptBelongsToOrder(item, target, details)) ?? receiptFromPurchaseOrder(target);
+      const current = products.find((p) => p.poNumber === target.number || p.receiptNumber === linked.number || (p.kodeBarang && p.kodeBarang === target.kodeBarang));
+      const available = current?.stok ?? 0;
+      if (available < target.qty) {
+        window.alert(`Tidak bisa hapus PO ${target.number}: stok saat ini (${available}) lebih kecil dari qty PO (${target.qty}). Kemungkinan sudah terjual.`);
+        return;
+      }
+    }
+    if (!window.confirm("Hapus purchase order ini?")) return;
 
     if (target?.received) {
-      const linkedReceipt =
-        receipts.find((item) => receiptBelongsToOrder(item, target, details)) ??
-        receiptFromPurchaseOrder(target);
-
-      // Kurangi stok dan hapus barisnya dari Iventory Menu Distribusi.
+      const linkedReceipt = receipts.find((item) => receiptBelongsToOrder(item, target, details)) ?? receiptFromPurchaseOrder(target);
       setProducts((current) => removeReceiptFromDistribusi(current, linkedReceipt, target));
+      setFinanceStores((current) => removeFinanceEntriesByRef(current, target.number, "purchase"));
     }
 
     if (target) {
@@ -742,7 +850,7 @@ export default function PurchaseOrdersPage() {
                   </tr>
                 ) : (
                   pagedRows.map((row) => (
-                    <tr key={row.id} className="transition hover:bg-muted/30">
+                    <tr key={row.id} className={`transition ${billSummary(row).status === "Telat Bayar" ? "bg-danger-soft/60 hover:bg-danger-soft" : "hover:bg-muted/30"}`}>
                       {visibleColumns.map((column) => {
                         const value = column.value(row);
                         return (
@@ -754,7 +862,7 @@ export default function PurchaseOrdersPage() {
                             ) : column.key === "status" ? (
                               <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${value === "Selesai" ? "bg-success-soft text-success" : "bg-warning-soft text-warning"}`}>{value}</span>
                             ) : column.key === "paymentStatus" ? (
-                              <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${value === "Lunas" ? "bg-success-soft text-success" : value === "Telat Bayar" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-700"}`}>{value}</span>
+                              <span className={`inline-flex rounded-full px-2.5 py-1 text-[10px] font-semibold ${BILL_BADGE[value as BillStatus]}`}>{value}</span>
                             ) : column.key === "priceHikeMarker" ? (
                               <span className={value !== "-" ? "font-semibold text-red-600" : "text-muted-foreground"}>{value}</span>
                             ) : (value)}
@@ -904,12 +1012,26 @@ export default function PurchaseOrdersPage() {
                       </select>
                     </Field>
                     <Field label="Supplier" required>
-                      <select required value={form.supplier} onChange={(event) => update("supplier", event.target.value)} className={inputClass}>
+                      <select required value={form.supplier} onChange={(event) => {
+                        const supplier = event.target.value;
+                        setForm((current) => withSupplierTerms(current, { ...current, supplier }));
+                      }} className={inputClass}>
                         <option value="">Pilih supplier</option>
-                        {suppliers.map((supplier) => <option key={supplier.id} value={supplier.name}>{supplier.name}</option>)}
+                        {supplierGroups.map((group) => group.items.length > 0 && (
+                          <optgroup key={group.label} label={group.label}>
+                            {group.items.map((supplier) => <option key={supplier.id} value={supplier.name}>{supplier.name}</option>)}
+                          </optgroup>
+                        ))}
                       </select>
                     </Field>
                   </div>
+                  {form.supplier && formKind && (
+                    <p className="mt-2 text-[11px] text-muted-foreground">
+                      {formTerm
+                        ? `Diskon & tenor terisi otomatis dari profil ${form.supplier} (${formKind}). Masih bisa diubah untuk PO ini.`
+                        : `${form.supplier} belum punya ketentuan ${formKind}. Atur di Menu Supplier agar terisi otomatis.`}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -977,7 +1099,7 @@ export default function PurchaseOrdersPage() {
                     <input readOnly value={fmt(up)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
 
-                  <Field label="SSW Disc (%)">
+                  <Field label="SSW Disc (%)" hint={applySsw ? `Dipotong ${fmt(rawPrice - rawPriceAfterDisc)} dari Raw Price` : "Dipotong hanya bila SSW dicentang"}>
                     <input type="number" min={0} max={100} value={form.sswDisc} onChange={(event) => update("sswDisc", event.target.value)} className={inputClass} placeholder="0" />
                   </Field>
 
@@ -988,7 +1110,7 @@ export default function PurchaseOrdersPage() {
                     </label>
                   </Field>
 
-                  <Field label="Tenor Bayar (Bulan)" hint={form.isSSW ? "SSW: tenggat = Arrival Date + tenor" : "Non-SSW: tenggat = Tanggal Bon + tenor"}>
+                  <Field label="Tenor Bayar (Bulan)" hint={form.isSSW ? "SSW: tenggat = Arrival Date + tenor (bulan)" : "Non-SSW: tenggat = Tanggal Bon + tenor (bulan)"}>
                     <input type="number" min={0} value={form.tenorBulan} onChange={(event) => update("tenorBulan", event.target.value)} className={inputClass} placeholder="cth: 3" />
                   </Field>
                   
@@ -1009,21 +1131,7 @@ export default function PurchaseOrdersPage() {
                     <input type="date" value={form.arrivalDate} onChange={(event) => update("arrivalDate", event.target.value)} className={inputClass} />
                   </Field>
 
-                  <div className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs text-muted-foreground">
-                    <p><span className="font-medium text-foreground">Tenggat Bayar: </span>{(() => {
-                      const tenor = Math.max(0, Number(form.tenorBulan) || 0);
-                      const dueBase = form.isSSW ? form.arrivalDate : form.date;
-                      const due = computeDueDate("Others", form.isSSW, dueBase, tenor);
-                      return due ? toDisplayDate(due) : "-";
-                    })()}</p>
-                    <p className="mt-1"><span className="font-medium text-foreground">Status Bayar: </span>{(() => {
-                      const tenor = Math.max(0, Number(form.tenorBulan) || 0);
-                      const dueBase = form.isSSW ? form.arrivalDate : form.date;
-                      const due = computeDueDate("Others", form.isSSW, dueBase, tenor);
-                      const st = tenor > 0 ? computePaymentStatus(form.paymentDate, due) : "-";
-                      return st;
-                    })()}</p>
-                  </div>
+                  {dueBox}
 
                   <Field label="Invoice Date">
                     <input type="date" value={form.invoiceDate} onChange={(event) => update("invoiceDate", event.target.value)} className={inputClass} />
@@ -1079,6 +1187,20 @@ export default function PurchaseOrdersPage() {
                   <Field label="Arrival Date (Opsional)">
                     <input type="date" value={form.arrivalDate} onChange={(event) => update("arrivalDate", event.target.value)} className={inputClass} />
                   </Field>
+
+                  <Field label={form.category === "Ban" ? "Tenor Bayar" : "Tenor Bayar (Bulan)"} hint={`Tenggat = Tanggal Bon + tenor (${form.category === "Ban" && form.tenorUnit === "minggu" ? "minggu" : "bulan"})`}>
+                    <div className="flex gap-2">
+                      <input type="number" min={0} value={form.tenorBulan} onChange={(event) => update("tenorBulan", event.target.value)} className={inputClass} placeholder={form.category === "Ban" ? "cth: 2" : "cth: 1"} />
+                      {form.category === "Ban" && (
+                        <select value={form.tenorUnit} onChange={(event) => update("tenorUnit", event.target.value === "minggu" ? "minggu" : "bulan")} className={`${inputClass} w-32`}>
+                          <option value="bulan">Bulan</option>
+                          <option value="minggu">Minggu</option>
+                        </select>
+                      )}
+                    </div>
+                  </Field>
+
+                  {dueBox}
 
                   <div className="sm:col-span-2 lg:col-span-4">
                     <Field label="Notes">

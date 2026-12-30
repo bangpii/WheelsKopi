@@ -14,6 +14,7 @@ func (h *Handler) registerResources() {
 			f("type", "type", "text"), req("name", "name", "text"), f("contact_person", "contact_person", "text"),
 			f("email", "email", "text"), f("primary_phone", "primary_phone", "text"), f("phone", "phone", "text"),
 			f("document_file", "document_file", "text"), f("status", "status", "text"),
+			f("meta", "meta", "jsonb"),
 		},
 		Search: []string{"name", "contact_person", "email", "primary_phone"}, Order: "created_at DESC",
 		TenantColumn: "tenant_id", UpdatedAt: true,

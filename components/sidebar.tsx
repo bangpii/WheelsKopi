@@ -84,7 +84,6 @@ export const NAV_ITEMS: NavItem[] = [
       { label: "Community", href: "/communities", moduleId: "community" },
       { label: "Customer", href: "/customers", moduleId: "customer" },
       { label: "Voucher & Discount", href: "/discounts", moduleId: "discount" },
-      { label: "Stock Owner & Rekening", href: "/master-data/pos-toko", administratorOnly: true },
       { label: "Kunci Jaringan Toko", href: "/master-data/kunci-toko", administratorOnly: true },
     ],
   },
@@ -104,12 +103,6 @@ export const NAV_ITEMS: NavItem[] = [
       { label: "Finance Store", href: "/finance-store", moduleId: "finance-store" },
       { label: "Gaji Karyawan", href: "/payroll", moduleId: "gaji" },
       { label: "Sales Orders", href: "/transaction/sales-orders", moduleId: "sales-order" },
-      { label: "Sellout Global", href: "/transaction/sellout-global", moduleId: "sellout-global" },
-      {
-        label: "Daily Spend Global",
-        href: "/transaction/daily-spend-global",
-        moduleId: "daily-spend-global",
-      },
     ],
   },
   {

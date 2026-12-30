@@ -290,6 +290,12 @@ func isCentralRole(role string) bool {
 	return strings.EqualFold(role, auth.RoleAdministrator) || strings.EqualFold(role, auth.RoleOwner)
 }
 
+// isAdministrator: akses tertinggi. Boleh mengubah data terkunci (invoice,
+// tutup buku) yang untuk role lain tetap ditolak.
+func isAdministrator(role string) bool {
+	return strings.EqualFold(role, auth.RoleAdministrator)
+}
+
 // isBranchOwner: role "Owner <NAMA TOKO>", akses penuh hanya di tokonya sendiri.
 func isBranchOwner(role string) bool {
 	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(role)), "owner ")

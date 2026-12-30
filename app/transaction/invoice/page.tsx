@@ -16,7 +16,7 @@ import {
   upsertFinanceLedger,
 } from "@/lib/integration";
 import { type SelloutRecord } from "@/lib/transaction-data";
-import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, usePusatStores } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const PAGE_SIZE = 8;
@@ -57,6 +57,7 @@ export default function InvoicePage() {
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
   const [branchFilter, setBranchFilter] = useState("All");
+  const pusat = usePusatStores();
   const [page, setPage] = useState(1);
 
   const [selected, setSelected] = useState<SelloutRecord | null>(null);
@@ -77,9 +78,9 @@ export default function InvoicePage() {
       records.filter(
         (row) =>
           (row.status === "Siap Invoice" || row.status === "Sudah Invoice") &&
-          (branchFilter === "All" || row.store === branchFilter),
+          !pusat.has(row.store) && (branchFilter === "All" || row.store === branchFilter),
       ),
-    [records, branchFilter],
+    [records, branchFilter, pusat],
   );
 
   const { page: currentPage, rows: pagedInvoices } = paginateRows(invoices, page, PAGE_SIZE);

@@ -29,8 +29,6 @@ export const PAGE_RESULTS: SearchPage[] = [
   { id: "p-movement", group: "Halaman", title: "Movement", subtitle: "Transaction", href: "/transaction/movement" },
   { id: "p-daily", group: "Halaman", title: "Daily Spend", subtitle: "Transaction", href: "/transaction/daily-spend" },
   { id: "p-finance", group: "Halaman", title: "Finance Store", subtitle: "Transaction", href: "/finance-store" },
-  { id: "p-sellout-g", group: "Halaman", title: "Sellout Global", subtitle: "Transaction", href: "/transaction/sellout-global" },
-  { id: "p-daily-g", group: "Halaman", title: "Daily Spend Global", subtitle: "Transaction", href: "/transaction/daily-spend-global" },
   { id: "p-r-sellout", group: "Halaman", title: "Report Sellout", subtitle: "Report", href: "/report/sellout" },
   { id: "p-r-profit", group: "Halaman", title: "Report Profit", subtitle: "Report", href: "/report/profit" },
   { id: "p-r-trade", group: "Halaman", title: "Sellout Tukar Tambah", subtitle: "Report", href: "/report/trade-sellout" },

@@ -15,6 +15,10 @@ import { createStoreViaApi, deleteStoreViaApi } from "@/lib/api-sync";
 import { isApiMode, ApiError } from "@/lib/api";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
+import { useCurrentUser } from "@/lib/use-current-user";
+import { usePosSettings } from "@/lib/pos";
+import { DEFAULT_REKENING } from "@/lib/sales-account";
+import { fetchJson } from "@/lib/api";
 import { useAppStore } from "@/lib/store/app-store";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
@@ -43,6 +47,15 @@ const emptyForm = {
   status: "ACTIVE", primaryPhone: "", secondaryPhone: "", letterFile: "", logoFile: "",
   themeColor: DEFAULT_STORE_THEME,
 };
+
+const EMPTY_POS = { brand: "", accountBan: "", accountVelg: "", accountNonVelg: "" };
+
+const POS_FIELDS: [keyof typeof EMPTY_POS, string, string][] = [
+  ["brand", "Nama Stock Owner", "BanPindo, Onliest"],
+  ["accountBan", "Rekening Ban", DEFAULT_REKENING.ban],
+  ["accountVelg", "Rekening Velg", DEFAULT_REKENING.velg],
+  ["accountNonVelg", "Rekening Non Velg", DEFAULT_REKENING.nonvelg],
+];
 
 interface DetailFieldProps {
   label: string;
@@ -152,6 +165,14 @@ export default function StoresPage() {
   const { stores, setStores } = useData();
   const can = useCan();
   const [search, setSearch] = useState("");
+
+  // Stock Owner & Rekening per toko, khusus Administrator (sama seperti menu lama).
+  const isAdmin = useCurrentUser().role.toLowerCase() === "administrator";
+  const { settings: posSettings, reload: reloadPos } = usePosSettings();
+  const posOf = (name: string) => posSettings[name.trim().toLowerCase()];
+  const [pos, setPos] = useState(EMPTY_POS);
+  // Nilai awal form; bila tidak berubah, pengaturan tidak ditulis ulang.
+  const [posInitial, setPosInitial] = useState(EMPTY_POS);
   const [page, setPage] = useState(1);
 
   const {
@@ -185,11 +206,19 @@ export default function StoresPage() {
   const handleAddClick = () => {
     setEditingStore(null);
     startCreate(emptyForm);
+    setPos(EMPTY_POS);
+    setPosInitial(EMPTY_POS);
     setIsModalOpen(true);
   };
 
   const handleEditClick = (store: Store) => {
     setEditingStore(store);
+    const saved = posOf(store.storeName);
+    const current = saved
+      ? { brand: saved.brand, accountBan: saved.accountBan, accountVelg: saved.accountVelg, accountNonVelg: saved.accountNonVelg }
+      : EMPTY_POS;
+    setPos(current);
+    setPosInitial(current);
     startEdit({
       alamatLengkap: store.alamatLengkap ?? store.warehouse ?? "",
       storeName: store.storeName,
@@ -255,6 +284,20 @@ export default function StoresPage() {
       setStores((prev) => prev.filter((s) => s.id !== store.id));
     } finally {
       setDeletingId(null);
+    }
+  };
+
+  const savePos = async (store: string, renamed: boolean) => {
+    if (!isAdmin || !isApiMode()) return;
+    const changed = JSON.stringify(pos) !== JSON.stringify(posInitial);
+    const filled = Object.values(pos).some((value) => value.trim());
+    // Ganti nama toko: pengaturan ikut dipindah ke nama baru.
+    if (!changed && !(renamed && filled)) return;
+    try {
+      await fetchJson("/api/v1/store-pos", { method: "PUT", body: JSON.stringify({ ...pos, store }) });
+      await reloadPos();
+    } catch (err) {
+      alert(`Toko tersimpan, tetapi Stock Owner & Rekening gagal disimpan: ${err instanceof Error ? err.message : "coba lagi lewat Edit."}`);
     }
   };
 
@@ -335,6 +378,7 @@ export default function StoresPage() {
       };
 
       setStores(stores.map((s) => s.id === editingStore.id ? updatedStore : s));
+      await savePos(formData.storeName, editingStore.storeName !== formData.storeName);
 
     } else {
       const suffix = Math.random().toString(36).slice(2, 7).toUpperCase();
@@ -383,6 +427,8 @@ export default function StoresPage() {
           void useAppStore.getState().refreshFromEvent("users.created");
           void useAppStore.getState().refreshFromEvent("roles.created");
           void useAppStore.getState().refreshFromEvent("stores.created");
+
+          await savePos(result.store.storeName, false);
 
           const notices: string[] = [];
 
@@ -447,6 +493,7 @@ export default function StoresPage() {
       s.kota ?? "",
       s.kecamatan ?? "",
       s.kelurahan ?? "",
+      posOf(s.storeName)?.brand ?? "",
     ].some((value) => value.toLowerCase().includes(keyword));
   });
 
@@ -511,6 +558,7 @@ export default function StoresPage() {
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Store</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Lokasi</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Status</th>
+                  {isAdmin && <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Stock Owner &amp; Rekening</th>}
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Contact</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Surat Toko</th>
                   <th className="whitespace-nowrap px-5 py-3.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground text-center">Action</th>
@@ -564,6 +612,14 @@ export default function StoresPage() {
                         {s.status}
                       </span>
                     </td>
+                    {isAdmin && (
+                      <td className="whitespace-nowrap px-5 py-4 text-xs">
+                        <p className="font-semibold text-foreground">{posOf(s.storeName)?.brand || <span className="font-normal text-muted-foreground">Belum diatur</span>}</p>
+                        <p className="mt-1 text-muted-foreground">Ban: {posOf(s.storeName)?.accountBan || DEFAULT_REKENING.ban}</p>
+                        <p className="text-muted-foreground">Velg: {posOf(s.storeName)?.accountVelg || DEFAULT_REKENING.velg}</p>
+                        <p className="text-muted-foreground">Non Velg: {posOf(s.storeName)?.accountNonVelg || DEFAULT_REKENING.nonvelg}</p>
+                      </td>
+                    )}
                     <td className="px-5 py-4 text-xs">
                       <div className="font-mono text-foreground">{s.primaryPhone || "-"}</div>
                       {s.secondaryPhone && <div className="mt-1 font-mono text-muted-foreground">{s.secondaryPhone}</div>}
@@ -608,7 +664,7 @@ export default function StoresPage() {
                 })}
                 {filteredStores.length === 0 && (
                   <tr>
-                    <td colSpan={6} className="px-5 py-12 text-center text-muted-foreground">
+                    <td colSpan={isAdmin ? 7 : 6} className="px-5 py-12 text-center text-muted-foreground">
                       {search.trim() ? "Tidak ada toko yang cocok dengan pencarian." : <>Belum ada data toko. Silakan klik &ldquo;Create&rdquo;.</>}
                     </td>
                   </tr>
@@ -775,6 +831,23 @@ export default function StoresPage() {
                 <p className="text-xs text-muted-foreground mt-2">*Upload dokumen resmi toko (opsional).</p>
               </div>
               
+              {isAdmin && (
+                <div className="rounded-xl border border-border bg-background/60 p-4">
+                  <p className="text-sm font-medium text-foreground">Stock Owner &amp; Rekening</p>
+                  <p className="mt-1 mb-3 text-xs leading-5 text-muted-foreground">
+                    Penjualan Ban, Velg, dan Non Velg masuk ke rekeningnya masing-masing; jasa dan barang Sorted tetap Sorted. Pilihan Stock Owner di PO dibuat otomatis dari nama ini.
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    {POS_FIELDS.map(([key, label, placeholder]) => (
+                      <label key={key} className="block space-y-1.5 text-sm">
+                        <span className="font-medium">{label}</span>
+                        <input maxLength={60} value={pos[key]} placeholder={placeholder} onChange={(e) => setPos({ ...pos, [key]: e.target.value })} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground outline-none focus:border-primary" />
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               <div className="mt-8 flex justify-end gap-3">
                 <button type="button" onClick={() => { discardDraft(); setIsModalOpen(false); }} className="rounded-lg px-5 py-2.5 text-sm font-medium text-muted-foreground hover:bg-muted transition-colors">Batal</button>
                 <button type="submit" className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm">Simpan Store</button>
@@ -812,6 +885,7 @@ export default function StoresPage() {
                   {viewStore.status}
                 </span>
               </DetailField>
+              {isAdmin && <DetailField label="Stock Owner">{posOf(viewStore.storeName)?.brand || "Belum diatur"}</DetailField>}
               <DetailField label="Terdaftar Pada">{viewStore.createdAt || "-"}</DetailField>
               <DetailField label="Logo Website">
                 <span className="flex items-center gap-2">

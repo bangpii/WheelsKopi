@@ -376,13 +376,25 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 	}
 	items := itemsFrom(body, "items", "barang", "products")
 	services := itemsFrom(body, "services", "jasa")
-	if len(items) == 0 && len(services) == 0 {
+	// Input manual tanpa item barang hanya untuk Administrator.
+	manual := isAdministrator(claim.Role) && asBool(body["manual"]) && len(items) == 0 && len(services) == 0
+	if !manual && len(items) == 0 && len(services) == 0 {
 		writeError(w, http.StatusBadRequest, "validation_error", "Item atau jasa sellout wajib diisi.")
 		return
 	}
 	storeID := firstNonEmpty(asString(body["store_id"]), claim.StoreID)
 	if storeID == "" {
 		writeError(w, http.StatusBadRequest, "validation_error", "Store wajib dipilih.")
+		return
+	}
+	// Toko Pusat hanya mengelola cabang, tidak berjualan.
+	var central bool
+	if err := pool.QueryRow(r.Context(), `SELECT EXISTS (SELECT 1 FROM stores s WHERE s.id = $1::uuid AND `+centralStoreCondition+`)`, storeID).Scan(&central); err != nil {
+		writeError(w, http.StatusBadRequest, "validation_error", "Store tidak valid.")
+		return
+	}
+	if central {
+		writeError(w, http.StatusBadRequest, "validation_error", "Toko Pusat tidak bisa membuat sellout. Pilih cabang.")
 		return
 	}
 	// Sellout manual hanya untuk divisi Penjualan.
@@ -409,7 +421,7 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 		return
 	}
-	if closed {
+	if closed && !isAdministrator(claim.Role) {
 		writeError(w, http.StatusConflict, "book_closed", "Buku tanggal ini sudah ditutup.")
 		return
 	}
@@ -520,6 +532,9 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		serviceSubtotal += price * float64(qty)
 	}
 	discountAmount := asFloat(firstAny(body, "discount_amount", "discountAmount", "disc"))
+	if manual {
+		subtotal = asFloat(body["total"]) + discountAmount
+	}
 	total := subtotal + serviceSubtotal - discountAmount
 	if total < 0 {
 		total = 0
@@ -584,6 +599,9 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "commit_failed", err.Error())
 		return
+	}
+	if closed {
+		h.refreshClosedDay(r.Context(), storeID, saleDate)
 	}
 	h.broadcast("transactions.sellout.created", map[string]string{"id": selloutID})
 	// Customer dan mobil dibuat otomatis dari sellout: minta layar Customers / Library Cars memuat ulang.

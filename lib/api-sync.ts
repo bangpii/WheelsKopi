@@ -1250,6 +1250,9 @@ function buildPayload(
         payment_method: s.paymentMethod ?? "",
         payment_kind: s.paymentKind ?? "",
         discount_amount: s.discount ?? 0,
+        // Dipakai server hanya untuk input manual Administrator (tanpa item).
+        total: s.total,
+        manual: s.items.length === 0,
         debit_amount: s.debitAmount ?? 0,
         kredit_amount: s.kreditAmount ?? 0,
         status: s.status,
@@ -1440,9 +1443,13 @@ export async function syncSliceDiff<T extends IdRecord>(
   for (const item of next) {
     if (!prevMap.has(item.id)) {
       try {
+        const payload = buildPayload(slice, item, stores);
+        // Sellout dari website pusat ditulis ke database cabang yang dipilih.
+        const branchStore = slice === "sellouts" ? (payload as { store_id?: string }).store_id : undefined;
         const res = await fetchJson<unknown>(endpoint, {
           method: "POST",
-          body: JSON.stringify(buildPayload(slice, item, stores)),
+          body: JSON.stringify(payload),
+          ...(branchStore ? { headers: { "X-Branch-Store": branchStore } } : {}),
         });
         const serverId = extractCreatedId(res);
         if (serverId && serverId !== item.id && onIdAssigned) {

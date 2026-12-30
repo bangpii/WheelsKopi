@@ -19,8 +19,10 @@ import {
   type SelloutRecord,
 } from "@/lib/transaction-data";
 import { restoreSelloutStock } from "@/lib/integration";
-import { isApiMode } from "@/lib/api";
+import { fetchJson, isApiMode } from "@/lib/api";
+import { mapProductFromApi } from "@/lib/api-sync";
 import { useDivision } from "@/lib/use-division";
+import { useCurrentUser } from "@/lib/use-current-user";
 import { useStockAges } from "@/lib/use-stock-ages";
 import { StockAgeBadge } from "@/components/stock/stock-age-badge";
 import { isOldStock, oldestDate, saleKey, summarizeByYear } from "@/lib/stock-age";
@@ -32,6 +34,7 @@ import {
   useBranchOptions,
   useFormStores,
   useShowBranchFilter,
+  usePusatStores,
 } from "@/lib/use-branch-options";
 
 import { usePriceApproval } from "@/components/sellout/price-approval";
@@ -64,11 +67,6 @@ const filterClass =
 type ItemKind = "barang" | "jasa";
 
 const productCategories = ["Ban", "Others", "Sorted"] as const;
-
-/** Wheelskopi adalah pusat, bukan cabang. */
-function isPusatName(name: string): boolean {
-  return /^wheels\s*kopi/i.test(name.trim());
-}
 
 function itemKindOf(item: SelloutItem): ItemKind {
   return item.kind === "jasa" ? "jasa" : "barang";
@@ -182,11 +180,13 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   const can = useCan();
   const router = useRouter();
   const stockAges = useStockAges();
-  const allBranchOptions = useBranchOptions();
-  const branchOptions = useMemo(
-    () => allBranchOptions.filter((name) => !isPusatName(name)),
-    [allBranchOptions],
-  );
+  const branchOptions = useBranchOptions();
+  // Toko Pusat hanya mengelola cabang: tidak ikut filter, total, maupun input.
+  const pusat = usePusatStores();
+  // Administrator boleh mengubah/menghapus yang sudah invoice atau tutup buku.
+  const isAdmin = useCurrentUser().role.toLowerCase() === "administrator";
+  const [manual, setManual] = useState(false);
+  const [manualData, setManualData] = useState({ number: "", discount: 0, total: 0 });
   const showBranchFilter = useShowBranchFilter();
   // Website cabang: toko otomatis toko sendiri (pickStore = false).
   const { storeNames: formStoreNames, pickStore } = useFormStores();
@@ -202,7 +202,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   const closingReady = division !== "admin" || closingStoreId !== "";
   const { closings, error: closingError, reload: reloadClosings } = useClosings(closingStoreId, closingReady);
   const isClosed = (date: string, store?: string) =>
-    (division !== "admin" || store === branchFilter) && closings.some((row) => row.date === date);
+    !isAdmin && (division !== "admin" || store === branchFilter) && closings.some((row) => row.date === date);
   const [page, setPage] = useState(1);
   const [isOpen, setIsOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -230,7 +230,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     setForm({
       ...emptyForm,
       date: todayInputDate(),
-      store: pickStore ? (branchOptions[0] ?? storeNames[0] ?? "") : ownStore,
+      store: pickStore ? (branchFilter === "All" ? "" : branchFilter) : ownStore,
       paymentMethod:
         payments.find((payment) => payment.status === "Aktif")?.name ?? "",
       selloutKind: "umum",
@@ -245,6 +245,8 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     setProductCategory("All");
     setServiceName("");
     setMechanicId("");
+    setManual(false);
+    setManualData({ number: "", discount: 0, total: 0 });
   };
 
   const softClose = () => {
@@ -290,8 +292,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   // Kolom tabel mengikuti filter Jasa / Barang.
   const showBarang = kindFilter !== "jasa";
   const showJasa = kindFilter !== "barang";
-  const inBranch = (store: string) =>
-    branchFilter === "All" ? !isPusatName(store) : store === branchFilter;
+  const inBranch = (store: string) => !pusat.has(store) && (branchFilter === "All" || store === branchFilter);
   const daySellouts = records.filter(
     (row) => (row.dateISO ?? "") === reportDate && inBranch(row.store),
   );
@@ -302,8 +303,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   const keyword = search.trim().toLowerCase();
   const filtered = records.filter((row) => {
     if ((row.dateISO ?? "") !== reportDate) return false;
-    if (branchFilter !== "All" && row.store !== branchFilter) return false;
-    if (otbc !== "all" && !inBranch(row.store)) return false;
+    if (!inBranch(row.store)) return false;
     if (otbc === "T" && debitOf(row) <= 0) return false;
     if (otbc === "C" && kreditOf(row) <= 0) return false;
     if (kindFilter !== "all" && !row.items.some(matchesItem)) return false;
@@ -325,9 +325,24 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     0,
   );
 
+  // Website pusat: daftar barang & stok di form dibaca dari database cabang terpilih.
+  const formStoreId = pickStore && isApiMode() && isOpen ? (stores.find((row) => row.storeName === form.store)?.id ?? "") : "";
+  const [branchStock, setBranchStock] = useState<{ id: string; rows: typeof products }>({ id: "", rows: [] });
+  useEffect(() => {
+    if (!formStoreId) return;
+    let active = true;
+    fetchJson<{ data?: Record<string, unknown>[] }>("/api/v1/products?limit=500", { headers: { "X-Branch-Store": formStoreId } })
+      .then((res) => {
+        if (active) setBranchStock({ id: formStoreId, rows: (res.data ?? []).map((row) => mapProductFromApi(row, new Map(), new Map())) });
+      })
+      .catch((err) => { if (active) setError(err instanceof Error ? err.message : "Gagal memuat barang cabang."); });
+    return () => { active = false; };
+  }, [formStoreId]);
+  const formProducts = !formStoreId ? products : branchStock.id === formStoreId ? branchStock.rows : [];
+
   /** Stok yang masih bisa ditambahkan ke sellout ini. */
   const availableStock = (productId: string) => {
-    const product = products.find((item) => item.id === productId);
+    const product = formProducts.find((item) => item.id === productId);
     if (!product) return 0;
     const sameProduct = (item: SelloutItem) =>
       item.productId === productId && itemKindOf(item) === "barang";
@@ -377,7 +392,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     if (services.some((item) => item.name === name)) setPrice(null);
   };
 
-  const chosenProduct = products.find((item) => item.id === selectedProduct);
+  const chosenProduct = formProducts.find((item) => item.id === selectedProduct);
   const masterPrice = itemTab === "barang"
     ? chosenProduct?.hargaModalToko || chosenProduct?.standarPrice || 0
     : services.find((item) => item.name === serviceName)?.serviceValue || 0;
@@ -428,8 +443,9 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     if (adding) return;
     const quantity = Number(qty) || 0;
     if (quantity <= 0) { setError("Qty harus lebih dari 0."); return; }
+    if (!editingId && pickStore && !form.store) { setError("Pilih cabang dulu."); return; }
     if (kind === "barang") {
-      const product = products.find((item) => item.id === selectedProduct);
+      const product = formProducts.find((item) => item.id === selectedProduct);
       if (!product) { setError("Pilih barang dari stok/distribusi."); return; }
       const available = availableStock(product.id);
       if (quantity > available) {
@@ -488,8 +504,55 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     setError("");
   };
 
+  /** Input manual (tanpa item barang), khusus Administrator. */
+  const saveManual = () => {
+    const existing = editingId ? records.find((row) => row.id === editingId) : undefined;
+    if (!form.customer.trim()) {
+      setError("Nama wajib diisi.");
+      return;
+    }
+    const paymentKind = paymentKindFor(form.paymentMethod);
+    const total = Math.max(0, manualData.total);
+    const record: SelloutRecord = {
+      ...existing,
+      id: existing?.id ?? `SO-${Date.now()}`,
+      number: manualData.number.trim() || existing?.number || (isApiMode() ? "" : nextLocalBonNumber(records, "umum")),
+      date: displayDate(form.date),
+      dateISO: form.date,
+      time: existing?.time ?? inputTime(),
+      customer: form.customer.trim(),
+      description: existing?.description || "Sellout manual",
+      car: existing?.car || "-",
+      licensePlate: existing?.licensePlate || "-",
+      store: form.store,
+      items: [],
+      discount: manualData.discount,
+      total,
+      paymentMethod: form.paymentMethod || "Transfer",
+      paymentKind,
+      debitAmount: paymentKind === "debit" ? total : 0,
+      kreditAmount: paymentKind === "kredit" ? total : 0,
+      isValidated: true,
+      status: existing?.status ?? "Sudah Invoice",
+      createdAt: existing?.createdAt ?? new Date().toLocaleDateString("id-ID"),
+      history: existing?.history ?? [],
+    };
+    setRecords(existing ? records.map((row) => (row.id === existing.id ? record : row)) : [record, ...records]);
+    hardClose();
+  };
+
   const handleSave = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+
+    if (pickStore && !form.store) {
+      setError("Pilih cabang dulu.");
+      return;
+    }
+
+    if (manual && isAdmin) {
+      saveManual();
+      return;
+    }
 
     if (!form.customer.trim()) {
       setError("Nama wajib diisi.");
@@ -684,7 +747,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   };
 
   const handleEdit = (row: SelloutRecord) => {
-    if (row.status === "Sudah Invoice") {
+    if (row.status === "Sudah Invoice" && !isAdmin) {
       window.alert("Sellout yang sudah jadi invoice tidak bisa diedit.");
       return;
     }
@@ -712,6 +775,8 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     setItemTab("barang");
     setProductCategory("All");
     setServiceName("");
+    setManual(isAdmin && row.items.length === 0);
+    setManualData({ number: row.number, discount: row.discount ?? 0, total: row.total });
     setIsOpen(true);
   };
 
@@ -982,7 +1047,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                       </td>
                       <td className={`${tdClass} text-center`}>
                         <div className="flex items-center justify-center gap-2">
-                          {can("sellout", "edit") && row.status !== "Sudah Invoice" && !isClosed(row.dateISO ?? "", row.store) && (
+                          {(isAdmin || (can("sellout", "edit") && row.status !== "Sudah Invoice" && !isClosed(row.dateISO ?? "", row.store))) && (
                             <button
                               type="button"
                               onClick={() => handleEdit(row)}
@@ -992,7 +1057,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                               <Pencil className="size-4" />
                             </button>
                           )}
-                          {can("sellout", "delete") && row.status !== "Sudah Invoice" && !isClosed(row.dateISO ?? "", row.store) && (
+                          {(isAdmin || (can("sellout", "delete") && row.status !== "Sudah Invoice" && !isClosed(row.dateISO ?? "", row.store))) && (
                             <button
                               type="button"
                               onClick={() => handleDelete(row.id)}
@@ -1025,7 +1090,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   {editingId ? "Edit Sellout" : "Buat Sellout"}
                 </h2>
                 <p className="text-xs text-muted-foreground">
-                  Nomor bon berikutnya: <span className="font-mono font-semibold">{editingId ? (records.find((r) => r.id === editingId)?.number || "-") : nextLocalBonNumber(records, form.selloutKind)}</span>. Barang mengurangi stok; jasa tidak.
+                  {manual ? "Input manual tanpa item barang; stok tidak berubah." : <>Nomor bon berikutnya: <span className="font-mono font-semibold">{editingId ? (records.find((r) => r.id === editingId)?.number || "-") : nextLocalBonNumber(records, form.selloutKind)}</span>. Barang mengurangi stok; jasa tidak.</>}
                 </p>
               </div>
               <button
@@ -1038,6 +1103,53 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
             </div>
 
             <form onSubmit={handleSave} className="space-y-4">
+              {isAdmin && !editingId && (
+                <label className="flex items-center gap-2 rounded-xl border border-border bg-muted/30 px-3 py-2.5 text-sm font-semibold">
+                  <input type="checkbox" checked={manual} onChange={(e) => { setManual(e.target.checked); setError(""); }} />
+                  Input manual (tanpa item barang)
+                </label>
+              )}
+
+              {manual && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <label className="space-y-1.5 text-sm">
+                    <span className="font-medium">No. Bon (kosong = otomatis)</span>
+                    <input disabled={!!editingId} value={manualData.number} onChange={(e) => setManualData({ ...manualData, number: e.target.value })} className={fieldClass} />
+                  </label>
+                  <label className="space-y-1.5 text-sm">
+                    <span className="font-medium">Tanggal</span>
+                    <input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className={fieldClass} />
+                  </label>
+                  <label className="space-y-1.5 text-sm">
+                    <span className="font-medium">Store</span>
+                    <select required value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value })} className={fieldClass}>
+                      <option value="">Pilih cabang dulu</option>
+                      {Array.from(new Set([...(pickStore ? branchOptions : formStoreNames), form.store].filter(Boolean))).map((store) => (<option key={store}>{store}</option>))}
+                    </select>
+                  </label>
+                  <label className="space-y-1.5 text-sm">
+                    <span className="font-medium">Customer</span>
+                    <input required value={form.customer} onChange={(e) => setForm({ ...form, customer: e.target.value })} className={fieldClass} />
+                  </label>
+                  <label className="space-y-1.5 text-sm">
+                    <span className="font-medium">Discount</span>
+                    <input type="number" min={0} value={manualData.discount} onChange={(e) => setManualData({ ...manualData, discount: Number(e.target.value) })} className={fieldClass} />
+                  </label>
+                  <label className="space-y-1.5 text-sm">
+                    <span className="font-medium">Grand Total</span>
+                    <input type="number" min={0} required value={manualData.total} onChange={(e) => setManualData({ ...manualData, total: Number(e.target.value) })} className={fieldClass} />
+                  </label>
+                  <label className="space-y-1.5 text-sm sm:col-span-2">
+                    <span className="font-medium">Metode Pembayaran</span>
+                    <select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })} className={fieldClass}>
+                      <option value="">Transfer (default)</option>
+                      {payments.filter((payment) => payment.status === "Aktif").map((payment) => (<option key={payment.id} value={payment.name}>{payment.name}</option>))}
+                    </select>
+                  </label>
+                </div>
+              )}
+
+              {!manual && (<>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Jenis Bon</span>
@@ -1079,7 +1191,8 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
                   {pickStore ? (
-                    <select value={form.store} onChange={(e) => setForm({ ...form, store: e.target.value })} className={fieldClass}>
+                    <select required value={form.store} onChange={(e) => { setForm({ ...form, store: e.target.value }); setItems([]); setSelectedProduct(""); }} className={fieldClass}>
+                      <option value="">Pilih cabang dulu</option>
                       {/* Data lama bisa memakai toko di luar daftar cabang; tetap ditampilkan. */}
                       {Array.from(new Set([...branchOptions, form.store].filter(Boolean))).map((store) => (<option key={store}>{store}</option>))}
                     </select>
@@ -1138,7 +1251,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                     </select>
                     <select value={selectedProduct} onChange={(event) => chooseProduct(event.target.value)} className={fieldClass} aria-label="Barang">
                       <option value="">Pilih barang dari stok/distribusi</option>
-                      {products
+                      {formProducts
                         .filter((product) => (productCategory === "All" || product.kategori === productCategory) && matchSplit(itemSplit, productCategory, product.subKategori))
                         .map((product) => {
                           const available = availableStock(product.id);
@@ -1264,6 +1377,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   <div className="flex items-center justify-between text-muted-foreground"><span>Kredit (Cash)</span><span className="font-mono">{rupiah.format(paymentKindFor(form.paymentMethod) === "kredit" ? selloutSubtotal(items) : 0)}</span></div>
                 </div>
               </div>
+              </>)}
 
               {error && (
                 <p className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">

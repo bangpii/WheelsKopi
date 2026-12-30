@@ -15,6 +15,8 @@ import { SupplierTermsFields } from "@/components/suppliers/terms-fields";
 import type { SupplierTerms } from "@/lib/master-data";
 import { rupiah } from "@/lib/dashboard-data";
 import { billSummary, ordersOfSupplier, supplierKinds } from "@/lib/supplier-billing";
+import { fetchJson, isApiMode } from "@/lib/api";
+import { mapPurchaseOrderFromApi, mapSupplierFromApi } from "@/lib/api-sync";
 
 const PAGE_SIZE = 8;
 
@@ -245,7 +247,7 @@ function DocumentPreview({ name, data, label }: DocumentPreviewProps) {
 }
 
 export default function SuppliersPage() {
-  const { suppliers, setSuppliers, purchaseOrders } = useData();
+  const { suppliers, setSuppliers, purchaseOrders, stores } = useData();
   const [profileId, setProfileId] = useState("");
   const can = useCan();
 
@@ -353,11 +355,35 @@ export default function SuppliersPage() {
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
 
-  const filteredSuppliers = suppliers.filter(
+  // Filter cabang membaca langsung database cabang tersebut (hanya lihat).
+  const branchStoreId = branch === "All" || !isApiMode() ? "" : (stores.find((s) => s.storeName.trim() === branch)?.id ?? "");
+  const [branchData, setBranchData] = useState<{ id: string; suppliers: SupplierData[]; orders: typeof purchaseOrders; error: string }>({ id: "", suppliers: [], orders: [], error: "" });
+
+  useEffect(() => {
+    if (!branchStoreId) return;
+    let active = true;
+    const get = (path: string) =>
+      fetchJson<{ data?: Record<string, unknown>[] }>(path, { headers: { "X-Branch-Store": branchStoreId } });
+    Promise.all([get("/api/v1/suppliers?limit=500"), get("/api/v1/transactions/purchase-orders?limit=500")])
+      .then(([list, orders]) => {
+        if (!active) return;
+        setBranchData({ id: branchStoreId, suppliers: (list.data ?? []).map(mapSupplierFromApi), orders: (orders.data ?? []).map(mapPurchaseOrderFromApi), error: "" });
+      })
+      .catch((err) => {
+        if (active) setBranchData({ id: branchStoreId, suppliers: [], orders: [], error: err instanceof Error ? err.message : "Gagal memuat data cabang." });
+      });
+    return () => { active = false; };
+  }, [branchStoreId]);
+
+  const viewingBranch = branchStoreId !== "";
+  const branchReady = viewingBranch && branchData.id === branchStoreId;
+  const listedSuppliers: SupplierData[] = !viewingBranch ? suppliers : branchReady ? branchData.suppliers : [];
+  const listedOrders = !viewingBranch ? purchaseOrders : branchReady ? branchData.orders : [];
+
+  const filteredSuppliers = listedSuppliers.filter(
     (s: SupplierData) => {
       const matchSearch = s.name.toLowerCase().includes(search.toLowerCase()) || s.contactPerson.toLowerCase().includes(search.toLowerCase());
-      const matchBranch = branch === "All";
-      return matchSearch && matchBranch;
+      return matchSearch;
     },
   );
   const { page: currentPage, rows: pagedSuppliers } = paginateRows(filteredSuppliers, page, PAGE_SIZE);
@@ -373,7 +399,7 @@ export default function SuppliersPage() {
 
         <div className="glow-surface flex flex-col gap-3 rounded-2xl border border-border/60 bg-card/95 p-4 shadow-[0_8px_30px_-20px_rgba(0,0,0,0.35)] backdrop-blur-sm sm:flex-row sm:flex-wrap sm:items-center">
           <div className="sm:shrink-0">
-            {can("supplier", "input") && (
+            {!viewingBranch && can("supplier", "input") && (
               <button onClick={handleAddClick} className="flex items-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors">
                 <Plus className="size-4" /> Create Supplier
               </button>
@@ -436,7 +462,7 @@ export default function SuppliersPage() {
                     </td>
                     <td className="whitespace-nowrap px-4 py-4">
                       {(() => {
-                        const bills = ordersOfSupplier(purchaseOrders, s).map((order) => billSummary(order));
+                        const bills = ordersOfSupplier(listedOrders, s).map((order) => billSummary(order));
                         const remaining = bills.reduce((total, bill) => total + bill.remaining, 0);
                         const isLate = bills.some((bill) => bill.status === "Telat Bayar");
                         return (
@@ -457,11 +483,11 @@ export default function SuppliersPage() {
                     </td>
                     <td className="px-4 py-4">
                       <div className="flex justify-center gap-2">
-                        <button onClick={() => setProfileId(s.id)} className="rounded-lg border border-border bg-card p-2 text-foreground transition-colors hover:bg-primary hover:text-primary-foreground" title="Profil supplier" aria-label={`Profil ${s.name}`}><Contact className="size-4" /></button>
-                        {can("supplier", "edit") && (
+                        {!viewingBranch && <button onClick={() => setProfileId(s.id)} className="rounded-lg border border-border bg-card p-2 text-foreground transition-colors hover:bg-primary hover:text-primary-foreground" title="Profil supplier" aria-label={`Profil ${s.name}`}><Contact className="size-4" /></button>}
+                        {!viewingBranch && can("supplier", "edit") && (
                           <button onClick={() => handleEditClick(s)} className="rounded-lg border border-primary/20 bg-primary-soft/60 p-2 text-primary transition-colors hover:bg-primary hover:text-primary-foreground" title="Edit"><Edit className="size-4" /></button>
                         )}
-                        {can("supplier", "delete") && (
+                        {!viewingBranch && can("supplier", "delete") && (
                           <button onClick={() => handleDelete(s.id)} className="rounded-lg border border-red-200 bg-red-50 p-2 text-red-600 transition-colors hover:bg-red-600 hover:text-white dark:border-red-900/40 dark:bg-red-950/20 dark:text-red-300" title="Hapus"><Trash2 className="size-4" /></button>
                         )}
                       </div>
@@ -469,7 +495,7 @@ export default function SuppliersPage() {
                   </tr>
                 ))}
                 {filteredSuppliers.length === 0 && (
-                  <tr><td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">Belum ada data supplier. Silakan klik &ldquo;Create Supplier&rdquo;.</td></tr>
+                  <tr><td colSpan={8} className="px-5 py-12 text-center text-muted-foreground">{!viewingBranch ? <>Belum ada data supplier. Silakan klik &ldquo;Create Supplier&rdquo;.</> : !branchReady ? "Memuat data cabang..." : branchData.error || "Cabang ini belum punya data supplier."}</td></tr>
                 )}
               </tbody>
             </table>

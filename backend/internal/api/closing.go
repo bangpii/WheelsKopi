@@ -129,6 +129,59 @@ func (h *Handler) isClosed(ctx context.Context, storeID, date string) (bool, err
 	return closed, err
 }
 
+// refreshClosedDay menyesuaikan rekap tutup buku (dan salinan Backoffice bila
+// sudah ditarik) setelah Administrator mengoreksi hari yang sudah ditutup.
+func (h *Handler) refreshClosedDay(ctx context.Context, storeID, date string) {
+	if closed, err := h.isClosed(ctx, storeID, date); err != nil || !closed {
+		return
+	}
+	id, err := uuid.Parse(storeID)
+	if err != nil {
+		return
+	}
+	warn := func(err error) {
+		h.deps.Logger.Warn("perbarui rekap tutup buku gagal", "store_id", storeID, "date", date, "err", err)
+	}
+	sales, err := h.closingPool(ctx, id)
+	if err != nil {
+		warn(err)
+		return
+	}
+	if _, err := sales.Exec(ctx, `
+		UPDATE sellout_closings SET (bon_count, total) = (
+			SELECT COUNT(*), COALESCE(SUM(so.total), 0)
+			FROM sellouts so JOIN sellout_sections sec ON sec.id = so.section_id
+			WHERE sec.store_id = $1 AND so.sellout_date = $2::date)
+		WHERE store_id = $1 AND close_date = $2::date`, id, date); err != nil {
+		warn(err)
+		return
+	}
+	stock, err := h.backofficePool(ctx, id)
+	if err != nil {
+		warn(err)
+		return
+	}
+	var userID, userName string
+	err = stock.QueryRow(ctx, `SELECT COALESCE(synced_by::text,''), synced_by_name FROM backoffice_sellout_syncs
+		WHERE store_id = $1 AND sellout_date = $2::date`, id, date).Scan(&userID, &userName)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return // belum ditarik Backoffice
+	}
+	if err != nil {
+		warn(err)
+		return
+	}
+	for _, table := range []string{"backoffice_sellouts", "backoffice_sellout_syncs"} {
+		if _, err := stock.Exec(ctx, `DELETE FROM `+table+` WHERE store_id = $1 AND sellout_date = $2::date`, id, date); err != nil {
+			warn(err)
+			return
+		}
+	}
+	if _, err := h.copyToBackoffice(ctx, id, date, userID, userName); err != nil {
+		warn(err)
+	}
+}
+
 // lockDay membuat input sellout dan tutup buku hari yang sama tidak berbalapan.
 func lockDay(ctx context.Context, tx pgx.Tx, storeID, date string, exclusive bool) error {
 	fn := "pg_advisory_xact_lock_shared"

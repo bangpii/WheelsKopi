@@ -22,7 +22,7 @@ type writeRule struct {
 var writeRules = []writeRule{
 	{"/transactions/purchase-orders", "transactions.purchase_order", []string{"purchase-order"}},
 	{"/transactions/receipts", "transactions.receipt", []string{"receipt"}},
-	{"/transactions/sellouts", "transactions.sellout", []string{"sellout", "sellout-global", "trade-sellout"}},
+	{"/transactions/sellouts", "transactions.sellout", []string{"sellout", "trade-sellout"}},
 	{"/transactions/movements", "transactions.movement", []string{"movement"}},
 	{"/transactions/trades", "transactions.trade", []string{"trade-sellout", "sellout"}},
 	{"/products", "products", []string{"product", "distribusi"}},
@@ -35,7 +35,7 @@ var writeRules = []writeRule{
 	{"/communities", "communities", []string{"community"}},
 	{"/discounts", "discounts", []string{"discount"}},
 	{"/library-cars", "library-cars", []string{"library"}},
-	{"/daily-spends", "daily-spends", []string{"daily-spend", "daily-spend-global"}},
+	{"/daily-spends", "daily-spends", []string{"daily-spend"}},
 	{"/finance-store-days", "finance-days", []string{"finance-store", "daily-spend"}},
 	{"/sales-orders", "sales-orders", []string{"sales-order"}},
 	{"/invoices", "invoices", []string{"invoice"}},

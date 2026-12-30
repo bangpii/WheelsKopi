@@ -47,6 +47,10 @@ func (h *Handler) spendPools(ctx context.Context, requestPool *pgxpool.Pool, sto
 	return []*pgxpool.Pool{branchPool, requestPool}, nil
 }
 
+// adminOverrideKey menandai request Administrator: boleh mengoreksi hari yang
+// Finance Store-nya sudah ditutup.
+type adminOverrideKey struct{}
+
 // applySpendFinance menambah (delta positif) atau membatalkan (delta negatif)
 // pengeluaran pada Finance Store. dayID/sectionID dipakai bila baris harinya
 // belum ada, supaya id sama di database cabang dan pusat.
@@ -83,7 +87,7 @@ func applySpendFinance(ctx context.Context, tx pgx.Tx, s spendRow, delta float64
 	if err != nil {
 		return err
 	}
-	if status == "Closed" {
+	if status == "Closed" && ctx.Value(adminOverrideKey{}) == nil {
 		return errDayClosed
 	}
 	*dayID, *sectionID = id, section
@@ -245,6 +249,9 @@ func (h *Handler) handleUpdateDailySpend(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ctx := r.Context()
+	if isAdministrator(claim.Role) {
+		ctx = context.WithValue(ctx, adminOverrideKey{}, true)
+	}
 	id := chi.URLParam(r, "id")
 	if visible, err := h.spendVisible(ctx, pool, claim, id); err != nil {
 		writeSpendError(w, err)
@@ -351,6 +358,9 @@ func (h *Handler) handleDeleteDailySpend(w http.ResponseWriter, r *http.Request)
 	ctx := r.Context()
 	id := chi.URLParam(r, "id")
 	claim, _ := claims(r)
+	if claim != nil && isAdministrator(claim.Role) {
+		ctx = context.WithValue(ctx, adminOverrideKey{}, true)
+	}
 	if visible, err := h.spendVisible(ctx, pool, claim, id); err != nil {
 		writeSpendError(w, err)
 		return

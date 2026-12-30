@@ -48,7 +48,7 @@ func (h *Handler) openDay(w http.ResponseWriter, r *http.Request, tx pgx.Tx, sto
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 		return false
 	}
-	if closed {
+	if claim, ok := claims(r); closed && !(ok && isAdministrator(claim.Role)) {
 		writeError(w, http.StatusConflict, "book_closed", "Buku tanggal ini sudah ditutup.")
 		return false
 	}

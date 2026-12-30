@@ -2,7 +2,8 @@
 
 import { displayRole } from "@/lib/auth";
 import { useEffect, useMemo, useState } from "react";
-import { Plus, Wallet, X } from "lucide-react";
+import { Pencil, Plus, Trash2, Wallet, X } from "lucide-react";
+import { useCurrentUser } from "@/lib/use-current-user";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
 import { useCan } from "@/lib/permissions";
@@ -11,7 +12,7 @@ import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { dailySpendFinanceEntry, upsertFinanceLedger } from "@/lib/integration";
-import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
+import { useBranchOptions, useShowBranchFilter, useFormStores, usePusatStores } from "@/lib/use-branch-options";
 import { isApiMode } from "@/lib/api";
 import { parseDisplayDate } from "@/lib/display-date";
 import {
@@ -109,6 +110,11 @@ export default function DailySpendPage() {
   const { storeNames, pickStore } = useFormStores();
 
   const can = useCan();
+  const pusat = usePusatStores();
+  // Revisi/hapus daily spend hanya untuk Administrator.
+  const isAdmin = useCurrentUser().role.toLowerCase() === "administrator";
+  const [revising, setRevising] = useState<DailySpendItemRecord | null>(null);
+  const [revision, setRevision] = useState({ number: "", date: "", store: "", total: 0 });
   const branchOptions = useBranchOptions();
   const showBranchFilter = useShowBranchFilter();
   const [branchFilter, setBranchFilter] = useState("All");
@@ -143,10 +149,11 @@ export default function DailySpendPage() {
     () =>
       listed.filter(
         (row) =>
+          !pusat.has(row.store) &&
           (branchFilter === "All" || row.store === branchFilter) &&
           (!date || (row.dateISO ?? parseDisplayDate(row.date)) === date),
       ),
-    [listed, branchFilter, date],
+    [listed, branchFilter, date, pusat],
   );
   const filtered = posFilter ? scoped.filter((row) => row.pos === posFilter) : scoped;
   const labelStore = branchFilter === "All" ? (storeNames.length === 1 ? storeNames[0] : "") : branchFilter;
@@ -278,11 +285,46 @@ export default function DailySpendPage() {
     });
   };
 
+  // Baris pembayaran supplier berasal dari PO, bukan data Daily Spend.
+  const isEditable = (row: DailySpendItemRecord) => records.some((entry) => entry.id === row.id);
+
+  const openRevision = (row: DailySpendItemRecord) => {
+    setRevising(row);
+    setRevision({ number: row.number ?? "", date: row.dateISO ?? row.date, store: row.store, total: row.total });
+  };
+
+  const saveRevision = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!revising) return;
+    const amount = Math.max(0, revision.total - revising.salary + revising.spooring * 0.3);
+    setRecords(records.map((row) =>
+      row.id === revising.id
+        ? {
+            ...row,
+            number: revision.number.trim() || row.number,
+            date: displayDate(revision.date),
+            dateISO: revision.date,
+            store: revision.store,
+            amount,
+            total: revision.total,
+            history: [...(row.history ?? []), `Direvisi pada ${new Date().toLocaleDateString("id-ID")}`],
+          }
+        : row,
+    ));
+    setRevising(null);
+  };
+
+  const removeSpend = (row: DailySpendItemRecord) => {
+    if (window.confirm(`Hapus daily spend ${row.number ?? ""} (${rupiah.format(row.total)})?`)) {
+      setRecords(records.filter((entry) => entry.id !== row.id));
+    }
+  };
+
   const openCreate = () => {
     startCreate({
       ...emptyForm,
       date: todayInputDate(),
-      store: storeNames[0] ?? "",
+      store: pickStore ? (branchFilter === "All" ? "" : branchFilter) : (storeNames[0] ?? ""),
       // Kartu pos yang sedang dipilih langsung terisi di form.
       pos: posFilter,
     });
@@ -561,13 +603,14 @@ export default function DailySpendPage() {
                   {hasLegacySpooring && <th className={`${thClass} text-right`}>30% Spooring (lama)</th>}
                   <th className={`${thClass} text-right`}>Gaji</th>
                   <th className={`${thClass} text-right`}>Total</th>
+                  {isAdmin && <th className={`${thClass} text-center`}>Aksi</th>}
                 </tr>
               </thead>
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={hasLegacySpooring ? 9 : 8}
+                      colSpan={(hasLegacySpooring ? 9 : 8) + Number(isAdmin)}
                       className="px-4 py-14 text-center text-sm text-muted-foreground"
                     >
                       {date ? `Belum ada daily spend pada ${displayDate(date)}.` : "Belum ada data daily spend."}
@@ -616,6 +659,16 @@ export default function DailySpendPage() {
                       >
                         {rupiah.format(row.total)}
                       </td>
+                      {isAdmin && (
+                        <td className={`${tdClass} text-center`}>
+                          {isEditable(row) && (
+                            <div className="flex justify-center gap-2">
+                              <button type="button" onClick={() => openRevision(row)} className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90" title="Revisi"><Pencil className="size-4" /></button>
+                              <button type="button" onClick={() => removeSpend(row)} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700" title="Hapus"><Trash2 className="size-4" /></button>
+                            </div>
+                          )}
+                        </td>
+                      )}
                     </tr>
                   ))
                 )}
@@ -628,6 +681,7 @@ export default function DailySpendPage() {
                     {hasLegacySpooring && <td />}
                     <td className={`${tdClass} text-right font-mono`}>{rupiah.format(totals.salary)}</td>
                     <td className={`${tdClass} text-right font-mono`}>{rupiah.format(totals.total)}</td>
+                    {isAdmin && <td />}
                   </tr>
                 </tfoot>
               )}
@@ -636,6 +690,45 @@ export default function DailySpendPage() {
           <TablePagination page={currentPage} pageSize={PAGE_SIZE} total={filtered.length} onPageChange={setPage} />
         </div>
       </div>
+
+      {revising && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop" onMouseDown={closeOnBackdrop(() => setRevising(null))}>
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl p-6 liquid-glass">
+            <div className="mb-5 flex items-center justify-between">
+              <h2 className="font-display text-lg font-semibold">Revisi Daily Spend</h2>
+              <button type="button" onClick={() => setRevising(null)} className="text-muted-foreground hover:text-danger"><X className="size-5" /></button>
+            </div>
+            <form onSubmit={saveRevision} className="space-y-4">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Number Daily (kosong = tetap)</span>
+                  <input value={revision.number} onChange={(event) => setRevision({ ...revision, number: event.target.value })} className={fieldClass} />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Tanggal</span>
+                  <input type="date" required value={revision.date} onChange={(event) => setRevision({ ...revision, date: event.target.value })} className={fieldClass} />
+                </label>
+                {pickStore && (
+                  <label className="space-y-1.5 text-sm">
+                    <span className="font-medium">Store</span>
+                    <select value={revision.store} onChange={(event) => setRevision({ ...revision, store: event.target.value })} className={fieldClass}>
+                      {storeNames.map((store) => (<option key={store}>{store}</option>))}
+                    </select>
+                  </label>
+                )}
+                <label className="space-y-1.5 text-sm">
+                  <span className="font-medium">Total</span>
+                  <input type="number" min={0} required value={revision.total} onChange={(event) => setRevision({ ...revision, total: Number(event.target.value) })} className={fieldClass} />
+                </label>
+              </div>
+              <div className="flex justify-end gap-2">
+                <button type="button" onClick={() => setRevising(null)} className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold">Batal</button>
+                <button type="submit" className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground">Simpan Revisi</button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {isOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop" onMouseDown={closeOnBackdrop(() => { preserveDraft(); setIsOpen(false); })}>
@@ -678,6 +771,7 @@ export default function DailySpendPage() {
 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
                   <select
+                    required
                     value={form.store}
                     onChange={(event) =>
                       setForm({
@@ -689,6 +783,7 @@ export default function DailySpendPage() {
                     }
                     className={fieldClass}
                   >
+                    <option value="">Pilih cabang dulu</option>
                     {storeNames.map((store) => (
                       <option key={store}>{store}</option>
                     ))}

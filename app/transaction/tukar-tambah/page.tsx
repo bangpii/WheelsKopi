@@ -151,6 +151,7 @@ export default function TukarTambahPage() {
     try {
       if (modal.mode === "add") {
         await fetchJson(`${base}/exchange`, {
+          headers: { "X-Branch-Store": stores.find((s) => s.storeName === storeName)?.id ?? "" },
           method: "POST",
           body: JSON.stringify({
             store_id: stores.find((s) => s.storeName === storeName)?.id,

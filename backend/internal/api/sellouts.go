@@ -211,6 +211,10 @@ func (h *Handler) handleDeleteSellout(w http.ResponseWriter, r *http.Request) {
 	if !h.selloutDeletable(w, r, pools[0], id) {
 		return
 	}
+	var before frozenInfo
+	if isAdministrator(claim.Role) {
+		before, _ = h.frozenState(r.Context(), claim, pools[0], id)
+	}
 
 	deleted := false
 	for _, target := range pools {
@@ -235,6 +239,7 @@ func (h *Handler) handleDeleteSellout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.refreshClosedDay(r.Context(), before.storeID, before.date)
 	h.broadcast("transactions.sellout.deleted", map[string]string{"id": id})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -253,7 +258,7 @@ func deleteSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 	if err != nil {
 		return false, err
 	}
-	if state.Status == "Sudah Invoice" {
+	if state.Status == "Sudah Invoice" && !isAdministrator(claim.Role) {
 		return false, errSelloutInvoiced
 	}
 	lines, err := selloutLines(ctx, tx, id)
@@ -280,6 +285,7 @@ type selloutUpdate struct {
 	lines      []selloutLine // kosong = item tidak diubah
 	customerID string        // id untuk customer baru, sama di semua database
 	checkStock bool          // tolak bila stok kurang
+	manual     bool          // input manual tanpa item (khusus Administrator)
 }
 
 func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
@@ -294,7 +300,7 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Id item dibuat di sini supaya sama persis di database cabang dan pusat.
-	update := selloutUpdate{body: body, customerID: uuid.NewString()}
+	update := selloutUpdate{body: body, customerID: uuid.NewString(), manual: isAdministrator(claim.Role) && asBool(body["manual"])}
 	for _, item := range itemsFrom(body, "items", "barang") {
 		qty := int(asInt(firstAny(item, "qty", "quantity")))
 		if qty <= 0 {
@@ -327,6 +333,11 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 
 	if !h.restrictFrozenUpdate(w, r, pools[0], id, &update) {
 		return
+	}
+
+	var before frozenInfo
+	if isAdministrator(claim.Role) {
+		before, _ = h.frozenState(r.Context(), claim, pools[0], id)
 	}
 
 	check, err := pools[0].Begin(r.Context())
@@ -376,6 +387,12 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.refreshClosedDay(r.Context(), before.storeID, before.date)
+	newStore := firstNonEmpty(asString(body["store_id"]), before.storeID)
+	newDate := firstNonEmpty(asString(body["sellout_date"]), before.date)
+	if before.storeID != "" && (newStore != before.storeID || newDate != before.date) {
+		h.refreshClosedDay(r.Context(), newStore, newDate)
+	}
 	h.broadcast("transactions.sellout.updated", map[string]string{"id": id})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
@@ -492,6 +509,12 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 		add("subtotal", "?::numeric", subtotal)
 		add("total", "?::numeric", max(subtotal-asFloat(body["discount_amount"]), 0))
 	}
+	// Sellout manual tanpa item: total mengikuti angka yang diketik.
+	if u.manual && len(u.lines) == 0 && len(oldLines) == 0 && hasAny(body, "total") {
+		total := max(asFloat(body["total"]), 0)
+		add("total", "?::numeric", total)
+		add("subtotal", "?::numeric", total+asFloat(body["discount_amount"]))
+	}
 	// Mekanik ditulis terpisah, sehingga ganti mekanik tidak menggerakkan stok.
 	if len(u.lines) > 0 {
 		mechanics := []mechanicLine{}
@@ -596,6 +619,10 @@ func (h *Handler) frozenState(ctx context.Context, claim *auth.Claims, pool *pgx
 	if err != nil {
 		return f, err
 	}
+	// Administrator tidak terikat tutup buku.
+	if isAdministrator(claim.Role) {
+		return f, nil
+	}
 	if !isCentralRole(claim.Role) {
 		user, err := h.actorOf(ctx, claim.UserID)
 		if err != nil {
@@ -629,6 +656,9 @@ func (h *Handler) selloutDeletable(w http.ResponseWriter, r *http.Request, pool 
 // mekanik) yang boleh berubah. Juga menolak pindah ke tanggal yang sudah ditutup.
 func (h *Handler) restrictFrozenUpdate(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool, id string, u *selloutUpdate) bool {
 	claim, _ := claims(r)
+	if isAdministrator(claim.Role) {
+		return true
+	}
 	f, err := h.frozenState(r.Context(), claim, pool, id)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())

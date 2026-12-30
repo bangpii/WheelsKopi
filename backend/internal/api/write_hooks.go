@@ -77,7 +77,7 @@ func allowedKeys(rule writeRule, method string) []string {
 		}
 	case "/transactions/receipts":
 		if method != http.MethodPost {
-			keys = append(keys, "receipt_input", "purchase-order_"+action)
+			keys = append(keys, "purchase-order_"+action)
 		}
 	case "/transactions/sellouts":
 		if method == http.MethodPut {
@@ -100,6 +100,11 @@ func (h *Handler) utilityGuard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rule, ok := matchWriteRule(r.URL.Path)
 		claim, authed := claims(r)
+		method := r.Method
+		// "Edit" movement dikirim sebagai POST .../edit, tetapi butuh izin Edit.
+		if rule.prefix == "/transactions/movements" && strings.HasSuffix(r.URL.Path, "/edit") {
+			method = http.MethodPut
+		}
 		if !ok || !isWrite(r.Method) || !authed || isCentralRole(claim.Role) {
 			next.ServeHTTP(w, r)
 			return
@@ -115,7 +120,7 @@ func (h *Handler) utilityGuard(next http.Handler) http.Handler {
 				JOIN role_permissions rp ON rp.role_id = u.role_id
 				JOIN permissions p ON p.id = rp.permission_id
 				WHERE u.id = $1::uuid AND p.key = ANY($2)
-			)`, claim.UserID, allowedKeys(rule, r.Method)).Scan(&allowed)
+			)`, claim.UserID, allowedKeys(rule, method)).Scan(&allowed)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "permission_check_failed", "Gagal memeriksa permission.")
 			return

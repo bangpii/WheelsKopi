@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -46,6 +47,15 @@ func (h *Handler) handleListDailySpends(w http.ResponseWriter, r *http.Request) 
 	if claim != nil && claim.TenantID != "" && !isCentralRole(claim.Role) {
 		args = append(args, claim.TenantID)
 		where = append(where, "ds.tenant_id = $"+itoa(len(args))+"::uuid")
+	}
+	restricted, ids, err := h.spendScope(r.Context(), claim)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "permission_check_failed", "Gagal memeriksa permission.")
+		return
+	}
+	if restricted {
+		args = append(args, ids, claim.StoreID)
+		where = append(where, "sec.created_by::text = ANY($"+itoa(len(args)-1)+") AND sec.store_id::text = $"+itoa(len(args)))
 	}
 	whereSQL := ""
 	if len(where) > 0 {
@@ -125,9 +135,25 @@ func (h *Handler) handleGetFinanceDay(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"data": json.RawMessage(raw)})
 }
 
+// Database lama (pusat maupun cabang) belum punya kolom meta untuk rincian manual.
+const ledgerMetaColumnSQL = `ALTER TABLE finance_ledger_entries ADD COLUMN IF NOT EXISTS meta jsonb`
+
+func insertLedgerEntry(ctx context.Context, tx pgx.Tx, tenantID, dayID, storeID string, entry map[string]any) error {
+	_, err := tx.Exec(ctx, `
+		INSERT INTO finance_ledger_entries (tenant_id, finance_day_id, store_id, type, ref, description, amount, source, meta)
+		VALUES (NULLIF($1,'')::uuid, $2::uuid, NULLIF($3,'')::uuid, $4, NULLIF($5,''), NULLIF($6,''), $7, NULLIF($8,''), $9::jsonb)`,
+		tenantID, dayID, storeID, firstNonEmpty(pick(entry, "type"), "adjustment"), pick(entry, "ref"),
+		pick(entry, "description"), asFloat(firstAny(entry, "amount")), pick(entry, "source"), metaJSON(entry))
+	return err
+}
+
 func (h *Handler) handleCreateFinanceDay(w http.ResponseWriter, r *http.Request) {
 	pool, claim, body, ok := h.transactionInput(w, r, 2<<20)
 	if !ok {
+		return
+	}
+	if _, err := pool.Exec(r.Context(), ledgerMetaColumnSQL); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return
 	}
 	tx, err := pool.Begin(r.Context())
@@ -177,11 +203,10 @@ func (h *Handler) handleCreateFinanceDay(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	for _, entry := range itemsFrom(body, "entries", "ledger") {
-		_, _ = tx.Exec(r.Context(), `
-			INSERT INTO finance_ledger_entries (tenant_id, finance_day_id, store_id, type, ref, description, amount, source)
-			VALUES (NULLIF($1,'')::uuid, $2::uuid, $3::uuid, $4, NULLIF($5,''), NULLIF($6,''), $7, NULLIF($8,''))`,
-			tenantID, id, storeID, firstNonEmpty(pick(entry, "type"), "adjustment"), pick(entry, "ref"),
-			pick(entry, "description"), asFloat(firstAny(entry, "amount")), pick(entry, "source"))
+		if err := insertLedgerEntry(r.Context(), tx, tenantID, id, storeID, entry); err != nil {
+			writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
+			return
+		}
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "commit_failed", err.Error())
@@ -225,8 +250,50 @@ func (h *Handler) handleUpdateFinanceDay(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, "validation_error", "Tidak ada field yang diubah.")
 		return
 	}
+	var currentStatus string
+	if err := pool.QueryRow(r.Context(), `SELECT status FROM finance_store_days WHERE id = $1::uuid`, id).Scan(&currentStatus); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "not_found", "Finance day tidak ditemukan.")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	if strings.EqualFold(currentStatus, "Closed") {
+		writeError(w, http.StatusConflict, "finance_day_closed", "Hari sudah ditutup (Closed) dan tidak bisa diubah.")
+		return
+	}
 	set = append(set, "updated_at = now()")
-	if _, err := pool.Exec(r.Context(), `UPDATE finance_store_days SET `+strings.Join(set, ", ")+` WHERE id = $1::uuid`, args...); err != nil {
+	if _, err := pool.Exec(r.Context(), ledgerMetaColumnSQL); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
+		return
+	}
+	// Angka hari dan rincian manualnya disimpan dalam satu transaksi.
+	err := inTx(r.Context(), pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(r.Context(), `UPDATE finance_store_days SET `+strings.Join(set, ", ")+` WHERE id = $1::uuid`, args...); err != nil {
+			return err
+		}
+		if !hasAny(body, "entries") {
+			return nil
+		}
+		// Hanya baris manual (punya meta) yang diganti; baris otomatis tidak disentuh.
+		if _, err := tx.Exec(r.Context(), `DELETE FROM finance_ledger_entries WHERE finance_day_id = $1::uuid AND meta IS NOT NULL`, id); err != nil {
+			return err
+		}
+		var tenantID, storeID string
+		if err := tx.QueryRow(r.Context(), `SELECT COALESCE(fd.tenant_id::text,''), COALESCE(sec.store_id::text,'')
+			FROM finance_store_days fd LEFT JOIN finance_store_sections sec ON sec.id = fd.section_id
+			WHERE fd.id = $1::uuid`, id).Scan(&tenantID, &storeID); err != nil {
+			return err
+		}
+		for _, entry := range itemsFrom(body, "entries") {
+			if err := insertLedgerEntry(r.Context(), tx, tenantID, id, storeID, entry); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return
 	}

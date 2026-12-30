@@ -24,7 +24,7 @@ export function SupplierTermsFields({ value, onChange }: { value: SupplierTerms;
         const term = value[kind];
 
         return (
-          <div key={kind} className={`rounded-xl border p-3 transition-colors ${term ? "border-primary/30 bg-primary-soft/40" : "border-border bg-background/50"}`}>
+          <div key={kind} className={`rounded-2xl border p-4 transition-colors ${term ? "border-primary/30 bg-primary-soft/40" : "border-border bg-background/50"}`}>
             <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
               <input
                 type="checkbox"
@@ -40,44 +40,41 @@ export function SupplierTermsFields({ value, onChange }: { value: SupplierTerms;
               Supplier {kind}
             </label>
             {term && (
-              <div className="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-4">
-                {termFields(kind).map((field) => (
-                  <label key={field.key} className="space-y-1">
-                    <span className="block text-[11px] font-medium text-muted-foreground">{field.label}</span>
-                    {field.key === "tenorBulan" && kind === "Ban" ? (
-                      <div className="flex gap-1.5">
+              <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+                {termFields(kind).map((field) => {
+                  const isTenor = field.key === "tenorBulan";
+                  return (
+                    <label key={field.key} className="block space-y-1.5">
+                      <span className="block text-xs font-medium text-muted-foreground">{field.label.replace(" (%)", "")}</span>
+                      <span className="flex items-center gap-2">
                         <input
                           type="number"
+                          inputMode="decimal"
                           min={0}
-                          step={1}
-                          className="field-input w-full"
+                          max={isTenor ? undefined : 100}
+                          step={isTenor ? 1 : "any"}
+                          className="field-input h-11 w-full min-w-0 text-base font-semibold tabular-nums"
                           placeholder="0"
-                          value={term.tenorBulan || ""}
-                          onChange={(event) => onChange({ ...value, [kind]: { ...term, tenorBulan: Math.max(0, Number(event.target.value) || 0) } })}
+                          value={term[field.key] || ""}
+                          onChange={(event) => onChange({ ...value, [kind]: { ...term, [field.key]: Math.max(0, Number(event.target.value) || 0) } })}
                         />
-                        <select
-                          className="field-select w-[96px]"
-                          value={term.tenorUnit ?? "bulan"}
-                          onChange={(event) => onChange({ ...value, [kind]: { ...term, tenorUnit: event.target.value === "minggu" ? "minggu" : "bulan" } })}
-                        >
-                          <option value="bulan">Bulan</option>
-                          <option value="minggu">Minggu</option>
-                        </select>
-                      </div>
-                    ) : (
-                      <input
-                        type="number"
-                        min={0}
-                        max={field.key === "tenorBulan" ? undefined : 100}
-                        step={field.key === "tenorBulan" ? 1 : "any"}
-                        className="field-input w-full"
-                        placeholder="0"
-                        value={term[field.key] || ""}
-                        onChange={(event) => onChange({ ...value, [kind]: { ...term, [field.key]: Math.max(0, Number(event.target.value) || 0) } })}
-                      />
-                    )}
-                  </label>
-                ))}
+                        {isTenor && kind === "Ban" ? (
+                          <select
+                            aria-label="Satuan tenor"
+                            className="field-select h-11 w-32 shrink-0"
+                            value={term.tenorUnit ?? "bulan"}
+                            onChange={(event) => onChange({ ...value, [kind]: { ...term, tenorUnit: event.target.value === "minggu" ? "minggu" : "bulan" } })}
+                          >
+                            <option value="bulan">Bulan</option>
+                            <option value="minggu">Minggu</option>
+                          </select>
+                        ) : (
+                          <span className="w-12 shrink-0 text-sm text-muted-foreground">{isTenor ? "bulan" : "%"}</span>
+                        )}
+                      </span>
+                    </label>
+                  );
+                })}
               </div>
             )}
           </div>

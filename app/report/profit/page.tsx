@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   Building2,
   CircleDollarSign,
@@ -12,13 +12,11 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { AccountSummary } from "@/components/report/account-summary";
-import { useReportData } from "@/lib/use-report-data";
-import { useBranchOptions, useFormStores, useShowBranchFilter } from "@/lib/use-branch-options";
+import { ProfitFilterBar } from "@/components/report/profit-filter-bar";
 import { rupiah } from "@/lib/dashboard-data";
-import { buildReportData, unitCostOf } from "@/lib/report-data";
-import { accountGroups, usePosSettings } from "@/lib/pos";
+import { accountGroups, accountLabel } from "@/lib/pos";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
-import { movementProfitRows, useTransfers } from "@/lib/movement";
+import { useProfitSummary } from "@/lib/use-profit-summary";
 
 const thClass =
   "whitespace-nowrap px-4 py-3.5 text-left text-[10px] font-semibold tracking-[0.1em] text-muted-foreground uppercase";
@@ -26,61 +24,26 @@ const thClass =
 const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 
 const PAGE_SIZE = 8;
-const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 
 export default function ReportProfitPage() {
-  const { sellouts, products, dailySpends, loadError } = useReportData();
-  const [year, setYear] = useState("Semua");
-  const [month, setMonth] = useState("Semua");
-  const branchOptions = useBranchOptions();
-  const showBranchFilter = useShowBranchFilter();
-  const { transfers } = useTransfers();
-  const [selectedStore, setSelectedStore] = useState("Semua Toko");
+  const {
+    products, loadError, updatedAt, selectedStore, labelStore, filteredSellouts, periodSellouts,
+    report, totalSpend, movementRows, movementRevenue, movementProfit, noCost, netProfit, margin, netMargin,
+  } = useProfitSummary();
   const [search, setSearch] = useState("");
   const [account, setAccount] = useState("Semua");
-  usePosSettings();
-  // Website cabang tidak punya filter toko, jadi nama rekening mengikuti toko itu sendiri.
-  const { storeNames, pickStore } = useFormStores();
-  const labelStore = selectedStore !== "Semua Toko" ? selectedStore : !pickStore || storeNames.length === 1 ? (storeNames[0] ?? "") : "";
-  const groups = accountGroups(labelStore);
-  const activeGroup = groups.find((group) => group.label === account);
   const [page, setPage] = useState(1);
-
-  const filteredSellouts = useMemo(
-    () =>
-      selectedStore === "Semua Toko"
-        ? sellouts
-        : sellouts.filter((row) => row.store === selectedStore),
-    [sellouts, selectedStore],
-  );
-
-  const inPeriod = (date: string) =>
-    (year === "Semua" || date.slice(0, 4) === year) && (month === "Semua" || date.slice(5, 7) === month);
-  const years = Array.from(new Set(sellouts.map((s) => (s.dateISO ?? s.date).slice(0, 4)))).sort().reverse();
-  const periodSellouts = filteredSellouts.filter((s) => inPeriod(s.dateISO ?? s.date));
-  const report = buildReportData(periodSellouts, products);
-
-  // Pembayaran Movement adalah pembelian stok: modalnya sudah dihitung di HPP
-  // saat barang terjual, jadi tidak dihitung lagi sebagai biaya.
-  const totalSpend = dailySpends
-    .filter((row) => row.category !== "Movement" && (selectedStore === "Semua Toko" || row.store === selectedStore) && inPeriod(row.dateISO || row.date))
-    .reduce((sum, row) => sum + (row.total || row.amount || 0), 0);
-
-  const movementRows = movementProfitRows(transfers, selectedStore === "Semua Toko" ? "" : selectedStore)
-    .filter((row) => inPeriod(row.date));
-  const movementRevenue = movementRows.reduce((sum, row) => sum + row.revenue, 0);
-  const movementProfit = movementRows.reduce((sum, row) => sum + row.profit, 0);
-
+  const saleStores = Array.from(new Set(filteredSellouts.map((s) => s.store)));
+  const groups = accountGroups(labelStore ? [labelStore] : saleStores);
+  // Nama rekening bisa baru saja diganti: pilihan lama dianggap "Semua".
+  const activeAccount = groups.some((group) => group.label === account) ? account : "Semua";
   const productMap = new Map(products.map((p) => [p.id, p]));
-  const noCost = Array.from(new Set(periodSellouts.flatMap((s) => s.items)
-    .filter((i) => i.kind !== "jasa" && !unitCostOf(i, productMap.get(i.productId)))
-    .map((i) => i.name)));
 
   const keyword = search.trim().toLowerCase();
 
   const filtered = report.products.filter(
     (row) =>
-      (!activeGroup || activeGroup.accounts.includes(row.account)) &&
+      (activeAccount === "Semua" || accountLabel(row.account, row.store) === activeAccount) &&
       (keyword.length === 0 ||
         row.product.toLowerCase().includes(keyword) ||
         row.category.toLowerCase().includes(keyword) ||
@@ -90,10 +53,6 @@ export default function ReportProfitPage() {
   const { page: currentPage, rows: pagedProducts } = paginateRows(filtered, page, PAGE_SIZE);
 
   const { revenue, cogs, profit } = report;
-  const netProfit = profit + movementProfit - totalSpend;
-  const margin = revenue === 0 ? 0 : (profit / revenue) * 100;
-  const netRevenue = revenue + movementRevenue;
-  const netMargin = netRevenue === 0 ? 0 : (netProfit / netRevenue) * 100;
   return (
     <AppShell>
       <div className="w-full space-y-6">
@@ -111,22 +70,7 @@ export default function ReportProfitPage() {
           </div>
         </header>
 
-        <div className="surface flex flex-wrap gap-2 p-4">
-          <select value={year} onChange={(e) => { setYear(e.target.value); setPage(1); }} className="field-select w-full sm:w-40" aria-label="Tahun">
-            <option value="Semua">Semua Tahun</option>
-            {years.map((y) => (<option key={y} value={y}>{y}</option>))}
-          </select>
-          <select value={month} onChange={(e) => { setMonth(e.target.value); setPage(1); }} className="field-select w-full sm:w-40" aria-label="Bulan">
-            <option value="Semua">Semua Bulan</option>
-            {MONTHS.map((label, i) => (<option key={label} value={String(i + 1).padStart(2, "0")}>{label}</option>))}
-          </select>
-          {showBranchFilter && (
-            <select value={selectedStore} onChange={(e) => { setSelectedStore(e.target.value); setPage(1); }} className="field-select w-full sm:w-56" aria-label="Toko">
-              <option value="Semua Toko">Semua Cabang</option>
-              {branchOptions.map((s) => (<option key={s} value={s}>{s}</option>))}
-            </select>
-          )}
-        </div>
+        <ProfitFilterBar updatedAt={updatedAt} onChange={() => setPage(1)} />
 
         {loadError && (
           <p role="alert" className="surface p-4 text-sm text-danger">Gagal memuat semua data. Angka di bawah mungkin belum lengkap.</p>
@@ -138,7 +82,7 @@ export default function ReportProfitPage() {
           </p>
         )}
 
-        <AccountSummary sellouts={periodSellouts} allSellouts={filteredSellouts} products={products} store={selectedStore} labelStore={labelStore} />
+        <AccountSummary moduleId="report" sellouts={periodSellouts} allSellouts={filteredSellouts} products={products} store={selectedStore} labelStore={labelStore} />
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
           <div className="surface flex items-center gap-4 p-5">
@@ -240,9 +184,9 @@ export default function ReportProfitPage() {
               <button
                 key={name}
                 type="button"
-                aria-pressed={account === name}
+                aria-pressed={activeAccount === name}
                 onClick={() => { setAccount(name); setPage(1); }}
-                className={`rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${account === name ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60"}`}
+                className={`rounded-xl border px-4 py-2 text-sm font-semibold transition-colors ${activeAccount === name ? "border-primary bg-primary text-primary-foreground" : "border-border hover:bg-muted/60"}`}
               >
                 {name}
               </button>
@@ -254,11 +198,12 @@ export default function ReportProfitPage() {
             </p>
           </div>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[900px] text-left">
+            <table className="w-full min-w-[1100px] text-left">
               <thead className="border-b border-border bg-muted/60">
                 <tr>
                   <th className={thClass}>Produk</th>
                   <th className={thClass}>Kategori</th>
+                  <th className={thClass}>Rekening</th>
                   <th className={thClass}>Toko</th>
                   <th className={`${thClass} text-center`}>Qty</th>
                   <th className={`${thClass} text-right`}>Omzet</th>
@@ -271,7 +216,7 @@ export default function ReportProfitPage() {
                 {filtered.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={8}
+                      colSpan={9}
                       className="px-6 py-16 text-center text-sm text-muted-foreground"
                     >
                       Tidak ada produk yang cocok dengan filter atau pencarian.
@@ -300,6 +245,7 @@ export default function ReportProfitPage() {
                             {row.category}
                           </span>
                         </td>
+                        <td className={tdClass}>{accountLabel(row.account, row.store)}</td>
                         <td className={`${tdClass} text-muted-foreground`}>
                           {row.store}
                         </td>

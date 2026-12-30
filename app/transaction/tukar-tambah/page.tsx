@@ -15,6 +15,7 @@ import { rupiah } from "@/lib/dashboard-data";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useCan } from "@/lib/permissions";
 import { accountOf } from "@/lib/sales-account";
+import { accountLabel, usePosSettings } from "@/lib/pos";
 import { distribusiPrices } from "@/lib/sellout-lines";
 import { displayDate, extrasTotal, type TradeExtra, type TradeRecord } from "@/lib/transaction-data";
 import { useBranchOptions, useFormStores, useShowBranchFilter } from "@/lib/use-branch-options";
@@ -53,6 +54,7 @@ type Modal = { mode: "add" } | { mode: "view" | "edit" | "delete"; row: TradeRec
 
 export default function TukarTambahPage() {
   const { products, stores, trades } = useData();
+  usePosSettings();
   const { storeNames, pickStore } = useFormStores();
   const can = useCan();
   const branchOptions = useBranchOptions();
@@ -376,7 +378,7 @@ export default function TukarTambahPage() {
                   {form.extras.length > 0 && <div className="flex justify-between"><dt>Barang &amp; jasa tambahan</dt><dd className="font-mono">{rupiah.format(extrasTotal(form.extras))}</dd></div>}
                   <div className="flex justify-between border-t border-border pt-1.5 font-semibold"><dt>Pelanggan bayar</dt><dd className="font-mono">{valid ? rupiah.format(full - old + extrasTotal(form.extras)) : "-"}</dd></div>
                 </dl>
-                {product && <p className="text-sm text-muted-foreground">Masuk akun: <span className="font-semibold text-foreground">{accountOf(product)}</span></p>}
+                {product && <p className="text-sm text-muted-foreground">Masuk akun: <span className="font-semibold text-foreground">{accountLabel(accountOf(product), form.store)}</span></p>}
                 {product && full <= 0 && <p className="text-sm text-danger">Tagihan Toko barang ini belum diisi di Distribusi.</p>}
               </div>
             )}

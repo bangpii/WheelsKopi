@@ -85,7 +85,7 @@ export function unitCostOf(item: SelloutItem, product: DistribusiItem | undefine
 
 function categoryOf(product: DistribusiItem | undefined, kind?: string): string {
   // Jasa dan barang Sorted memakai satu nama kategori, sama seperti Report Sellout.
-  if (accountOf(product, kind) === "Sorted") return "Sorted";
+  if (accountOf(product, kind) === "sorted") return "Sorted";
   if (!product) {
     return "Lain-lain";
   }

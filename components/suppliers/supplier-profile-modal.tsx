@@ -10,6 +10,8 @@ import { rupiah } from "@/lib/dashboard-data";
 import { parseDisplayDate } from "@/lib/display-date";
 import { useCan } from "@/lib/permissions";
 import { useCategoryAccess } from "@/lib/role-limits";
+import { upsertFinanceLedger } from "@/lib/integration";
+import { purchaseEntries } from "@/lib/purchase-spend";
 import {
   BILL_BADGE,
   billSummary,
@@ -54,7 +56,7 @@ function Empty({ children }: { children: ReactNode }) {
 }
 
 function PaymentPanel({ order, editable }: { order: PurchaseOrderDetail; editable: boolean }) {
-  const { setPurchaseOrders } = useData();
+  const { setPurchaseOrders, financeStores, setFinanceStores } = useData();
   const bill = billSummary(order);
   const payments = orderPayments(order);
   const [amount, setAmount] = useState("");
@@ -67,6 +69,10 @@ function PaymentPanel({ order, editable }: { order: PurchaseOrderDetail; editabl
   const save = (next: ReturnType<typeof orderPayments>) =>
     setPurchaseOrders((current) => current.map((item) => (item.id === order.id ? withPayments(item, next) : item)));
 
+  // Pembayaran mengubah Finance Store pada tanggalnya, jadi hari yang Closed dikunci.
+  const dayOf = (day: string) =>
+    financeStores.find((row) => row.store === order.deliverTo && parseDisplayDate(row.date) === day);
+
   const pay = (paidAmount: number) => {
     if (paidAmount <= 0) { setError("Isi nominal pembayaran."); return; }
     if (paidAmount - bill.remaining > 0.01) {
@@ -74,7 +80,15 @@ function PaymentPanel({ order, editable }: { order: PurchaseOrderDetail; editabl
       if (!ok) return;
     }
     if (!date) { setError("Isi tanggal pembayaran."); return; }
-    save([...payments, newPayment({ date, amount: paidAmount, method, note: note.trim() || undefined })]);
+    if (dayOf(date)?.status === "Closed") { setError("Finance Store tanggal ini sudah ditutup."); return; }
+    const payment = newPayment({ date, amount: paidAmount, method, note: note.trim() || undefined });
+    const next = [...payments, payment];
+    save(next);
+    // Belum ada baris Finance Store di tanggal itu: buat supaya pengeluarannya tampil.
+    if (!dayOf(date)) {
+      const entries = purchaseEntries([withPayments(order, next)], order.deliverTo, date);
+      setFinanceStores((current) => upsertFinanceLedger(current, { store: order.deliverTo, date, entries }));
+    }
     setAmount("");
     setNote("");
     setError("");
@@ -99,6 +113,7 @@ function PaymentPanel({ order, editable }: { order: PurchaseOrderDetail; editabl
                   className="ml-auto rounded-md p-1 text-muted-foreground hover:text-danger"
                   title="Hapus pembayaran"
                   onClick={() => {
+                    if (!payment.source && dayOf(payment.date)?.status === "Closed") { setError("Finance Store tanggal pembayaran ini sudah ditutup."); return; }
                     if (window.confirm(`Hapus pembayaran ${money(payment.amount)}?`)) save(payments.filter((item) => item.id !== payment.id));
                   }}
                 >

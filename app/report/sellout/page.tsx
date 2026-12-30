@@ -10,7 +10,7 @@ import { displayDate, todayInputDate } from "@/lib/transaction-data";
 import { useData } from "@/lib/context/data-context";
 import { buildTradeLines } from "@/lib/trade-lines";
 import { buildSelloutLines, type SelloutGroup, type SelloutLine } from "@/lib/sellout-lines";
-import { accountLabel, usePosSettings } from "@/lib/pos";
+import { accountGroups, accountLabel, usePosSettings } from "@/lib/pos";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const thClass =
@@ -20,7 +20,7 @@ const tdClass = "whitespace-nowrap px-4 py-3.5 text-sm";
 
 const PAGE_SIZE = 20;
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
-const MODES = [["hari", "Per Hari"], ["bulan", "Per Bulan"], ["tahun", "Per Tahun"]] as const;
+const MODES = [["hari", "Per Hari"], ["bulan", "Per Bulan"], ["rentang", "Rentang Bulan"], ["tahun", "Per Tahun"]] as const;
 const GROUPS = ["Semua", "Ban", "Other Velg", "Other Non Velg", "Sorted"] as const;
 
 type Mode = (typeof MODES)[number][0];
@@ -65,6 +65,9 @@ export default function ReportSelloutPage() {
   const [pickedDay, setPickedDay] = useState<string | null>(null);
   const [pickedMonth, setPickedMonth] = useState<string | null>(null);
   const [pickedYear, setPickedYear] = useState<string | null>(null);
+  // Format "YYYY-MM"; null = Januari tahun ini sampai bulan ini.
+  const [pickedFrom, setPickedFrom] = useState<string | null>(null);
+  const [pickedTo, setPickedTo] = useState<string | null>(null);
   const [store, setStore] = useState("Semua Toko");
   const [group, setGroup] = useState<Group>("Semua");
   const [sub, setSub] = useState("Semua");
@@ -74,6 +77,12 @@ export default function ReportSelloutPage() {
   const year = pickedYear ?? today.slice(0, 4);
   const month = pickedMonth ?? today.slice(5, 7);
   const prefix = mode === "hari" ? day : mode === "bulan" ? `${year}-${month}` : year;
+  const from = pickedFrom ?? (today ? `${today.slice(0, 4)}-01` : "");
+  const to = pickedTo ?? today.slice(0, 7);
+  // Urutan terbalik tetap dibaca sebagai rentang yang sama.
+  const [start, end] = from <= to ? [from, to] : [to, from];
+  const inPeriod = (date: string) =>
+    mode === "rentang" ? date.slice(0, 7) >= start && date.slice(0, 7) <= end : date.startsWith(prefix);
 
   const inStore = <T extends { store: string }>(list: T[]) =>
     store === "Semua Toko" ? list : list.filter((row) => row.store === store);
@@ -81,8 +90,8 @@ export default function ReportSelloutPage() {
     ...buildSelloutLines(inStore(sellouts), products),
     ...buildTradeLines(inStore(trades), products),
   ];
-  const periodLines = prefix
-    ? allLines.filter((l) => l.date.startsWith(prefix)).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))
+  const periodLines = today
+    ? allLines.filter((l) => inPeriod(l.date)).sort((a, b) => b.date.localeCompare(a.date) || b.number.localeCompare(a.number))
     : [];
   const groupLines = group === "Semua" ? periodLines : periodLines.filter((l) => l.group === group);
 
@@ -95,9 +104,19 @@ export default function ReportSelloutPage() {
   ])).sort((a, b) => a.localeCompare(b));
 
   const lines = group === "Other Non Velg" && sub !== "Semua" ? groupLines.filter((l) => l.sub === sub) : groupLines;
-  const payments = Array.from(new Set(lines.filter((l) => l.method).map((l) => `${l.method} ${accountLabel(l.account, l.store)}`)))
-    .sort()
-    .map((name) => ({ name, total: sumOf(lines.filter((l) => `${l.method} ${accountLabel(l.account, l.store)}` === name)).total }));
+  // Uang tiap kategori tersimpan di rekening mana, sesuai pengaturan toko transaksinya.
+  const accounts = accountGroups(Array.from(new Set(lines.map((l) => l.store))))
+    .map(({ label }) => {
+      const own = lines.filter((l) => accountLabel(l.account, l.store) === label);
+      return {
+        label,
+        count: own.length,
+        total: sumOf(own).total,
+        tf: sumOf(own.filter((l) => l.method === "TF")).total,
+        cash: sumOf(own.filter((l) => l.method === "Cash")).total,
+      };
+    })
+    .filter((row) => row.count > 0);
   const total = sumOf(lines);
   const showAdjustment = lines.some((l) => l.adjustment !== 0);
   const { page: currentPage, rows } = paginateRows(lines, page, PAGE_SIZE);
@@ -106,8 +125,10 @@ export default function ReportSelloutPage() {
     .filter(Boolean).sort().reverse();
   const lastSaleDate = allLines.reduce((last, l) => (l.date > last ? l.date : last), "");
 
+  const monthLabel = (value: string) => `${MONTHS[Number(value.slice(5, 7)) - 1] ?? ""} ${value.slice(0, 4)}`;
   const periodLabel = mode === "hari"
     ? `${displayDate(day)}${day === today ? " (hari ini)" : ""}`
+    : mode === "rentang" ? `${monthLabel(start)} - ${monthLabel(end)}`
     : mode === "bulan" ? `${MONTHS[Number(month) - 1] ?? ""} ${year}` : `Tahun ${year}`;
   const menuLabel = group === "Other Non Velg" && sub !== "Semua" ? `Other Non Velg · ${sub}` : group === "Semua" ? "Semua" : group;
 
@@ -144,7 +165,20 @@ export default function ReportSelloutPage() {
               {MONTHS.map((label, i) => (<option key={label} value={String(i + 1).padStart(2, "0")}>{label}</option>))}
             </select>
           )}
-          {mode !== "hari" && (
+          {mode === "rentang" && (
+            [["Dari", from, setPickedFrom], ["Sampai", to, setPickedTo]] as const
+          ).map(([label, value, setValue]) => (
+            <div key={label} className="flex w-full items-center gap-2 sm:w-auto">
+              <span className="w-14 text-sm text-muted-foreground sm:w-auto">{label}</span>
+              <select value={value.slice(5, 7)} onChange={(e) => { setValue(`${value.slice(0, 4)}-${e.target.value}`); setPage(1); }} className="field-select w-full sm:w-36" aria-label={`${label} bulan`}>
+                {MONTHS.map((name, i) => (<option key={name} value={String(i + 1).padStart(2, "0")}>{name}</option>))}
+              </select>
+              <select value={value.slice(0, 4)} onChange={(e) => { setValue(`${e.target.value}-${value.slice(5, 7)}`); setPage(1); }} className="field-select w-28" aria-label={`${label} tahun`}>
+                {years.map((y) => (<option key={y} value={y}>{y}</option>))}
+              </select>
+            </div>
+          ))}
+          {(mode === "bulan" || mode === "tahun") && (
             <select value={year} onChange={(e) => { setPickedYear(e.target.value); setPage(1); }} className="field-select w-full sm:w-32" aria-label="Tahun">
               {years.map((y) => (<option key={y} value={y}>{y}</option>))}
             </select>
@@ -191,14 +225,18 @@ export default function ReportSelloutPage() {
           )}
         </div>
 
-        {payments.length > 0 && (
-          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-            {payments.map((p) => (
-              <div key={p.name} className="surface p-4">
-                <p className="text-xs text-muted-foreground">{p.name}</p>
-                <p className="mt-1 font-semibold tabular-nums">{rupiah.format(p.total)}</p>
-              </div>
-            ))}
+        {accounts.length > 0 && (
+          <div>
+            <p className="mb-2 text-xs font-semibold text-muted-foreground uppercase">Total per Rekening · {periodLabel}</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {accounts.map((row) => (
+                <div key={row.label} className="surface p-4">
+                  <p className="text-xs text-muted-foreground">{row.label}</p>
+                  <p className="mt-1 font-semibold tabular-nums">{rupiah.format(row.total)}</p>
+                  <p className="mt-1 text-xs tabular-nums text-muted-foreground">TF {rupiah.format(row.tf)} · Cash {rupiah.format(row.cash)}</p>
+                </div>
+              ))}
+            </div>
           </div>
         )}
 
@@ -216,7 +254,7 @@ export default function ReportSelloutPage() {
                   <th className={thClass}>Barang / Jasa</th>
                   <th className={thClass}>Kategori</th>
                   <th className={thClass}>Toko</th>
-                  <th className={thClass}>Akun</th>
+                  <th className={thClass}>Rekening</th>
                   <th className={`${thClass} text-right`}>Qty</th>
                   {showHargaAsli && <th className={`${thClass} text-right`}>Harga Asli Ban</th>}
                   <th className={`${thClass} text-right`}>Tagihan Toko</th>
@@ -248,7 +286,7 @@ export default function ReportSelloutPage() {
                       </td>
                       <td className={tdClass}>{line.sub}</td>
                       <td className={`${tdClass} text-muted-foreground`}>{line.store}</td>
-                      <td className={`${tdClass} text-muted-foreground`}>{line.account}</td>
+                      <td className={`${tdClass} text-muted-foreground`}>{accountLabel(line.account, line.store)}</td>
                       <td className={`${tdClass} text-right font-mono tabular-nums`}>{line.qty}</td>
                       {showHargaAsli && <td className={`${tdClass} text-right font-mono tabular-nums`}>{priceCell(line, "hargaAsli")}</td>}
                       <td className={`${tdClass} text-right font-mono tabular-nums`}>{priceCell(line, "hargaJual")}</td>

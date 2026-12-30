@@ -55,10 +55,10 @@ export const MODULE_GROUPS: PermissionGroup[] = [
     groupName: "Transaksi",
     modules: [
       { id: "purchase-order", label: "Purchase Orders", actions: ["view", "input", "edit", "delete"] },
-      { id: "receipt", label: "Receipt PO", actions: ["view", "input"] },
+      { id: "receipt", label: "Receipt PO", actions: ["view", "input", "edit", "delete"] },
       { id: "sellout", label: "Sellout", actions: ["view", "input", "edit", "delete"] },
       { id: "invoice", label: "Invoice", actions: ["view", "input"] },
-      { id: "movement", label: "Movement", actions: ["view", "input", "delete"] },
+      { id: "movement", label: "Movement", actions: ["view", "input", "edit", "delete"] },
       { id: "daily-spend", label: "Daily Spend", actions: ["view", "input", "edit", "delete"] },
       { id: "gaji", label: "Gaji Karyawan", actions: ["view", "input", "edit", "delete"] },
       { id: "finance-store", label: "Finance Store", actions: ["view", "input", "edit", "delete"] },
@@ -78,8 +78,8 @@ export const MODULE_GROUPS: PermissionGroup[] = [
   {
     groupName: "Laporan & Analitik",
     modules: [
-      { id: "report", label: "Report", actions: ["view"] },
-      { id: "profit", label: "Analytics & Profit", actions: ["view"] },
+      { id: "report", label: "Report", actions: ["view", "input", "edit", "delete"] },
+      { id: "profit", label: "Analytics & Profit", actions: ["view", "input", "edit", "delete"] },
     ],
   },
   {

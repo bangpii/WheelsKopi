@@ -11,6 +11,15 @@ export function useReportData() {
   const data = useData();
   const [full, setFull] = useState<Pick<typeof data, "sellouts" | "products" | "dailySpends"> | null>(null);
   const [loadError, setLoadError] = useState(false);
+  const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
+  const [visit, setVisit] = useState(0);
+
+  // Cadangan bila realtime terputus: ambil ulang saat tab dibuka lagi.
+  useEffect(() => {
+    const onVisible = () => { if (!document.hidden) setVisit((value) => value + 1); };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, []);
 
   useEffect(() => {
     if (!isApiMode()) return;
@@ -28,11 +37,12 @@ export function useReportData() {
           dailySpends: d.map(mapDailySpendFromApi),
         });
         setLoadError(false);
+        setUpdatedAt(new Date());
       })
       .catch(() => active && setLoadError(true));
     return () => { active = false; };
-  }, [data.sellouts, data.products, data.dailySpends]);
+  }, [data.sellouts, data.products, data.dailySpends, visit]);
 
   const { sellouts, products, dailySpends } = full ?? data;
-  return { sellouts, products, dailySpends, loadError };
+  return { sellouts, products, dailySpends, loadError, updatedAt };
 }

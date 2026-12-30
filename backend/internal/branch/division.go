@@ -22,6 +22,11 @@ import (
 // Login tetap dicek di database pusat, jadi tabel di _barang tidak menyimpan
 // password.
 
+// Migrasi startup yang menyentuh tabel barang (fisik di database _barang pada mode split).
+var stockStartupMigrations = []string{
+	"000029_supplier_terms.up.sql",
+}
+
 // Migrasi yang juga diterapkan ke pusat dan cabang lama saat server start.
 // Semuanya harus aman dijalankan berulang.
 var startupMigrations = []string{
@@ -67,29 +72,41 @@ func (m *Manager) ApplyDivisions(ctx context.Context) error {
 		return nil
 	}
 
-	scripts := make([]string, 0, len(startupMigrations))
-	for _, name := range startupMigrations {
-		content, err := os.ReadFile(filepath.Join(m.migrationsPath, name))
-		if err != nil {
-			return fmt.Errorf("baca %s: %w", name, err)
+	loadScripts := func(names []string) ([]string, error) {
+		scripts := make([]string, 0, len(names))
+		for _, name := range names {
+			content, err := os.ReadFile(filepath.Join(m.migrationsPath, name))
+			if err != nil {
+				return nil, fmt.Errorf("baca %s: %w", name, err)
+			}
+			scripts = append(scripts, string(content))
 		}
-		scripts = append(scripts, string(content))
+		return scripts, nil
+	}
+
+	scripts, err := loadScripts(startupMigrations)
+	if err != nil {
+		return err
+	}
+	stockScripts, err := loadScripts(stockStartupMigrations)
+	if err != nil {
+		return err
 	}
 
 	// Tiap file dijalankan sendiri supaya satu yang gagal tidak membatalkan yang lain.
-	apply := func(pool *pgxpool.Pool) error {
+	apply := func(pool *pgxpool.Pool, names []string, scripts []string) error {
 		var failed []error
 		for i, script := range scripts {
 			// Tanpa argumen, pgx mengizinkan beberapa perintah dalam satu Exec.
 			if _, err := pool.Exec(ctx, script); err != nil {
-				failed = append(failed, fmt.Errorf("%s: %w", startupMigrations[i], err))
+				failed = append(failed, fmt.Errorf("%s: %w", names[i], err))
 			}
 		}
 		return errors.Join(failed...)
 	}
 
 	// Kegagalan di pusat tidak boleh menghalangi migrasi cabang.
-	centralErr := apply(m.central)
+	centralErr := apply(m.central, startupMigrations, scripts)
 	if centralErr != nil {
 		m.logger.Warn("migrasi pusat gagal", "err", centralErr)
 	}
@@ -119,10 +136,26 @@ func (m *Manager) ApplyDivisions(ctx context.Context) error {
 
 		pool, routed, err := m.Pool(ctx, storeID)
 		if err == nil && routed && pool != nil {
-			err = apply(pool)
+			err = apply(pool, startupMigrations, scripts)
 		}
 		if err != nil {
 			m.logger.Warn("migrasi cabang gagal", "store_id", info.StoreID, "err", err)
+		}
+
+		// Pada mode split, tabel barang (suppliers, products, PO, ...) secara fisik
+		// ada di database _barang; _penjualan hanya memuat foreign table-nya.
+		// Startup migration seperti 000029 (suppliers.meta) harus dijalankan juga
+		// ke _barang, kalau tidak kolomnya tidak pernah ada di tabel aslinya.
+		if info.StockDatabaseName != "" {
+			stockPool, stockErr := m.openDatabasePool(ctx, info.StockDatabaseName)
+			if stockErr != nil {
+				m.logger.Warn("koneksi database barang gagal", "store_id", info.StoreID, "database", info.StockDatabaseName, "err", stockErr)
+			} else {
+				if applyErr := apply(stockPool, stockStartupMigrations, stockScripts); applyErr != nil {
+					m.logger.Warn("migrasi database barang gagal", "store_id", info.StoreID, "database", info.StockDatabaseName, "err", applyErr)
+				}
+				stockPool.Close()
+			}
 		}
 	}
 

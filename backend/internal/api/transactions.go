@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -102,7 +103,7 @@ func (h *Handler) handleCreatePurchaseOrder(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, "validation_error", "Item purchase order wajib diisi.")
 		return
 	}
-	supplierID, err := ensureSupplier(r.Context(), pool, tenantFor(claim, body), pick(body, "supplier", "supplier_name", "supplier_id"))
+	supplierID, err := ensureSupplier(r.Context(), pool, tenantFor(claim, body), pick(body, "supplier_id", "supplier", "supplier_name"))
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 		return
@@ -285,7 +286,7 @@ func (h *Handler) handleCreateReceipt(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	supplierID, _ := ensureSupplier(r.Context(), tx, tenantFor(claim, body), pick(body, "supplier", "supplier_id"))
+	supplierID, _ := ensureSupplier(r.Context(), tx, tenantFor(claim, body), pick(body, "supplier_id", "supplier"))
 	var sectionID string
 	if err := tx.QueryRow(r.Context(), `
 		INSERT INTO receipt_sections (store_id, supplier_id, purchase_order_id, received_by)
@@ -886,12 +887,17 @@ func ensureSupplier(ctx context.Context, db interface {
 		return "", nil
 	}
 	var id string
+	_, uuidErr := uuid.Parse(value)
+	uuidLike := uuidErr == nil
 	err := db.QueryRow(ctx, `SELECT id::text FROM suppliers WHERE id::text = $1 OR lower(name) = lower($1) LIMIT 1`, value).Scan(&id)
 	if err == nil {
 		return id, nil
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return "", err
+	}
+	if uuidLike {
+		return "", nil
 	}
 	err = db.QueryRow(ctx, `INSERT INTO suppliers (tenant_id, name, status) VALUES (NULLIF($1,'')::uuid, $2, 'Aktif') RETURNING id::text`, tenantID, value).Scan(&id)
 	return id, err

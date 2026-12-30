@@ -43,7 +43,7 @@ function createInitialForm(initialData: Product | null | undefined, suppliers: {
   if (initialData) {
     return {
       kategori: initialData.kategoriUtama, 
-      supplier: initialData.supplier ?? suppliers[0]?.name ?? "",
+      supplier: initialData.supplier ?? "",
       stok: String(initialData.stok ?? ""), 
       gambar: initialData.gambar ?? "",
       merekBan: initialData.merekBan ?? "", 
@@ -127,7 +127,6 @@ export function RegisterProductModal({
   };
 
   const validate = (): string => {
-    if (!formData.supplier.trim()) return "Supplier wajib dipilih.";
     if (stores.length > 0 && !formData.stockOwner?.trim()) return "Toko pemilik stok wajib dipilih.";
     if (!formData.stok.trim() && !isBan) return "Stok wajib diisi angka 0+.";
     if (Number(formData.stok || 0) < 0) return "Stok wajib diisi angka 0+.";
@@ -264,7 +263,7 @@ export function RegisterProductModal({
                   <label><span className={labelClass}>Tapak / Lebar</span><input value={formData.ukuranTapak ?? ""} onChange={(e) => update({ ukuranTapak: e.target.value })} placeholder="195" className={fieldClass} /></label>
                   <label><span className={labelClass}>Tinggi</span><input value={formData.ukuranTinggi ?? ""} onChange={(e) => update({ ukuranTinggi: e.target.value })} placeholder="65" className={fieldClass} /></label>
                 </div>
-                <label className="sm:col-span-2"><span className={labelClass}>Supplier</span><select value={formData.supplier} onChange={(e) => update({ supplier: e.target.value })} className={fieldClass}><option value="">Pilih supplier</option>{suppliers.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</select></label>
+                {initialData && <label className="sm:col-span-2"><span className={labelClass}>Supplier</span><select value={formData.supplier} onChange={(e) => update({ supplier: e.target.value })} className={fieldClass}><option value="">Pilih supplier</option>{suppliers.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</select></label>}
                 <label><span className={labelClass}>Stok</span><input value={formData.stok} onChange={(e) => update({ stok: e.target.value })} placeholder="0" type="number" min={0} className={fieldClass} /></label>
                 <label><span className={labelClass}>Standar Price (Rp)</span><input value={formData.standarPrice ?? ""} onChange={(e) => update({ standarPrice: formatPriceInput(e.target.value) })} placeholder="cth: 1.000.000" inputMode="numeric" className={fieldClass} /></label>
                 <label><span className={labelClass}>Kode Barang</span><input value={formData.kodeBarang ?? ""} onChange={(e) => update({ kodeBarang: e.target.value })} placeholder="cth: WK-BAN-001 (opsional)" className={fieldClass} /></label>
@@ -273,7 +272,7 @@ export function RegisterProductModal({
             ) : (
               /* ==================== FORM OTHERS & SORTED ==================== */
               <div className="mt-5 grid gap-4 sm:grid-cols-2">
-                 <label><span className={labelClass}>Supplier</span><select value={formData.supplier} onChange={(e) => update({ supplier: e.target.value })} className={fieldClass}><option value="">Pilih supplier</option>{suppliers.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</select></label>
+                 {initialData && <label><span className={labelClass}>Supplier</span><select value={formData.supplier} onChange={(e) => update({ supplier: e.target.value })} className={fieldClass}><option value="">Pilih supplier</option>{suppliers.map((s) => <option key={s.name} value={s.name}>{s.name}</option>)}</select></label>}
                  
                  {/* DROPDOWN JENIS (MURNI SELECT) */}
                  <label>

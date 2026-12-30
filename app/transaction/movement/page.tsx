@@ -114,6 +114,7 @@ export default function MovementPage() {
   // Cabang yang sedang dilihat: website cabang = toko sendiri, pusat = filter.
   const currentStoreId = ownStoreId || (branchFilter === "All" ? "" : branchFilter);
   const canInput = can("movement", "input");
+  const canEdit = can("movement", "edit");
   const canDelete = can("movement", "delete");
 
   const rowsFor = (which: Tab) =>
@@ -373,7 +374,7 @@ export default function MovementPage() {
                             <button type="button" onClick={() => setViewing(row)} className={`${iconButton} bg-muted text-muted-foreground hover:text-foreground`} title="Lihat Detail" aria-label="Lihat Detail">
                               <BxShow className="size-4" />
                             </button>
-                            {tab === "request" && canInput && (
+                            {tab === "request" && canEdit && (
                               <button type="button" disabled={!editable} onClick={() => setEditing(row)} className={`${iconButton} bg-primary text-primary-foreground`} title={editable ? "Edit" : `Tidak bisa diubah: ${lockReason}`} aria-label="Edit">
                                 <BxPencil className="size-4" />
                               </button>

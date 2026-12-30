@@ -33,17 +33,19 @@ export function useStockOwners(store: string) {
     return { names: res.data ?? [], hidden: res.hidden ?? [] };
   }, [store, url]);
 
+  // revision berubah saat ada perubahan realtime, daftar ikut dimuat ulang.
+  const { revision } = usePosSettings();
+
   useEffect(() => {
     let active = true;
     load()
       .then((result) => { if (active) { setCustom({ store, ...result }); setError(""); } })
       .catch(() => { if (active) setError("Gagal memuat Stock Owner tambahan."); });
     return () => { active = false; };
-  }, [load, store]);
+  }, [load, store, revision]);
 
   const extra = custom.store === store ? custom.names : [];
   const hidden = (custom.store === store ? custom.hidden : []).map((name) => name.toLowerCase());
-  usePosSettings();
   const brand = brandOf(store);
   const defaults = defaultsFor(brand);
 

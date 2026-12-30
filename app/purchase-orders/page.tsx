@@ -13,14 +13,12 @@ import {
   applyPurchaseOrderToStock,
   applyReceiptToDistribusi,
   manualUPAfterOrderSave,
-  purchaseFinanceEntry,
   receiptBelongsToOrder,
   receiptFromPurchaseOrder,
   removeReceiptForPurchaseOrder,
   removeReceiptFromDistribusi,
   syncReceiptWithPurchaseOrder,
   upsertFinanceLedger,
-  replaceFinanceEntriesByRef,
   removeFinanceEntriesByRef,
 } from "@/lib/integration";
 import { parseDisplayDate } from "@/lib/display-date";
@@ -35,7 +33,6 @@ import { useModalDraft } from "@/lib/use-modal-draft";
 import { useBranchOptions, useShowBranchFilter, useFormStores } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import {
-  autoSettle,
   BILL_BADGE,
   billSummary,
   findSupplier,
@@ -340,7 +337,7 @@ export default function PurchaseOrdersPage() {
     const termOf = (values: DetailForm) =>
       termFor(
         findSupplier(suppliers, values.supplier)?.terms,
-        kindOf(values.category, products.find((item) => item.id === values.selectedProductId)?.subKategori),
+        kindOf(values.category, products.find((item) => item.id === values.selectedProductId)?.subKategori || values.item),
       );
     const term = termOf(next);
 
@@ -635,14 +632,8 @@ export default function PurchaseOrdersPage() {
       tenorUnit: form.category === "Ban" ? form.tenorUnit : "bulan",
     };
 
-    // Cicilan yang sudah dicatat tidak boleh hilang saat PO diedit. Payment Date
-    // di form = pelunasan; bila dikosongkan, pelunasan otomatisnya dibatalkan.
-    const oldPayments = original ? orderPayments(original) : [];
-    const savedPaidOn = original ? parseDisplayDate(original.paymentDate) : "";
-    const payments = form.paymentDate !== savedPaidOn
-      ? autoSettle(record, oldPayments, "po", Boolean(form.paymentDate), form.paymentDate)
-      : oldPayments;
-    const savedRecord = withPayments(record, payments);
+    // Pembayaran (diinput di Menu Supplier) tidak boleh hilang saat PO diedit.
+    const savedRecord = withPayments(record, original ? orderPayments(original) : []);
 
     const previousOrder = editingId ? details.find((row) => row.id === editingId) : undefined;
     const previousReceived = previousOrder?.received ?? false;
@@ -655,8 +646,8 @@ export default function PurchaseOrdersPage() {
       ? { ...baseReceipt, manualUP: manualUPAfterOrderSave(existingReceipt.manualUP, previousOrder, savedRecord) }
       : baseReceipt;
 
-    if (previousReceived && previousOrder) {
-      const linkedPrev = existingReceipt ?? receiptFromPurchaseOrder(previousOrder);
+    if (previousReceived && previousOrder && existingReceipt) {
+      const linkedPrev = existingReceipt;
       const currentProd = products.find((p) =>
         p.poNumber === previousOrder.number ||
         p.receiptNumber === linkedPrev.number ||
@@ -727,18 +718,9 @@ export default function PurchaseOrdersPage() {
         }
         return applyReceiptToDistribusi(base, savedRecord, receipt);
       });
-      setFinanceStores((current) =>
-        replaceFinanceEntriesByRef(current, {
-          store: savedRecord.deliverTo,
-          date: savedRecord.date,
-          ref: savedRecord.number,
-          type: "purchase",
-          entries: [purchaseFinanceEntry(savedRecord)],
-        }),
-      );
-    } else if (previousReceived && previousOrder) {
+    } else if (previousReceived && previousOrder && existingReceipt) {
       // Dibatalkan dari Selesai: lepas efek stok/finance PO ini.
-      const linked = existingReceipt ?? receiptFromPurchaseOrder(previousOrder);
+      const linked = existingReceipt;
       setProducts((current) => removeReceiptFromDistribusi(current, linked, previousOrder));
       setFinanceStores((current) => removeFinanceEntriesByRef(current, savedRecord.number, "purchase"));
     }
@@ -750,9 +732,11 @@ export default function PurchaseOrdersPage() {
   const handleDelete = (id: string) => {
     if (!canWrite(details.find((row) => row.id === id)?.category)) return;
     const target = details.find((row) => row.id === id);
-    if (target?.received) {
-      const linked = receipts.find((item) => receiptBelongsToOrder(item, target, details)) ?? receiptFromPurchaseOrder(target);
-      const current = products.find((p) => p.poNumber === target.number || p.receiptNumber === linked.number || (p.kodeBarang && p.kodeBarang === target.kodeBarang));
+    const linkedReceipt = target?.received
+      ? receipts.find((item) => receiptBelongsToOrder(item, target, details))
+      : undefined;
+    if (target?.received && linkedReceipt) {
+      const current = products.find((p) => p.poNumber === target.number || p.receiptNumber === linkedReceipt.number || (p.kodeBarang && p.kodeBarang === target.kodeBarang));
       const available = current?.stok ?? 0;
       if (available < target.qty) {
         window.alert(`Tidak bisa hapus PO ${target.number}: stok saat ini (${available}) lebih kecil dari qty PO (${target.qty}). Kemungkinan sudah terjual.`);
@@ -761,8 +745,7 @@ export default function PurchaseOrdersPage() {
     }
     if (!window.confirm("Hapus purchase order ini?")) return;
 
-    if (target?.received) {
-      const linkedReceipt = receipts.find((item) => receiptBelongsToOrder(item, target, details)) ?? receiptFromPurchaseOrder(target);
+    if (target?.received && linkedReceipt) {
       setProducts((current) => removeReceiptFromDistribusi(current, linkedReceipt, target));
       setFinanceStores((current) => removeFinanceEntriesByRef(current, target.number, "purchase"));
     }
@@ -927,7 +910,7 @@ export default function PurchaseOrdersPage() {
                     value={form.category}
                     onChange={(event) => {
                       const category = event.target.value;
-                      setForm((current) => ({
+                      setForm((current) => withSupplierTerms(current, {
                         ...current,
                         category,
                         selectedProductId: "",
@@ -1047,16 +1030,16 @@ export default function PurchaseOrdersPage() {
                     <input value={form.standarPrice} onChange={(event) => update("standarPrice", formatNumberInput(event.target.value))} className={inputClass} placeholder="1.000.000" />
                   </Field>
                   
-                  <Field label="Discount (%)">
-                    <input type="number" min={0} max={100} value={form.discount} onChange={(event) => update("discount", event.target.value)} className={inputClass} placeholder="0" />
+                  <Field label="Discount (%)" hint="Dari ketentuan supplier">
+                    <input readOnly value={form.discount} className={readOnlyClass} placeholder="0" />
                   </Field>
 
                   <Field label="Additional Discount (Rp)">
                     <input readOnly value={fmt(additionalDiscount)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
                   
-                  <Field label="Disc Type/Cash (%)">
-                    <input type="number" min={0} max={100} step="any" value={form.discTypeCash} onChange={(event) => update("discTypeCash", event.target.value)} className={inputClass} placeholder="Contoh: 12" />
+                  <Field label="Disc Type/Cash (%)" hint="Dari ketentuan supplier">
+                    <input readOnly value={form.discTypeCash} className={readOnlyClass} placeholder="Contoh: 12" />
                   </Field>
                   
                   <Field label="D'Price">
@@ -1099,8 +1082,8 @@ export default function PurchaseOrdersPage() {
                     <input readOnly value={fmt(up)} className={readOnlyClass} placeholder="Ketik di sini..." />
                   </Field>
 
-                  <Field label="SSW Disc (%)" hint={applySsw ? `Dipotong ${fmt(rawPrice - rawPriceAfterDisc)} dari Raw Price` : "Dipotong hanya bila SSW dicentang"}>
-                    <input type="number" min={0} max={100} value={form.sswDisc} onChange={(event) => update("sswDisc", event.target.value)} className={inputClass} placeholder="0" />
+                  <Field label="SSW Disc (%)" hint={applySsw ? `Dipotong ${fmt(rawPrice - rawPriceAfterDisc)} dari Raw Price • dari ketentuan supplier` : "Dipotong hanya bila SSW dicentang • dari ketentuan supplier"}>
+                    <input readOnly value={form.sswDisc} className={readOnlyClass} placeholder="0" />
                   </Field>
 
                   <Field label="Pengecekan SSW">
@@ -1110,8 +1093,8 @@ export default function PurchaseOrdersPage() {
                     </label>
                   </Field>
 
-                  <Field label="Tenor Bayar (Bulan)" hint={form.isSSW ? "SSW: tenggat = Arrival Date + tenor (bulan)" : "Non-SSW: tenggat = Tanggal Bon + tenor (bulan)"}>
-                    <input type="number" min={0} value={form.tenorBulan} onChange={(event) => update("tenorBulan", event.target.value)} className={inputClass} placeholder="cth: 3" />
+                  <Field label="Tenor Bayar (Bulan)" hint={form.isSSW ? "SSW: tenggat = Arrival Date + tenor (bulan) • dari ketentuan supplier" : "Non-SSW: tenggat = Tanggal Bon + tenor (bulan) • dari ketentuan supplier"}>
+                    <input readOnly value={form.tenorBulan} className={readOnlyClass} placeholder="cth: 3" />
                   </Field>
                   
                   <Field label="Payment Tipe">
@@ -1123,9 +1106,6 @@ export default function PurchaseOrdersPage() {
 
                   <StockOwnerSelect store={form.deliverTo || storeNames[0] || ""} value={form.stockOwner} onChange={(value) => update("stockOwner", value)} className={inputClass} />
 
-                  <Field label="Payment Date">
-                    <input type="date" value={form.paymentDate} onChange={(event) => update("paymentDate", event.target.value)} className={inputClass} />
-                  </Field>
                   
                   <Field label="Arrival Date">
                     <input type="date" value={form.arrivalDate} onChange={(event) => update("arrivalDate", event.target.value)} className={inputClass} />
@@ -1153,13 +1133,13 @@ export default function PurchaseOrdersPage() {
                     <input value={form.standarPrice} onChange={(event) => update("standarPrice", formatNumberInput(event.target.value))} className={inputClass} placeholder="1.000.000" />
                   </Field>
 
-                  <Field label="Discount (%)" hint="Opsional. Total otomatis dipotong.">
-                    <input type="number" min={0} max={100} step="any" value={form.discount} onChange={(event) => update("discount", event.target.value)} className={inputClass} placeholder="0" />
+                  <Field label="Discount (%)" hint="Dari ketentuan supplier. Total otomatis dipotong.">
+                    <input readOnly value={form.discount} className={readOnlyClass} placeholder="0" />
                   </Field>
 
                   {form.category === "Ban" && (
-                    <Field label="Discount Case (%)" hint="Opsional. Dipotong lagi setelah Discount (%).">
-                      <input type="number" min={0} max={100} step="any" value={form.discountCase} onChange={(event) => update("discountCase", event.target.value)} className={inputClass} placeholder="0" />
+                    <Field label="Discount Case (%)" hint="Dari ketentuan supplier. Dipotong lagi setelah Discount (%).">
+                      <input readOnly value={form.discountCase} className={readOnlyClass} placeholder="0" />
                     </Field>
                   )}
 
@@ -1180,19 +1160,16 @@ export default function PurchaseOrdersPage() {
 
                   <StockOwnerSelect store={form.deliverTo || storeNames[0] || ""} value={form.stockOwner} onChange={(value) => update("stockOwner", value)} className={inputClass} />
 
-                  <Field label="Payment Date">
-                    <input type="date" value={form.paymentDate} onChange={(event) => update("paymentDate", event.target.value)} className={inputClass} />
-                  </Field>
 
                   <Field label="Arrival Date (Opsional)">
                     <input type="date" value={form.arrivalDate} onChange={(event) => update("arrivalDate", event.target.value)} className={inputClass} />
                   </Field>
 
-                  <Field label={form.category === "Ban" ? "Tenor Bayar" : "Tenor Bayar (Bulan)"} hint={`Tenggat = Tanggal Bon + tenor (${form.category === "Ban" && form.tenorUnit === "minggu" ? "minggu" : "bulan"})`}>
+                  <Field label={form.category === "Ban" ? "Tenor Bayar" : "Tenor Bayar (Bulan)"} hint={`Dari ketentuan supplier • Tenggat = Tanggal Bon + tenor (${form.category === "Ban" && form.tenorUnit === "minggu" ? "minggu" : "bulan"})`}>
                     <div className="flex gap-2">
-                      <input type="number" min={0} value={form.tenorBulan} onChange={(event) => update("tenorBulan", event.target.value)} className={inputClass} placeholder={form.category === "Ban" ? "cth: 2" : "cth: 1"} />
+                      <input readOnly value={form.tenorBulan} className={readOnlyClass} placeholder={form.category === "Ban" ? "cth: 2" : "cth: 1"} />
                       {form.category === "Ban" && (
-                        <select value={form.tenorUnit} onChange={(event) => update("tenorUnit", event.target.value === "minggu" ? "minggu" : "bulan")} className={`${inputClass} w-32`}>
+                        <select disabled value={form.tenorUnit} className={`${readOnlyClass} w-32`}>
                           <option value="bulan">Bulan</option>
                           <option value="minggu">Minggu</option>
                         </select>

@@ -1,48 +1,84 @@
 // Pembagian 4 pos. Hanya untuk filter dan laporan: kategori tersimpan tetap Ban/Others/Sorted.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { fetchJson, isApiMode } from "./api";
 import type { DistribusiItem } from "./distribusi-data";
-import { isVelgProduct, SALES_ACCOUNTS, type SalesAccount } from "./sales-account";
+import { ACCOUNT_CATEGORY, accountOf, DEFAULT_REKENING, SALES_ACCOUNTS, type SalesAccount } from "./sales-account";
 
-export interface PosSetting { store: string; brand: string; accountMain: string; accountVelg: string }
+export interface PosSetting { store: string; brand: string; accountBan: string; accountVelg: string; accountNonVelg: string }
 
-let cache: Record<string, PosSetting> = {};
+// Satu penyimpanan bersama: begitu dimuat ulang, semua komponen ikut berubah.
+type Snapshot = { settings: Record<string, PosSetting>; revision: number };
+
+const EMPTY: Snapshot = { settings: {}, revision: 0 };
+let snapshot = EMPTY;
+const listeners = new Set<() => void>();
+let latest = 0;
 const keyOf = (store: string) => store.trim().toLowerCase();
+
+const subscribe = (listener: () => void) => {
+  listeners.add(listener);
+  return () => { listeners.delete(listener); };
+};
+
+/**
+ * Ambil ulang nama rekening. `changed` = ada event dari server, sehingga
+ * daftar Stock Owner juga perlu dimuat ulang walaupun rekeningnya sama.
+ */
+export async function reloadPosSettings(changed = false) {
+  if (!isApiMode()) return;
+  const request = ++latest;
+  const res = await fetchJson<{ data: PosSetting[] }>("/api/v1/store-pos");
+  // Jawaban lama yang datang belakangan tidak boleh menimpa yang baru.
+  if (request !== latest) return;
+  const settings = Object.fromEntries(res.data.map((row) => [row.store, row]));
+  if (!changed && JSON.stringify(settings) === JSON.stringify(snapshot.settings)) return;
+  snapshot = { settings, revision: snapshot.revision + 1 };
+  listeners.forEach((listener) => listener());
+}
 
 /** Panggil di komponen yang memakai posLabel/accountLabel agar ikut render ulang. */
 export function usePosSettings() {
-  const [settings, setSettings] = useState(cache);
-  const reload = useCallback(async () => {
-    if (!isApiMode()) return;
-    const res = await fetchJson<{ data: PosSetting[] }>("/api/v1/store-pos");
-    cache = Object.fromEntries(res.data.map((row) => [row.store, row]));
-    setSettings(cache);
+  const { settings, revision } = useSyncExternalStore(subscribe, () => snapshot, () => EMPTY);
+  const reload = useCallback(() => reloadPosSettings(true), []);
+  useEffect(() => {
+    const refresh = () => { if (!document.hidden) reloadPosSettings().catch(() => {}); };
+    refresh();
+    // Cadangan bila WebSocket putus: saat tab dibuka lagi dan tiap 30 detik.
+    const timer = setInterval(refresh, 30_000);
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, []);
-  useEffect(() => { reload().catch(() => {}); }, [reload]);
-  return { settings, reload };
+  return { settings, revision, reload };
 }
 
-export const brandOf = (store: string) => cache[keyOf(store)]?.brand ?? "";
+export const brandOf = (store: string) => snapshot.settings[keyOf(store)]?.brand ?? "";
 
-/** Hanya nama tampilan; kunci akun untuk hitungan tidak berubah. */
+/** Nama rekening tujuan uang untuk satu kategori di satu toko. */
+export function rekeningOf(account: SalesAccount, store = ""): string {
+  const row = snapshot.settings[keyOf(store)];
+  const name = account === "ban" ? row?.accountBan : account === "velg" ? row?.accountVelg : account === "nonvelg" ? row?.accountNonVelg : "";
+  return name || DEFAULT_REKENING[account];
+}
+
+/** Contoh: "BCA (Ban)". Hanya nama tampilan; hitungan tetap per kategori. */
 export function accountLabel(account: SalesAccount, store = ""): string {
-  const row = cache[keyOf(store)];
-  if (account === SALES_ACCOUNTS[0]) return row?.accountMain || account;
-  if (account === SALES_ACCOUNTS[1]) return row?.accountVelg || account;
-  return account;
+  return account === "sorted" ? ACCOUNT_CATEGORY.sorted : `${rekeningOf(account, store)} (${ACCOUNT_CATEGORY[account]})`;
 }
 
-/** Akun dengan nama rekening sama di toko ini digabung jadi satu. */
-export function accountGroups(store = ""): { label: string; accounts: SalesAccount[] }[] {
-  const groups = new Map<string, { label: string; accounts: SalesAccount[] }>();
-  for (const account of SALES_ACCOUNTS) {
-    const label = accountLabel(account, store);
-    const key = label.trim().toLowerCase();
-    const group = groups.get(key) ?? { label, accounts: [] };
-    group.accounts.push(account);
-    groups.set(key, group);
-  }
-  return Array.from(groups.values());
+export interface AccountGroup { label: string; account: SalesAccount }
+
+/**
+ * Daftar "Rekening (Kategori)" dari beberapa toko. Toko dengan rekening sama
+ * digabung; toko dengan rekening berbeda tampil terpisah.
+ */
+export function accountGroups(stores: string[] = []): AccountGroup[] {
+  const names = stores.length ? stores : [""];
+  return SALES_ACCOUNTS.flatMap((account) =>
+    Array.from(new Set(names.map((store) => accountLabel(account, store))), (label) => ({ label, account })),
+  );
 }
 
 export const POS_KEYS = ["ban", "velg", "nonvelg", "sorted"] as const;
@@ -55,10 +91,4 @@ export function posLabel(key: PosKey, store = ""): string {
   return key !== "sorted" && brand ? `${brand} ${NAMES[key]}` : NAMES[key];
 }
 
-/** Urutannya sama dengan accountOf, jadi pembagian uang tidak berubah. */
-export function posOf(product: DistribusiItem | undefined, kind?: string): PosKey {
-  if (kind === "jasa") return "sorted";
-  if (isVelgProduct(product)) return "velg";
-  if (product?.kategori === "Sorted") return "sorted";
-  return product?.kategori === "Ban" ? "ban" : "nonvelg";
-}
+export const posOf: (product: DistribusiItem | undefined, kind?: string) => PosKey = accountOf;

@@ -38,6 +38,9 @@ import {
   categoryKey,
   defaultCategoryKeys,
   financeHideKey,
+  seesAllSpend,
+  SPEND_ALL_KEY,
+  SPEND_OWN_KEY,
   isCategoryKey,
   isFinanceHideKey,
   type LimitCategory,
@@ -192,6 +195,26 @@ export default function UtilityPage() {
       : [...editingRole.permissions, key];
 
     setEditingRole({ ...editingRole, permissions });
+  };
+
+  const spendAll = () =>
+    !!editingRole && seesAllSpend(editingRole.permissions, getRolePermissions(editingRole.roleName).division);
+
+  const toggleSpendScope = () => {
+    if (!editingRole) return;
+
+    const rest = editingRole.permissions.filter((entry) => entry !== SPEND_ALL_KEY && entry !== SPEND_OWN_KEY);
+    setEditingRole({ ...editingRole, permissions: [...rest, spendAll() ? SPEND_OWN_KEY : SPEND_ALL_KEY] });
+  };
+
+  // Spend dan Purchase sekarang satu centang (PO masuk ke Spend).
+  const toggleFinanceSpend = () => {
+    if (!editingRole) return;
+
+    const keys = [financeHideKey("spend"), financeHideKey("purchase")];
+    const hidden = keys.some((key) => editingRole.permissions.includes(key));
+    const rest = editingRole.permissions.filter((entry) => !keys.includes(entry));
+    setEditingRole({ ...editingRole, permissions: hidden ? rest : [...rest, keys[0]] });
   };
 
   const toggleTab = () => {
@@ -574,6 +597,25 @@ export default function UtilityPage() {
                         </fieldset>
                       )}
 
+                      {(module.id === "report" || module.id === "profit") && (
+                        <p className="mt-3 border-t border-border/60 pt-3 text-[11px] leading-4 text-muted-foreground">
+                          View membuka halaman {module.id === "report" ? "Report Sellout & Report Profit" : "Analytics & Profit"}. Input, Edit, Delete mengatur Modal disetor di {module.id === "report" ? "Report Profit" : "Analytics & Profit"} (tambah, ubah, hapus). Angka laporan dihitung dari transaksi, jadi tidak bisa diubah dari sini.
+                        </p>
+                      )}
+
+                      {module.id === "daily-spend" && (
+                        <fieldset className="mt-3 border-t border-border/60 pt-3">
+                          <legend className="sr-only">Daily Spend yang terlihat</legend>
+                          <label className="flex cursor-pointer items-start gap-1.5 text-xs font-semibold text-foreground">
+                            <input type="checkbox" checked={spendAll()} onChange={toggleSpendScope} className="mt-0.5 size-3.5 rounded border-border text-primary focus:ring-primary" />
+                            Lihat total &amp; input Backoffice
+                          </label>
+                          <p className="mt-2 text-[11px] leading-4 text-muted-foreground">
+                            Tidak dicentang (bawaan Penjualan): hanya melihat input penjual di tokonya, tanpa total. Di Finance Store, Spend dan Remainder juga disembunyikan.
+                          </p>
+                        </fieldset>
+                      )}
+
                       {module.id === "finance-store" && (
                         <fieldset className="mt-3 border-t border-border/60 pt-3">
                           <legend className="sr-only">Angka Finance Store yang terlihat</legend>
@@ -583,8 +625,8 @@ export default function UtilityPage() {
                               <label key={field} className="flex cursor-pointer items-center gap-1.5 text-xs text-muted-foreground">
                                 <input
                                   type="checkbox"
-                                  checked={!editingRole.permissions.includes(financeHideKey(field))}
-                                  onChange={() => toggleFinanceField(financeHideKey(field))}
+                                  checked={!editingRole.permissions.includes(financeHideKey(field)) && !(field === "spend" && editingRole.permissions.includes(financeHideKey("purchase")))}
+                                  onChange={() => field === "spend" ? toggleFinanceSpend() : toggleFinanceField(financeHideKey(field))}
                                   className="size-3.5 rounded border-border text-primary focus:ring-primary"
                                 />
                                 {label}

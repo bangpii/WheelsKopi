@@ -210,48 +210,50 @@ export default function PaymentsPage() {
           </div>
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-[0_10px_35px_-24px_rgba(0,0,0,0.4)]">
-          <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/25 px-5 py-3.5">
-            <div>
-              <h2 className="text-sm font-semibold text-foreground">Katalog Payment (API/Global)</h2>
-              <p className="text-xs text-muted-foreground">Pilih lalu tambahkan ke data payment. Tetap bisa tambah manual lewat tombol di atas.</p>
+        {can("payment", "input") && (
+          <div className="overflow-hidden rounded-2xl border border-border/60 bg-card/95 shadow-[0_10px_35px_-24px_rgba(0,0,0,0.4)]">
+            <div className="flex items-center justify-between gap-3 border-b border-border/60 bg-muted/25 px-5 py-3.5">
+              <div>
+                <h2 className="text-sm font-semibold text-foreground">Katalog Payment (API/Global)</h2>
+                <p className="text-xs text-muted-foreground">Pilih lalu tambahkan ke data payment. Tetap bisa tambah manual lewat tombol di atas.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="text-xs text-muted-foreground">{filteredCatalog.length} tersedia</span>
+                {filteredCatalog.length > 0 && (
+                  <button type="button" onClick={() => {
+                    const existing = new Set(payments.map((p) => p.name.toLowerCase()));
+                    const toAdd = filteredCatalog.filter((n) => !existing.has(n.toLowerCase())).map((name) => ({
+                      id: Date.now().toString() + Math.random().toString(36).slice(2,7),
+                      name, status: "Aktif" as const, createdAt: new Date().toLocaleString(),
+                      history: ["Diimpor dari katalog API pada " + new Date().toLocaleString()],
+                    }));
+                    if (toAdd.length) setPayments([...payments, ...toAdd]);
+                  }} className="rounded-lg border border-primary/30 bg-primary-soft/40 px-2.5 py-1.5 text-[11px] font-semibold text-primary hover:bg-primary-soft">Tambah semua</button>
+                )}
+              </div>
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs text-muted-foreground">{filteredCatalog.length} tersedia</span>
-              {filteredCatalog.length > 0 && (
-                <button type="button" onClick={() => {
-                  const existing = new Set(payments.map((p) => p.name.toLowerCase()));
-                  const toAdd = filteredCatalog.filter((n) => !existing.has(n.toLowerCase())).map((name) => ({
-                    id: Date.now().toString() + Math.random().toString(36).slice(2,7),
-                    name, status: "Aktif" as const, createdAt: new Date().toLocaleString(),
-                    history: ["Diimpor dari katalog API pada " + new Date().toLocaleString()],
-                  }));
-                  if (toAdd.length) setPayments([...payments, ...toAdd]);
-                }} className="rounded-lg border border-primary/30 bg-primary-soft/40 px-2.5 py-1.5 text-[11px] font-semibold text-primary hover:bg-primary-soft">Tambah semua</button>
-              )}
+            <div className="max-h-72 overflow-auto p-4">
+              {catalogError && <p className="mb-3 text-xs text-red-600">{catalogError}</p>}
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+                {filteredCatalog.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => addFromCatalog(name)}
+                    className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-left text-sm hover:border-primary/40 hover:bg-primary-soft/30"
+                  >
+                    <span className="truncate">{name}</span>
+                    <Plus className="size-3.5 shrink-0 text-primary" />
+                  </button>
+                ))}
+                {!catalogLoading && filteredCatalog.length === 0 && (
+                  <p className="text-sm text-muted-foreground">Semua katalog sudah ditambahkan / tidak ada hasil.</p>
+                )}
+                {catalogLoading && <p className="text-sm text-muted-foreground">Memuat katalog...</p>}
+              </div>
             </div>
           </div>
-          <div className="max-h-72 overflow-auto p-4">
-            {catalogError && <p className="mb-3 text-xs text-red-600">{catalogError}</p>}
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-              {filteredCatalog.map((name) => (
-                <button
-                  key={name}
-                  type="button"
-                  onClick={() => addFromCatalog(name)}
-                  className="flex items-center justify-between gap-2 rounded-lg border border-border bg-background px-3 py-2 text-left text-sm hover:border-primary/40 hover:bg-primary-soft/30"
-                >
-                  <span className="truncate">{name}</span>
-                  <Plus className="size-3.5 shrink-0 text-primary" />
-                </button>
-              ))}
-              {!catalogLoading && filteredCatalog.length === 0 && (
-                <p className="text-sm text-muted-foreground">Semua katalog sudah ditambahkan / tidak ada hasil.</p>
-              )}
-              {catalogLoading && <p className="text-sm text-muted-foreground">Memuat katalog...</p>}
-            </div>
-          </div>
-        </div>
+        )}
       </div>
 
       {/* MODAL CREATE / EDIT */}

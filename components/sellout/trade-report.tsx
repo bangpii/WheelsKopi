@@ -5,7 +5,8 @@ import { useState } from "react";
 import { Plus, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { fetchJson } from "@/lib/api";
-import { accountOf, SALES_ACCOUNTS } from "@/lib/sales-account";
+import { accountOf } from "@/lib/sales-account";
+import { accountGroups, accountLabel, usePosSettings } from "@/lib/pos";
 import { TradePhotos } from "@/components/sellout/trade-photos";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
@@ -145,14 +146,22 @@ export function TradeReport({ view }: { view: "available" | "sold" }) {
   const [picked, setPicked] = useState(todayInputDate);
   const prefix = mode === "semua" ? "" : picked.slice(0, mode === "hari" ? 10 : mode === "bulan" ? 7 : 4);
   const inPeriod = (date?: string) => !prefix || !!date?.startsWith(prefix);
-  const accountFor = (row: TradeRecord) => (row.productId ? accountOf(products.find((p) => p.id === row.productId)) : "-");
-  const filtered = records.filter(
+  usePosSettings();
+  const accountFor = (row: TradeRecord) => (row.productId ? accountLabel(accountOf(products.find((p) => p.id === row.productId)), row.store) : "-");
+  const accountNames = accountGroups(Array.from(new Set(records.map((row) => row.store)))).map((group) => group.label);
+  // Semua baris sesuai cabang + periode, sebelum filter akun (dipakai juga untuk angka di tombol akun).
+  const scoped = records.filter(
     (row) =>
       row.status === (sold ? "Sold" : "Available") &&
       (!branch || row.store === branch) &&
-      (!account || accountFor(row) === account) &&
       (inPeriod(row.date) || (!!row.salePrice && inPeriod(row.soldDate))),
   );
+  const activeAccount = accountNames.includes(account) ? account : "";
+  const filtered = activeAccount ? scoped.filter((row) => accountFor(row) === activeAccount) : scoped;
+  // Rumus sama dengan "Total Keseluruhan": uang pelanggan (tanggal tukar) + hasil jual bekas (tanggal laku).
+  const moneyOf = (row: TradeRecord) =>
+    (inPeriod(row.date) && row.fullPrice ? row.fullPrice - row.price + extrasTotal(row.extras) : 0) +
+    (inPeriod(row.soldDate) ? (row.salePrice ?? 0) : 0);
 
   const { page: currentPage, rows: pagedRecords } = paginateRows(filtered, page, PAGE_SIZE);
 
@@ -213,10 +222,12 @@ export function TradeReport({ view }: { view: "available" | "sold" }) {
               ))}
             </select>
           )}
-          <select value={account} onChange={(e) => { setAccount(e.target.value); setPage(1); }} className="field-select w-full sm:ml-auto sm:w-56" aria-label="Akun">
-            <option value="">Semua Akun</option>
-            {SALES_ACCOUNTS.map((name) => <option key={name}>{name}</option>)}
-          </select>
+          {!sold && (
+            <select value={account} onChange={(e) => { setAccount(e.target.value); setPage(1); }} className="field-select w-full sm:ml-auto sm:w-56" aria-label="Akun">
+              <option value="">Semua Akun</option>
+              {accountNames.map((name) => <option key={name}>{name}</option>)}
+            </select>
+          )}
           {showBranchFilter && (
             <select value={branch} onChange={(e) => { setBranch(e.target.value); setPage(1); }} className="field-select w-full sm:w-56" aria-label="Toko">
               <option value="">Semua Cabang</option>
@@ -224,6 +235,29 @@ export function TradeReport({ view }: { view: "available" | "sold" }) {
             </select>
           )}
         </div>
+
+        {sold && (
+          <div className="grid grid-cols-2 gap-2 lg:grid-cols-5" role="group" aria-label="Filter akun">
+            {["", ...accountNames].map((name) => {
+              const rows = name ? scoped.filter((row) => accountFor(row) === name) : scoped;
+              const active = activeAccount === name;
+              return (
+                <button
+                  key={name || "semua"}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => { setAccount(name); setPage(1); }}
+                  className={`rounded-xl border px-4 py-3 text-left transition-colors ${active ? "border-primary bg-primary text-primary-foreground" : "border-border bg-card hover:bg-muted/60"}`}
+                >
+                  <span className="block text-sm font-semibold">{name || "Semua Akun"}</span>
+                  <span className="mt-0.5 block text-xs tabular-nums opacity-80">
+                    {rupiah.format(rows.reduce((sum, row) => sum + moneyOf(row), 0))} · {rows.length} transaksi
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">

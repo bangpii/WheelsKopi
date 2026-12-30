@@ -9,13 +9,13 @@ import { useData } from "@/lib/context/data-context";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useIsAdministrator } from "@/lib/permissions";
 import { usePosSettings, type PosSetting } from "@/lib/pos";
-import { SALES_ACCOUNTS } from "@/lib/sales-account";
+import { DEFAULT_REKENING } from "@/lib/sales-account";
 
 const PAGE_SIZE = 8;
 const thClass = "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
 const tdClass = "border-b border-border/70 px-4 py-3 text-sm";
 const field = "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50";
-const EMPTY = { brand: "", accountMain: "", accountVelg: "" };
+const EMPTY = { brand: "", accountBan: "", accountVelg: "", accountNonVelg: "" };
 
 function EditModal({ store, setting, onSaved, onClose }: { store: string; setting?: PosSetting; onSaved: () => Promise<void>; onClose: () => void }) {
   const [form, setForm] = useState({ ...EMPTY, ...setting });
@@ -52,9 +52,10 @@ function EditModal({ store, setting, onSaved, onClose }: { store: string; settin
         </div>
         <form onSubmit={save} className="space-y-4">
           {input("brand", "Nama Stock Owner", "BanPindo, Onliest")}
-          <div className="grid gap-3 sm:grid-cols-2">
-            {input("accountMain", "Rekening Ban & Non Velg", SALES_ACCOUNTS[0])}
-            {input("accountVelg", "Rekening Velg", SALES_ACCOUNTS[1])}
+          <div className="grid gap-3 sm:grid-cols-3">
+            {input("accountBan", "Rekening Ban", DEFAULT_REKENING.ban)}
+            {input("accountVelg", "Rekening Velg", DEFAULT_REKENING.velg)}
+            {input("accountNonVelg", "Rekening Non Velg", DEFAULT_REKENING.nonvelg)}
           </div>
           {error && <p role="alert" className="rounded-xl bg-danger-soft px-3 py-2 text-sm text-danger">{error}</p>}
           <div className="flex justify-end gap-2">
@@ -84,7 +85,7 @@ export default function PosTokoPage() {
         <header>
           <p className="font-mono text-[11px] uppercase tracking-[0.28em] text-primary">Master Management</p>
           <h1 className="font-display mt-2 text-2xl font-semibold tracking-tight sm:text-3xl">Stock Owner &amp; Rekening Toko</h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Atur nama per toko. Velg masuk rekening Velg, Ban dan Non Velg masuk rekening utama. Pilihan Stock Owner di PO dibuat otomatis dari nama ini.</p>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Atur nama per toko. Penjualan Ban, Velg, dan Non Velg masuk ke rekeningnya masing-masing; jasa dan barang Sorted tetap Sorted. Pilihan Stock Owner di PO dibuat otomatis dari nama ini.</p>
         </header>
 
         {!isAdministrator ? (
@@ -102,19 +103,20 @@ export default function PosTokoPage() {
               <table className="w-full min-w-[900px]">
                 <thead className="bg-muted/50">
                   <tr>
-                    {["Toko", "Stock Owner", "Rekening Ban & Non Velg", "Rekening Velg", "Aksi"].map((label) => <th key={label} className={thClass}>{label}</th>)}
+                    {["Toko", "Stock Owner", "Rekening Ban", "Rekening Velg", "Rekening Non Velg", "Aksi"].map((label) => <th key={label} className={thClass}>{label}</th>)}
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.length === 0 && <tr><td colSpan={5} className="px-4 py-14 text-center text-sm text-muted-foreground">Toko tidak ditemukan.</td></tr>}
+                  {rows.length === 0 && <tr><td colSpan={6} className="px-4 py-14 text-center text-sm text-muted-foreground">Toko tidak ditemukan.</td></tr>}
                   {rows.map((store) => {
                     const row = settingOf(store.storeName);
                     return (
                       <tr key={store.id} className="hover:bg-muted/30">
                         <td className={`${tdClass} whitespace-nowrap font-medium`}>{store.storeName}</td>
                         <td className={tdClass}>{row?.brand || <span className="text-muted-foreground">Belum diatur</span>}</td>
-                        <td className={tdClass}>{row?.accountMain || SALES_ACCOUNTS[0]}</td>
-                        <td className={tdClass}>{row?.accountVelg || SALES_ACCOUNTS[1]}</td>
+                        <td className={tdClass}>{row?.accountBan || DEFAULT_REKENING.ban}</td>
+                        <td className={tdClass}>{row?.accountVelg || DEFAULT_REKENING.velg}</td>
+                        <td className={tdClass}>{row?.accountNonVelg || DEFAULT_REKENING.nonvelg}</td>
                         <td className={tdClass}>
                           <button type="button" onClick={() => setEditing(store.storeName)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-1.5 text-xs font-semibold hover:bg-muted">
                             <Pencil className="size-3.5" />Atur

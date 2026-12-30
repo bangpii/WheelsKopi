@@ -246,6 +246,13 @@ func (h *Handler) handleUpdateDailySpend(w http.ResponseWriter, r *http.Request)
 	}
 	ctx := r.Context()
 	id := chi.URLParam(r, "id")
+	if visible, err := h.spendVisible(ctx, pool, claim, id); err != nil {
+		writeSpendError(w, err)
+		return
+	} else if !visible {
+		writeSpendError(w, pgx.ErrNoRows)
+		return
+	}
 	storeID, err := storeOfSpend(ctx, pool, id)
 	if err != nil {
 		writeSpendError(w, err)
@@ -343,6 +350,14 @@ func (h *Handler) handleDeleteDailySpend(w http.ResponseWriter, r *http.Request)
 	}
 	ctx := r.Context()
 	id := chi.URLParam(r, "id")
+	claim, _ := claims(r)
+	if visible, err := h.spendVisible(ctx, pool, claim, id); err != nil {
+		writeSpendError(w, err)
+		return
+	} else if !visible {
+		writeSpendError(w, pgx.ErrNoRows)
+		return
+	}
 	storeID, err := storeOfSpend(ctx, pool, id)
 	if err != nil {
 		writeSpendError(w, err)

@@ -31,6 +31,8 @@ import {
 } from "@/lib/finance-store";
 import { parseDisplayDate } from "@/lib/display-date";
 import { upsertFinanceLedger } from "@/lib/integration";
+import { purchaseEntries, withPurchaseSpend } from "@/lib/purchase-spend";
+import { POS_KEYS, posLabel, usePosSettings } from "@/lib/pos";
 import {
   displayDate,
   todayInputDate,
@@ -54,6 +56,10 @@ interface LedgerFormEntry {
   description: string;
   amount: string;
   source: string;
+  manual?: boolean;
+  pos?: FinanceLedgerEntry["pos"];
+  item?: string;
+  qty?: number | string;
 }
 
 interface FinanceForm {
@@ -75,6 +81,8 @@ const createDefaultForm = (defaultStore: string, firstType: FinanceLedgerType): 
     {
       ...createLedgerEntry(firstType),
       amount: "0",
+      manual: true,
+      pos: undefined,
     },
   ],
 });
@@ -92,6 +100,7 @@ function formToLedger(entries: LedgerFormEntry[]): FinanceLedgerEntry[] {
       entry.description.trim() || LEDGER_TYPE_LABEL[entry.type],
     amount: formAmount(entry),
     source: entry.source.trim(),
+    ...(entry.pos ? { pos: entry.pos, item: entry.item?.trim(), qty: Number(entry.qty) || 1 } : {}),
   }));
 }
 
@@ -99,11 +108,27 @@ const ledgerTypes = Object.keys(LEDGER_TYPE_LABEL) as FinanceLedgerType[];
 const FINANCE_FIELD_NAMES: string[] = FINANCE_FIELDS.map(([field]) => field);
 
 export default function FinanceStorePage() {
-  const { financeStores: records, setFinanceStores: update } = useData();
+  const { financeStores: stored, setFinanceStores: update, purchaseOrders, products } = useData();
+  usePosSettings();
+  const itemsOf = (pos?: LedgerFormEntry["pos"]) => [
+    ...new Set(
+      products
+        .filter((p) => {
+          if (p.kategoriUtama === "Ban") return pos === "ban";
+          if (p.kategoriUtama === "Sorted") return pos === "sorted";
+          const velg = p.subKategori?.trim().toLowerCase() === "velg";
+          return pos === (velg ? "velg" : "nonvelg");
+        })
+        .map((p) => [p.namaBarang, p.ukuran].filter(Boolean).join(" ")),
+    ),
+  ];
+  // Tampilan memakai angka PO terbaru; yang ditulis balik tetap data tersimpan (`stored`).
+  const records = useMemo(() => withPurchaseSpend(stored, purchaseOrders), [stored, purchaseOrders]);
   const { storeNames, pickStore } = useFormStores();
   const can = useCan();
   const { show, showType } = useFinanceVisibility();
-  const visibleTypes = ledgerTypes.filter(showType);
+  // Purchase datang otomatis dari PO, tidak diinput manual.
+  const visibleTypes = ledgerTypes.filter((type) => type !== "purchase" && showType(type));
   const newEntryType: FinanceLedgerType = visibleTypes[0] ?? "payment";
   const [store, setStore] = useState("Semua Store");
   const branchOptions = useBranchOptions();
@@ -148,12 +173,11 @@ export default function FinanceStorePage() {
     },
   );
 
-  const formTotals = ledgerTotals(
-    form.ledger.map((entry) => ({
-      ...entry,
-      amount: formAmount(entry),
-    })),
-  );
+  const formOrders = purchaseEntries(purchaseOrders, form.store, form.date);
+  const formTotals = ledgerTotals([
+    ...formToLedger(form.ledger.filter((entry) => entry.type !== "purchase")),
+    ...formOrders,
+  ]);
 
   const openCreate = () => {
     setEditing(null);
@@ -169,7 +193,7 @@ export default function FinanceStorePage() {
     startEdit({
       store: row.store,
       date: parseDisplayDate(row.date),
-      ledger: ledgerFromRecord(row).map((entry) => ({
+      ledger: ledgerFromRecord(row).filter((entry) => entry.type !== "purchase").map((entry) => ({
         ...entry,
         amount: String(entry.amount),
       })),
@@ -195,7 +219,7 @@ export default function FinanceStorePage() {
       ...current,
       ledger: [
         ...current.ledger,
-        { ...createLedgerEntry(newEntryType), amount: "0" },
+        { ...createLedgerEntry(newEntryType), amount: "0", manual: true },
       ],
     }));
   };
@@ -229,13 +253,30 @@ export default function FinanceStorePage() {
         return;
       }
 
+      // Input manual wajib lengkap; baris otomatis tidak diminta.
+      if (entry.manual || entry.pos) {
+        if (!entry.pos) {
+          setError(`Kategori rincian ${index + 1} wajib dipilih.`);
+          return;
+        }
+        if (!entry.item?.trim()) {
+          setError(`Barang rincian ${index + 1} wajib diisi.`);
+          return;
+        }
+        if (!(Number(entry.qty) > 0)) {
+          setError(`Qty rincian ${index + 1} wajib diisi.`);
+          return;
+        }
+      }
+
       if (entry.type !== "adjustment" && amount < 0) {
         setError(`Nominal rincian ${index + 1} tidak boleh negatif.`);
         return;
       }
     }
 
-    const ledger = formToLedger(form.ledger);
+    const manual = formToLedger(form.ledger).filter((entry) => entry.type !== "purchase");
+    const ledger = [...manual, ...formOrders];
     const recordTotals = ledgerTotals(ledger);
     const details = ledger
       .map((entry) => entry.description)
@@ -272,10 +313,10 @@ export default function FinanceStorePage() {
 
     update(
       editing
-        ? records.map((row) => (row.id === editing.id ? record : row))
+        ? stored.map((row) => (row.id === editing.id ? record : row))
         : sameDay
-          ? upsertFinanceLedger(records, { store: form.store, date: record.date, entries: ledger })
-          : [record, ...records],
+          ? upsertFinanceLedger(stored, { store: form.store, date: record.date, entries: manual })
+          : [record, ...stored],
     );
     discardDraft();
     setIsOpen(false);
@@ -304,7 +345,7 @@ export default function FinanceStorePage() {
     };
 
     update(
-      records.map((item) => (item.id === row.id ? closedRecord : item)),
+      stored.map((item) => (item.id === row.id ? closedRecord : item)),
     );
 
     if (detail?.id === row.id) setDetail(closedRecord);
@@ -328,7 +369,7 @@ export default function FinanceStorePage() {
               Finance Store
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Pilih toko dan tanggal untuk melihat payment diterima, purchase,
+              Pilih toko dan tanggal untuk melihat payment diterima,
               sales, spend, dan remainder (sisa uang toko). Rincian transaksi
               disimpan sebagai ledger, lalu dikunci saat hari ditutup.
             </p>
@@ -380,7 +421,7 @@ export default function FinanceStorePage() {
           </p>
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {[
             {
               field: "payment" as FinanceField,
@@ -388,13 +429,6 @@ export default function FinanceStorePage() {
               value: totals.payments,
               icon: Wallet,
               tone: "primary",
-            },
-            {
-              field: "purchase" as FinanceField,
-              label: "Purchase",
-              value: totals.purchases,
-              icon: Building2,
-              tone: "warning",
             },
             {
               field: "sales" as FinanceField,
@@ -406,7 +440,7 @@ export default function FinanceStorePage() {
             {
               field: "spend" as FinanceField,
               label: "Spend",
-              value: totals.spends,
+              value: totals.spends + totals.purchases,
               icon: Wallet,
               tone: "danger",
             },
@@ -454,7 +488,6 @@ export default function FinanceStorePage() {
                   <th className={thClass}>Store</th>
                   <th className={thClass}>Date</th>
                   {show("payment") && <th className={`${thClass} text-right`}>Payment</th>}
-                  {show("purchase") && <th className={`${thClass} text-right`}>Purchase</th>}
                   {show("sales") && <th className={`${thClass} text-right`}>Sales</th>}
                   {show("spend") && <th className={`${thClass} text-right`}>Spend</th>}
                   {show("remainder") && <th className={`${thClass} text-right`}>Remainder</th>}
@@ -482,14 +515,11 @@ export default function FinanceStorePage() {
                       {show("payment") && <td className={`${tdClass} text-right font-mono`}>
                         {rupiah.format(row.payments)}
                       </td>}
-                      {show("purchase") && <td className={`${tdClass} text-right font-mono`}>
-                        {rupiah.format(row.purchases)}
-                      </td>}
                       {show("sales") && <td className={`${tdClass} text-right font-mono`}>
                         {rupiah.format(row.sales)}
                       </td>}
                       {show("spend") && <td className={`${tdClass} text-right font-mono`}>
-                        {rupiah.format(row.spends)}
+                        {rupiah.format(row.spends + row.purchases)}
                       </td>}
                       {show("remainder") && <td
                         className={`${tdClass} text-right font-mono font-semibold`}
@@ -631,7 +661,7 @@ export default function FinanceStorePage() {
                   <div>
                     <p className="text-sm font-semibold">Rincian Transaksi</p>
                     <p className="text-xs text-muted-foreground">
-                      Total payment, purchase, sales, spend, dan remainder
+                      Total payment, sales, spend (termasuk pembayaran supplier), dan remainder
                       dihitung otomatis dari ledger.
                     </p>
                   </div>
@@ -654,15 +684,18 @@ export default function FinanceStorePage() {
                       <p className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">
                         Baris {index + 1}
                       </p>
-                      <button
-                        type="button"
-                        onClick={() => removeLedgerEntry(entry.id)}
-                        disabled={visibleEntries.length === 1}
-                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-danger-soft hover:text-danger disabled:opacity-30"
-                        title="Hapus baris"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
+                      {/* Baris yang sudah tersimpan hanya bisa dibuang dengan izin Delete. */}
+                      {(!editing || can("finance-store", "delete")) && (
+                        <button
+                          type="button"
+                          onClick={() => removeLedgerEntry(entry.id)}
+                          disabled={visibleEntries.length === 1}
+                          className="rounded-lg p-1.5 text-muted-foreground hover:bg-danger-soft hover:text-danger disabled:opacity-30"
+                          title="Hapus baris"
+                        >
+                          <Trash2 className="size-4" />
+                        </button>
+                      )}
                     </div>
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <label className="space-y-1 text-xs">
@@ -699,6 +732,54 @@ export default function FinanceStorePage() {
                           className={fieldClass}
                         />
                       </label>
+                      {(entry.manual || entry.pos) && (
+                        <>
+                          <label className="space-y-1 text-xs">
+                            <span className="font-medium">Kategori</span>
+                            <select
+                              value={entry.pos ?? ""}
+                              onChange={(event) =>
+                                updateLedgerEntry(entry.id, {
+                                  pos: (event.target.value || undefined) as LedgerFormEntry["pos"],
+                                  item: "",
+                                })
+                              }
+                              className={fieldClass}
+                            >
+                              <option value="">Pilih kategori</option>
+                              {POS_KEYS.map((key) => (
+                                <option key={key} value={key}>{posLabel(key, form.store)}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <div className="grid grid-cols-[1fr_5rem] gap-3">
+                            <label className="space-y-1 text-xs">
+                              <span className="font-medium">Barang</span>
+                              <input
+                                list={`barang-${entry.id}`}
+                                value={entry.item ?? ""}
+                                disabled={!entry.pos}
+                                onChange={(event) => updateLedgerEntry(entry.id, { item: event.target.value })}
+                                placeholder={entry.pos ? "Pilih atau ketik barang" : "Pilih kategori dulu"}
+                                className={fieldClass}
+                              />
+                              <datalist id={`barang-${entry.id}`}>
+                                {itemsOf(entry.pos).map((name) => <option key={name} value={name} />)}
+                              </datalist>
+                            </label>
+                            <label className="space-y-1 text-xs">
+                              <span className="font-medium">Qty</span>
+                              <input
+                                type="number"
+                                min={1}
+                                value={entry.qty ?? ""}
+                                onChange={(event) => updateLedgerEntry(entry.id, { qty: event.target.value })}
+                                className={fieldClass}
+                              />
+                            </label>
+                          </div>
+                        </>
+                      )}
                       <label className="space-y-1 text-xs">
                         <span className="font-medium">Ref</span>
                         <input
@@ -743,12 +824,11 @@ export default function FinanceStorePage() {
                 ))}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/40 p-3 text-xs sm:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 rounded-xl border border-border bg-muted/40 p-3 text-xs sm:grid-cols-4">
                 {[
                   ["payment", "Payment", formTotals.payments] as const,
-                  ["purchase", "Purchase", formTotals.purchases] as const,
                   ["sales", "Sales", formTotals.sales] as const,
-                  ["spend", "Spend", formTotals.spends] as const,
+                  ["spend", "Spend", formTotals.spends + formTotals.purchases] as const,
                   ["remainder", "Remainder", formTotals.remainder] as const,
                 ].filter(([field]) => show(field)).map(([, label, value]) => (
                   <div key={String(label)}>
@@ -806,9 +886,8 @@ export default function FinanceStorePage() {
                 ["Store", detail.store],
                 ["Date", displayDate(detail.date)],
                 ["Payment", rupiah.format(detail.payments)],
-                ["Purchase", rupiah.format(detail.purchases)],
                 ["Sales", rupiah.format(detail.sales)],
-                ["Spend", rupiah.format(detail.spends)],
+                ["Spend", rupiah.format(detail.spends + detail.purchases)],
                 ["Remainder", rupiah.format(detail.remainder)],
                 ["Status", detail.status],
               ].filter(([label]) => {
@@ -847,7 +926,14 @@ export default function FinanceStorePage() {
                           {entry.ref || "-"}
                           {entry.source ? ` · ${entry.source}` : ""}
                         </td>
-                        <td className="px-3 py-2">{entry.description}</td>
+                        <td className="px-3 py-2">
+                          {entry.pos && (
+                            <p className="font-semibold">
+                              {posLabel(entry.pos, detail.store)} · {entry.item} × {entry.qty}
+                            </p>
+                          )}
+                          {entry.description}
+                        </td>
                         <td className="px-3 py-2 text-right font-mono">
                           {rupiah.format(entry.amount)}
                         </td>

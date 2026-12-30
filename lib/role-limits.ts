@@ -25,14 +25,23 @@ export const CATEGORY_CUSTOM_KEY = "kategori_diatur";
 export const categoryKey = (module: LimitModule, category: LimitCategory) => `${module}-${category.toLowerCase()}_kelola`;
 export const isCategoryKey = (key: string) => key === CATEGORY_CUSTOM_KEY || key.endsWith("_kelola");
 
+// Hak lihat Daily Spend. Aturan yang sama di backend/internal/api/spend_scope.go
+export const SPEND_ALL_KEY = "daily-spend-scope_all";
+export const SPEND_OWN_KEY = "daily-spend-scope_penjual";
+
+/** true = lihat total, semua input, dan PO. Bawaan hanya divisi Backoffice. */
+export function seesAllSpend(permissions: string[] | undefined, division: RoleDivision | undefined): boolean {
+  if (permissions?.includes(SPEND_ALL_KEY)) return true;
+  return division === "backoffice" && !permissions?.includes(SPEND_OWN_KEY);
+}
+
 export const FINANCE_FIELDS = [
   ["payment", "Payment"],
-  ["purchase", "Purchase"],
   ["sales", "Sales"],
-  ["spend", "Spend"],
+  ["spend", "Spend (termasuk PO)"],
   ["remainder", "Remainder"],
 ] as const;
-export type FinanceField = (typeof FINANCE_FIELDS)[number][0];
+export type FinanceField = (typeof FINANCE_FIELDS)[number][0] | "purchase";
 export const financeHideKey = (field: FinanceField) => `finance-store-hide_${field}`;
 export const isFinanceHideKey = (key: string) => key.startsWith("finance-store-hide_");
 
@@ -93,10 +102,33 @@ export function useCategoryAccess() {
   return { canAdd, canWrite };
 }
 
+/** Role yang login boleh melihat total Daily Spend? Selama belum dimuat: tidak. */
+export function useSeesAllSpend(): boolean {
+  const { rolePermissions } = useData();
+  const raw = useSyncExternalStore(subscribeSession, readSessionRaw, () => null);
+  const role = raw === null ? undefined : parseSessionRole(raw);
+
+  if (!role) return false;
+  if (hasFullAccessRole(role) || isOwnerRole(role)) return true;
+  const entry = rolePermissions.find((item) => item.roleName === role);
+  return !!entry && seesAllSpend(entry.permissions, entry.division);
+}
+
 /** Angka Finance Store yang boleh dilihat role yang login. */
 export function useFinanceVisibility() {
   const permissions = useLimitedPermissions();
-  const show = useCallback((field: FinanceField) => !permissions?.includes(financeHideKey(field)), [permissions]);
+  const seesAll = useSeesAllSpend();
+  const show = useCallback(
+    (field: FinanceField) => {
+      // PO masuk ke Spend, jadi keduanya disembunyikan bersama. Sisa membuka total Spend.
+      if (field === "spend" || field === "purchase") {
+        return seesAll && !permissions?.includes(financeHideKey("spend")) && !permissions?.includes(financeHideKey("purchase"));
+      }
+      if (field === "remainder" && !seesAll) return false;
+      return !permissions?.includes(financeHideKey(field));
+    },
+    [permissions, seesAll],
+  );
   const showType = useCallback(
     (type: FinanceLedgerType) => type === "adjustment" ? show("remainder") : show(type),
     [show],

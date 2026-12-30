@@ -42,6 +42,7 @@ import { ADMIN_ROLE, OWNER_ROLE, SESSION_KEY, STORE_EVENT } from "@/lib/auth";
 import { getAccessToken, getWebSocketUrl, isApiMode } from "@/lib/api";
 import { type SyncSliceName } from "@/lib/api-sync";
 import { useAppStore } from "@/lib/store/app-store";
+import { reloadPosSettings } from "@/lib/pos";
 import { slugifyTenantId } from "@/lib/tenant";
 import { useClientMounted } from "@/lib/use-client-mounted";
 import type {
@@ -1278,7 +1279,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
       }
       ws.onopen = () => {
         // Event yang terlewat selama terputus diambil ulang.
-        if (needsCatchUp) useAppStore.getState().refreshFromEvent("");
+        if (needsCatchUp) {
+          useAppStore.getState().refreshFromEvent("");
+          reloadPosSettings(true).catch(() => {});
+        }
         needsCatchUp = false;
       };
       ws.onmessage = (message) => {
@@ -1292,6 +1296,10 @@ export function DataProvider({ children }: { children: ReactNode }) {
           eventType = "";
         }
         if (eventType === "connected") return;
+        if (eventType === "store-pos") {
+          reloadPosSettings(true).catch(() => {});
+          return;
+        }
         useAppStore.getState().refreshFromEvent(eventType);
       };
       ws.onclose = () => {

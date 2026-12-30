@@ -15,12 +15,10 @@ import {
   applyReceiptToDistribusi,
   findOrderForReceipt,
   formatUP,
-  purchaseFinanceEntry,
   purchaseOrderUP,
   receiptBelongsToOrder,
   removeReceiptFromDistribusi,
   upsertFinanceLedger,
-  replaceFinanceEntriesByRef,
   removeFinanceEntriesByRef,
 } from "@/lib/integration";
 import { parseDisplayDate } from "@/lib/display-date";
@@ -30,7 +28,7 @@ import type { PurchaseOrderDetail } from "@/lib/purchase-data";
 import { closeOnBackdrop } from "@/lib/modal";
 import { useModalDraft } from "@/lib/use-modal-draft";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
-import { autoSettle, BILL_BADGE, billSummary, orderPayments, todayIso, withPayments } from "@/lib/supplier-billing";
+import { BILL_BADGE, billSummary, orderPayments, withPayments } from "@/lib/supplier-billing";
 import { poColumns } from "@/app/purchase-orders/page";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { useCategoryAccess } from "@/lib/role-limits";
@@ -55,7 +53,6 @@ type ReceiptForm = {
   shippingFeePercent: string;
   manualUP: string;
   notes: string;
-  isLunas: boolean;
 };
 
 const emptyForm: ReceiptForm = {
@@ -70,7 +67,6 @@ const emptyForm: ReceiptForm = {
   shippingFeePercent: "",
   manualUP: "",
   notes: "",
-  isLunas: false,
 };
 
 const formatNumberInput = (val: string) => {
@@ -298,7 +294,6 @@ export default function ReceiptPurchaseOrderPage() {
     const poNumber = order?.number ?? "";
     const shippingTotal = Number(order?.shippingFee) || 0;
     const isSelesai = shippingTotal > 0;
-    const isLunas = Boolean(order) && billSummary(order!).status === "Lunas";
     setForm((c) => ({
       ...c,
       poId,
@@ -312,7 +307,6 @@ export default function ReceiptPurchaseOrderPage() {
       manualUP: initialManualUP(order?.manualUP, order),
       date: parseDisplayDate(order?.arrivalDate) || c.date,
       notes: autoNote(isSelesai ? "Completed" : "Pending", c.notes),
-      isLunas,
     }));
   };
 
@@ -331,7 +325,6 @@ export default function ReceiptPurchaseOrderPage() {
       shippingFeePercent: percentInputOf(order, receipt.shippingFee ?? order?.shippingFee ?? 0),
       manualUP: initialManualUP(receipt.manualUP ?? order?.manualUP, order),
       notes: autoNote(receipt.status, receipt.notes),
-      isLunas: Boolean(order) && billSummary(order!).status === "Lunas",
     });
     setError("");
     setIsOpen(true);
@@ -405,12 +398,8 @@ export default function ReceiptPurchaseOrderPage() {
       notes: finalNotes,
     };
 
-    // Status bayar: centang "Lunas" melunasi sisa tagihan; cicilan tetap tersimpan.
-    const wasLunas = billSummary(order).status === "Lunas";
-    const payments = form.isLunas === wasLunas
-      ? orderPayments(order)
-      : autoSettle(receivedOrder, orderPayments(order), "receipt", form.isLunas, todayIso());
-    const updatedOrder = withPayments(receivedOrder, payments);
+    // Status bayar hanya berubah lewat pembayaran di Menu Supplier.
+    const updatedOrder = withPayments(receivedOrder, orderPayments(order));
 
     const previousReceipt = editingId ? receipts.find((item) => item.id === editingId) : undefined;
 
@@ -438,9 +427,6 @@ export default function ReceiptPurchaseOrderPage() {
         const withStock = applyPurchaseOrderToStock(c, { ...updatedOrder, received: false });
         return applyReceiptToDistribusi(withStock, updatedOrder, receipt);
       });
-      setFinanceStores((c) =>
-        replaceFinanceEntriesByRef(c, { store: updatedOrder.deliverTo, date: updatedOrder.date, ref: updatedOrder.number, type: "purchase", entries: [purchaseFinanceEntry(updatedOrder)] }),
-      );
     } else {
       // Pending/draft penerimaan: simpan update ongkir/modal ke PO tanpa proses stok/finance
       setPurchaseOrders((c) => c.map((e) => (e.id === order.id ? updatedOrder : e)));
@@ -448,7 +434,6 @@ export default function ReceiptPurchaseOrderPage() {
       if (finalStatus === "Completed") {
         // Sudah received: sinkron harga/ongkir saja; pastikan finance ledger ada (idempotent by ref).
         setProducts((c) => applyReceiptToDistribusi(c, updatedOrder, receipt));
-        setFinanceStores((c) => replaceFinanceEntriesByRef(c, { store: updatedOrder.deliverTo, date: updatedOrder.date, ref: updatedOrder.number, type: "purchase", entries: [purchaseFinanceEntry(updatedOrder)] }));
       }
 
       if (finalStatus !== "Completed" && editingId && previousReceipt?.status === "Completed" && order.received) {
@@ -644,15 +629,15 @@ export default function ReceiptPurchaseOrderPage() {
                           <button type="button" onClick={() => setViewing(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-foreground" title="View receipt">
                             <Eye className="size-4" />
                           </button>
-                          {can("receipt", "input") && canWrite(linkedOrder?.category) && (
-                            <>
-                              <button type="button" onClick={() => openEdit(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-primary" title="Edit receipt">
-                                <Pencil className="size-4" />
-                              </button>
-                              <button type="button" onClick={() => handleDelete(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-danger" title="Hapus receipt">
-                                <Trash2 className="size-4" />
-                              </button>
-                            </>
+                          {can("receipt", "edit") && canWrite(linkedOrder?.category) && (
+                            <button type="button" onClick={() => openEdit(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-primary" title="Edit receipt">
+                              <Pencil className="size-4" />
+                            </button>
+                          )}
+                          {can("receipt", "delete") && canWrite(linkedOrder?.category) && (
+                            <button type="button" onClick={() => handleDelete(receipt)} className="rounded-lg bg-muted p-2 text-muted-foreground hover:text-danger" title="Hapus receipt">
+                              <Trash2 className="size-4" />
+                            </button>
                           )}
                         </div>
                       </td>
@@ -841,24 +826,10 @@ export default function ReceiptPurchaseOrderPage() {
                             <div><span className="text-muted-foreground">Sisa</span><div className="font-semibold">{money(bill.remaining)}</div></div>
                             <div><span className="text-muted-foreground">Tenggat</span><div className="font-semibold">{bill.due ? new Date(`${bill.due}T00:00:00`).toLocaleDateString("id-ID", { day: "2-digit", month: "short", year: "numeric" }) : "-"}</div></div>
                           </div>
-                          <p className="mt-2 text-[11px] text-muted-foreground">Untuk bayar cicil, buka profil supplier di Menu Supplier.</p>
+                          <p className="mt-2 text-[11px] text-muted-foreground">Bayar cicil atau lunas lewat profil supplier di Menu Supplier.</p>
                         </div>
                       );
                     })()}
-                    <label className="flex items-start gap-3 rounded-xl border border-border bg-background/70 px-3 py-3 text-sm sm:col-span-2">
-                      <input
-                        type="checkbox"
-                        checked={form.isLunas}
-                        onChange={(e) => setForm({ ...form, isLunas: e.target.checked })}
-                        className="mt-0.5 size-4 rounded border-border accent-primary"
-                      />
-                      <div>
-                        <span className="font-medium">Tandai Lunas</span>
-                        <p className="text-[11px] text-muted-foreground">
-                          Centang jika PO ini sudah dibayar lunas. Status bayar PO akan ikut ter-update (lunas + barang sampai = hijau).
-                        </p>
-                      </div>
-                    </label>
                   </div>
                   {derived && (
                     <div className="grid grid-cols-2 gap-2 break-all text-sm sm:grid-cols-4 rounded-lg bg-muted/40 p-3 [&>div]:min-w-0">

@@ -282,7 +282,7 @@ func (h *Handler) handleUpdatePurchaseOrder(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	if supplier := pick(body, "supplier", "supplier_name", "supplier_id"); strings.TrimSpace(supplier) != "" {
+	if supplier := pick(body, "supplier_id", "supplier", "supplier_name"); strings.TrimSpace(supplier) != "" {
 		supplierID, err := ensureSupplier(r.Context(), tx, tenantFor(claim, body), supplier)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
@@ -390,7 +390,7 @@ func (h *Handler) handleUpdateReceipt(w http.ResponseWriter, r *http.Request) {
 	sb.date("receipt_date", body, "receipt_date")
 	sb.meta(body)
 
-	if supplier := pick(body, "supplier", "supplier_name", "supplier_id"); strings.TrimSpace(supplier) != "" {
+	if supplier := pick(body, "supplier_id", "supplier", "supplier_name"); strings.TrimSpace(supplier) != "" {
 		supplierID, err := ensureSupplier(r.Context(), tx, tenantFor(claim, body), supplier)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())

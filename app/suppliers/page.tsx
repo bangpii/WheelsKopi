@@ -491,67 +491,69 @@ export default function SuppliersPage() {
       {/* ================= MODAL CREATE / EDIT ================= */}
       {isModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop" onMouseDown={closeOnBackdrop(() => { preserveDraft(); setIsModalOpen(false); })}>
-          <div className="w-full max-w-lg rounded-2xl p-6 animate-[rise-in_0.3s_ease-out] max-h-[90vh] overflow-y-auto liquid-glass">
-            <div className="mb-6 flex items-center justify-between">
-              <h2 className="text-xl font-bold text-foreground">{editingSupplier ? "Edit Supplier" : "Tambah Supplier Baru"}</h2>
+          <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-3xl animate-[rise-in_0.3s_ease-out] liquid-glass">
+            <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4 sm:px-8 sm:py-5">
+              <div>
+                <h2 className="font-display text-xl font-semibold text-foreground">{editingSupplier ? "Edit Supplier" : "Tambah Supplier Baru"}</h2>
+                <p className="mt-1 text-sm text-muted-foreground">Isi identitas, lalu atur diskon dan tenor.</p>
+              </div>
               <button onClick={() => { discardDraft(); setIsModalOpen(false); }} className="text-muted-foreground hover:text-red-500 transition-colors"><X className="size-6" /></button>
             </div>
 
-            <form onSubmit={handleSave} className="space-y-4">
+            <form onSubmit={handleSave} className="flex min-h-0 flex-1 flex-col">
+              <div className="min-h-0 flex-1 space-y-8 overflow-y-auto px-5 py-6 sm:px-8">
               
-              {/* PILIH TIPE SUPPLIER */}
-              <div>
-                <label className="mb-2 block text-sm font-medium text-foreground">Tipe Supplier</label>
-                <div className="flex gap-4">
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="radio" name="tipe" value="Perorangan" checked={formData.tipe === "Perorangan"} onChange={() => setFormData({...formData, tipe: "Perorangan"})} className="text-primary focus:ring-primary" />
-                    <span className="text-sm text-foreground">Perorangan</span>
-                  </label>
-                  <label className="flex items-center gap-2 cursor-pointer">
-                    <input type="radio" name="tipe" value="Badan Usaha" checked={formData.tipe === "Badan Usaha"} onChange={() => setFormData({...formData, tipe: "Badan Usaha"})} className="text-primary focus:ring-primary" />
-                    <span className="text-sm text-foreground">Badan / Organisasi</span>
-                  </label>
+              <fieldset>
+                <legend className="mb-2 text-sm font-medium text-foreground">Tipe Supplier</legend>
+                <div className="grid grid-cols-2 gap-3">
+                  {(["Perorangan", "Badan Usaha"] as const).map((tipe) => (
+                    <label key={tipe} className={`flex cursor-pointer items-center gap-3 rounded-2xl border px-4 py-3 text-sm font-semibold transition-colors focus-within:ring-2 focus-within:ring-ring ${formData.tipe === tipe ? "border-primary bg-primary-soft text-primary" : "border-border text-muted-foreground hover:bg-muted"}`}>
+                      <input type="radio" name="tipe" className="size-4 accent-primary" checked={formData.tipe === tipe} onChange={() => setFormData({ ...formData, tipe })} />
+                      {tipe === "Perorangan" ? "Perorangan" : "Badan / Organisasi"}
+                    </label>
+                  ))}
                 </div>
-              </div>
+              </fieldset>
 
+              <section className="grid grid-cols-1 gap-x-4 gap-y-5 sm:grid-cols-2">
+                <h3 className="font-display text-base font-semibold sm:col-span-2">Identitas &amp; kontak</h3>
               <div>
                 <label className="mb-2 block text-sm font-medium text-foreground">Nama {formData.tipe === "Perorangan" ? "Lengkap" : "Perusahaan"}</label>
-                <input required type="text" value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder={formData.tipe === "Perorangan" ? "Nama sesuai KTP" : "PT. Maju Jaya"} />
+                <input required type="text" value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} className="field-input h-11 w-full" placeholder={formData.tipe === "Perorangan" ? "Nama sesuai KTP" : "PT. Maju Jaya"} />
               </div>
 
               <div>
                 <label className="mb-2 block text-sm font-medium text-foreground">Contact Person</label>
-                <input required type="text" value={formData.contactPerson} onChange={(e) => setFormData({...formData, contactPerson: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder="Nama PIC..." />
+                <input required type="text" value={formData.contactPerson} onChange={(e) => setFormData({...formData, contactPerson: e.target.value})} className="field-input h-11 w-full" placeholder="Nama PIC..." />
               </div>
 
               <div>
                 <label className="mb-2 block text-sm font-medium text-foreground">Email</label>
-                <input required type="email" value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder="supplier@email.com" />
+                <input required type="email" value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} className="field-input h-11 w-full" placeholder="supplier@email.com" />
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
                 <div>
                   <label className="mb-2 block text-sm font-medium text-foreground">No. Telepon Utama</label>
-                  <input required type="text" value={formData.primaryPhone} onChange={(e) => setFormData({...formData, primaryPhone: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder="0812..." />
+                  <input required type="text" value={formData.primaryPhone} onChange={(e) => setFormData({...formData, primaryPhone: e.target.value})} className="field-input h-11 w-full" placeholder="0812..." />
                 </div>
                 <div>
                   <label className="mb-2 block text-sm font-medium text-foreground">No. Telepon Alternatif</label>
-                  <input type="text" value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-foreground focus:border-primary outline-none" placeholder="021..." />
+                  <input type="text" value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} className="field-input h-11 w-full" placeholder="021..." />
                 </div>
-              </div>
+              </section>
 
-              <div className="border-t border-border pt-4">
-                <p className="mb-1 text-sm font-medium text-foreground">Kategori Supplier, Diskon & Tenor</p>
+              <div className="border-t border-border pt-6">
+                <h3 className="font-display mb-1 text-base font-semibold">Kategori, diskon &amp; tenor</h3>
                 <p className="mb-3 text-xs text-muted-foreground">Dipakai untuk mengisi Purchase Order secara otomatis.</p>
                 <SupplierTermsFields value={formData.terms ?? {}} onChange={(terms) => setFormData((current) => ({ ...current, terms }))} />
               </div>
 
               {/* UPLOAD DOKUMEN (KTP / NPWP) */}
-              <div className="border-t border-border pt-4">
+              <div className="border-t border-border pt-6">
                 <label className="mb-2 block text-sm font-medium text-foreground">
                   Upload {formData.tipe === "Perorangan" ? "No. KTP" : "NPWP Perusahaan"} <span className="font-normal text-muted-foreground">(Opsional)</span>
                 </label>
-                <div className="flex items-center gap-4">
+                <div className="flex flex-wrap items-center gap-4 rounded-2xl border border-dashed border-border p-4">
                   <label className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-border bg-background px-4 py-2 text-sm font-medium hover:bg-muted transition-colors">
                     <Upload className="size-4" /> Pilih File
                     <input
@@ -590,9 +592,10 @@ export default function SuppliersPage() {
                 </div>
               </div>
               
-              <div className="mt-8 flex justify-end gap-3 border-t border-border pt-4">
+              </div>
+              <div className="flex justify-end gap-3 border-t border-border px-5 py-4 sm:px-8">
                 <button type="button" onClick={() => { discardDraft(); setIsModalOpen(false); }} className="rounded-lg px-5 py-2.5 text-sm font-medium text-muted-foreground hover:bg-muted transition-colors">Batal</button>
-                <button type="submit" className="rounded-lg bg-primary px-5 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm">Simpan</button>
+                <button type="submit" className="rounded-xl bg-primary px-7 py-2.5 text-sm font-semibold text-primary-foreground hover:bg-primary/90 transition-colors shadow-sm">{editingSupplier ? "Simpan Perubahan" : "Simpan Supplier"}</button>
               </div>
             </form>
           </div>

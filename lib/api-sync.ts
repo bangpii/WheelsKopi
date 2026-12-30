@@ -18,7 +18,7 @@ import type {
   UserRecord,
 } from "@/lib/master-data";
 import type { PurchaseOrderDetail, PurchaseOrderCategory } from "@/lib/purchase-data";
-import type {
+import type { FinanceLedgerEntry,
   DailySpendItemRecord,
   FinanceStoreDayRecord,
   MovementRecord,
@@ -547,9 +547,36 @@ export function mapDailySpendFromApi(row: RawRecord): DailySpendItemRecord {
   };
 }
 
+// Baris manual (punya meta) dibaca utuh; sisa angka hari itu tetap jadi baris ringkasan.
+function withManualLedger(record: FinanceStoreDayRecord, entries: unknown): FinanceStoreDayRecord {
+  const manual: FinanceLedgerEntry[] = arr(entries)
+    .filter((e) => e.meta)
+    .map((e) => ({
+      ...(e.meta as Pick<FinanceLedgerEntry, "pos" | "item" | "qty">),
+      id: str(e.id),
+      type: str(e.type) as FinanceLedgerEntry["type"],
+      ref: str(e.ref),
+      description: str(e.description),
+      amount: num(e.amount),
+      source: str(e.source),
+    }));
+  if (manual.length === 0) return record;
+  const own = ledgerTotals(manual);
+  const rest = ledgerFromRecord({
+    ...record,
+    details: "",
+    payments: record.payments - own.payments,
+    purchases: record.purchases - own.purchases,
+    sales: record.sales - own.sales,
+    spends: record.spends - own.spends,
+    remainder: record.remainder - own.remainder,
+  });
+  return { ...record, ledger: [...rest, ...manual] };
+}
+
 export function mapFinanceStoreFromApi(row: RawRecord): FinanceStoreDayRecord {
   const statusRaw = str(row.status, "Open");
-  return {
+  return withManualLedger({
     id: str(row.id),
     date: dateSlice(row.day_date ?? row.created_at),
     store: str(row.store_name ?? row.store),
@@ -563,7 +590,7 @@ export function mapFinanceStoreFromApi(row: RawRecord): FinanceStoreDayRecord {
     createdAt: dateSlice(row.created_at),
     closedAt: str(row.closed_at) || undefined,
     closedBy: str(row.closed_by_name) || undefined,
-  };
+  }, row.entries);
 }
 
 /* ------------------------------------------------------------------ */
@@ -897,6 +924,8 @@ export async function loadApiSlices(
 
 const EVENT_SLICES: Record<string, ApiLoadSlice[]> = {
   stores: ["stores"],
+  // Nama rekening dimuat ulang oleh lib/pos, bukan data toko.
+  "store-pos": [],
   users: ["users"],
   roles: ["roles"],
   suppliers: ["suppliers", "products"],
@@ -1146,6 +1175,7 @@ function buildPayload(
         number: po.number,
         category: po.category,
         supplier: po.supplier,
+        supplier_id: po.supplierId || undefined,
         channel: "Distributor",
         deliver_to: po.deliverTo,
         invoice_number: po.invoiceNumber,
@@ -1293,6 +1323,11 @@ function buildPayload(
         adjustments: ledgerTotals(ledgerFromRecord(f)).adjustments,
         remainder: f.remainder,
         status: f.status,
+        entries: ledgerFromRecord(f)
+          .filter((entry) => entry.pos)
+          .map(({ type, ref, description, amount, source, pos, item, qty }) => ({
+            type, ref, description, amount, source, meta: { pos, item, qty },
+          })),
       };
     }
   }

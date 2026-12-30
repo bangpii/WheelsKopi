@@ -1,24 +1,34 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type { DistribusiItem } from "@/lib/distribusi-data";
 import type { SelloutRecord } from "@/lib/transaction-data";
 import { rupiah } from "@/lib/dashboard-data";
-import { OWNER_ROLE } from "@/lib/auth";
-import { useCurrentUser } from "@/lib/use-current-user";
+import { useCan } from "@/lib/permissions";
+import { useClientMounted } from "@/lib/use-client-mounted";
 import { getAccountCapitals, isApiMode, putAccountCapital } from "@/lib/api";
 import { accountGroups, accountLabel, usePosSettings } from "@/lib/pos";
 import { unitCostOf } from "@/lib/report-data";
-import { accountOf, SALES_ACCOUNTS, type SalesAccount } from "@/lib/sales-account";
+import { ACCOUNT_CATEGORY, accountOf, SALES_ACCOUNTS, type SalesAccount } from "@/lib/sales-account";
 
 const MONTHS = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 const CAPITAL_KEY = "wheelskopi_modal_akun";
+// Nama akun tempat modal disimpan di database; dipertahankan agar data lama tetap terbaca.
+const CAPITAL_ACCOUNT: Record<SalesAccount, string> = {
+  ban: "BCA",
+  velg: "CV Koko Wheels (OCBC)",
+  nonvelg: "Non Velg",
+  sorted: "Sorted",
+};
 
 type Totals = { revenue: number; cogs: number };
-type Bucket = Record<SalesAccount, Totals>;
+// Kunci = "Rekening (Kategori)" sesuai toko tiap transaksi.
+type Bucket = Map<string, Totals>;
 
-const emptyBucket = (): Bucket =>
-  Object.fromEntries(SALES_ACCOUNTS.map((name) => [name, { revenue: 0, cogs: 0 }])) as Bucket;
+const addTo = (bucket: Bucket, key: string, revenue: number, cogs: number) => {
+  const current = bucket.get(key) ?? { revenue: 0, cogs: 0 };
+  bucket.set(key, { revenue: current.revenue + revenue, cogs: current.cogs + cogs });
+};
 
 const profitClass = (value: number) => (value < 0 ? "text-danger" : "text-success");
 
@@ -28,7 +38,10 @@ export function AccountSummary({
   store,
   labelStore = store,
   allSellouts,
+  moduleId,
 }: {
+  /** Modul Utility yang mengatur Input/Edit/Delete modal di halaman ini. */
+  moduleId: "report" | "profit";
   /** Diisi bila periode sudah difilter oleh halaman. */
   allSellouts?: SelloutRecord[];
   sellouts: SelloutRecord[];
@@ -37,7 +50,13 @@ export function AccountSummary({
   /** Toko untuk nama rekening. */
   labelStore?: string;
 }) {
-  const isOwner = useCurrentUser()?.role === OWNER_ROLE;
+  const can = useCan();
+  const mounted = useClientMounted();
+  const canInput = mounted && can(moduleId, "input");
+  const canEdit = mounted && can(moduleId, "edit");
+  const canDelete = mounted && can(moduleId, "delete");
+  // Role yang hanya View tidak melihat modal disetor, sama seperti sebelumnya.
+  const showCapital = canInput || canEdit || canDelete;
   usePosSettings();
   const [year, setYear] = useState("Semua");
   const [month, setMonth] = useState("Semua");
@@ -49,7 +68,7 @@ export function AccountSummary({
 
   // Modal disetor disimpan di database (mode static: di browser).
   useEffect(() => {
-    if (!isOwner) return;
+    if (!showCapital) return;
     const load = isApiMode()
       ? getAccountCapitals().then((items) =>
           Object.fromEntries(items.map((i) => [`${i.store}|${i.account}`, i.amount])),
@@ -59,31 +78,30 @@ export function AccountSummary({
         );
     load
       .then(setCapital)
-      .catch(() => setStatus(Object.fromEntries(SALES_ACCOUNTS.map((name) => [`${store}|${name}`, "Gagal memuat modal tersimpan."]))));
-  }, [isOwner, store]);
+      .catch(() => setStatus(Object.fromEntries(SALES_ACCOUNTS.map((name) => [`${store}|${CAPITAL_ACCOUNT[name]}`, "Gagal memuat modal tersimpan."]))));
+  }, [showCapital, store]);
 
-  const saveCapital = async (accounts: SalesAccount[]) => {
-    const [name, ...merged] = accounts;
+  // amount diisi saat Hapus (0); selain itu memakai angka yang diketik.
+  const saveCapital = async (target: SalesAccount, amount?: number) => {
+    const name = CAPITAL_ACCOUNT[target];
     const key = `${store}|${name}`;
-    const value = draft[key];
+    const value = amount ?? draft[key];
     if (value === undefined) return;
     try {
       if (isApiMode()) {
         await putAccountCapital({ store, account: name, amount: value });
-        // Rekening gabungan: modalnya disimpan di satu akun saja.
-        for (const other of merged) await putAccountCapital({ store, account: other, amount: 0 });
       } else {
-        localStorage.setItem(CAPITAL_KEY, JSON.stringify({ ...capital, ...Object.fromEntries(merged.map((other) => [`${store}|${other}`, 0])), [key]: value }));
+        localStorage.setItem(CAPITAL_KEY, JSON.stringify({ ...capital, [key]: value }));
       }
-      setCapital((current) => ({ ...current, ...Object.fromEntries(merged.map((other) => [`${store}|${other}`, 0])), [key]: value }));
+      setCapital((current) => ({ ...current, [key]: value }));
       setDraft((current) => {
         const next = { ...current };
         delete next[key];
         return next;
       });
       setStatus((current) => ({ ...current, [key]: "Tersimpan." }));
-    } catch {
-      setStatus((current) => ({ ...current, [key]: "Gagal menyimpan. Coba lagi." }));
+    } catch (error) {
+      setStatus((current) => ({ ...current, [key]: error instanceof Error ? error.message : "Gagal menyimpan. Coba lagi." }));
     }
   };
 
@@ -91,57 +109,53 @@ export function AccountSummary({
   const summarize = (list: SelloutRecord[]) => {
     const productMap = new Map(products.map((p) => [p.id, p]));
     const months = new Map<string, Bucket>();
-    const lifetime = emptyBucket();
+    const lifetime: Bucket = new Map();
 
     for (const sellout of list) {
       const key = (sellout.dateISO ?? sellout.date).slice(0, 7);
-      const bucket = months.get(key) ?? emptyBucket();
+      const bucket: Bucket = months.get(key) ?? new Map();
       months.set(key, bucket);
 
       const itemBase = sellout.items.reduce((sum, item) => sum + item.qty * item.price, 0);
       const factor = itemBase > 0 ? sellout.total / itemBase : 0;
 
       if (sellout.items.length === 0) {
-        bucket[SALES_ACCOUNTS[0]].revenue += sellout.total;
-        lifetime[SALES_ACCOUNTS[0]].revenue += sellout.total;
+        const label = accountLabel(accountOf(undefined), sellout.store);
+        addTo(bucket, label, sellout.total, 0);
+        addTo(lifetime, label, sellout.total, 0);
         continue;
       }
 
       for (const item of sellout.items) {
         const product = productMap.get(item.productId);
-        const name = accountOf(product, item.kind);
+        const label = accountLabel(accountOf(product, item.kind), sellout.store);
         const revenue = Math.round(item.qty * item.price * factor);
-        const modal = unitCostOf(item, product);
-        const cogs = Math.round(item.qty * modal);
-        for (const target of [bucket[name], lifetime[name]]) {
-          target.revenue += revenue;
-          target.cogs += cogs;
-        }
+        const cogs = Math.round(item.qty * unitCostOf(item, product));
+        addTo(bucket, label, revenue, cogs);
+        addTo(lifetime, label, revenue, cogs);
       }
     }
 
     return { months, lifetime };
   };
-  const { months } = useMemo(() => summarize(sellouts), [sellouts, products]);
-  const { lifetime } = useMemo(() => summarize(allSellouts ?? sellouts), [allSellouts, sellouts, products]);
+  // Tidak di-memo: nama rekening bisa berubah kapan saja secara realtime.
+  const { months } = summarize(sellouts);
+  const { lifetime } = summarize(allSellouts ?? sellouts);
 
   const years = Array.from(new Set(Array.from(months.keys(), (key) => key.slice(0, 4)))).sort().reverse();
-  const groups = accountGroups(labelStore);
+  const stores = labelStore ? [labelStore] : Array.from(new Set((allSellouts ?? sellouts).map((s) => s.store)));
+  const groups = accountGroups(stores);
   const shownGroups = groups.some((g) => g.label === account) ? groups.filter((g) => g.label === account) : groups;
-  // Kartu hanya untuk rekening; Sorted cukup tampil di tabel.
-  const cardGroups = shownGroups.filter((g) => g.accounts.some((name) => name !== SALES_ACCOUNTS[2]));
   const rows = Array.from(months.entries())
     .filter(([key]) => (year === "Semua" || key.startsWith(year)) && (month === "Semua" || key.slice(5, 7) === month))
     .sort(([a], [b]) => b.localeCompare(a));
 
-  const sum = (list: Totals[]) =>
-    list.reduce((acc, t) => ({ revenue: acc.revenue + t.revenue, cogs: acc.cogs + t.cogs }), { revenue: 0, cogs: 0 });
-  const bucketOf = (bucket: Bucket, accounts: SalesAccount[]) => sum(accounts.map((name) => bucket[name]));
-  const totalOf = (accounts: SalesAccount[]) => sum(rows.map(([, bucket]) => bucketOf(bucket, accounts)));
-  const shownAccounts = shownGroups.flatMap((g) => g.accounts);
-  const grand = totalOf(shownAccounts);
-  const velgName = accountLabel(SALES_ACCOUNTS[1], labelStore);
-  const mainName = accountLabel(SALES_ACCOUNTS[0], labelStore);
+  const sum = (list: (Totals | undefined)[]) =>
+    list.reduce<Totals>((acc, t) => ({ revenue: acc.revenue + (t?.revenue ?? 0), cogs: acc.cogs + (t?.cogs ?? 0) }), { revenue: 0, cogs: 0 });
+  const bucketOf = (bucket: Bucket, labels: string[]) => sum(labels.map((label) => bucket.get(label)));
+  const totalOf = (label: string) => sum(rows.map(([, bucket]) => bucket.get(label)));
+  const shownLabels = shownGroups.map((g) => g.label);
+  const grand = sum(shownLabels.map(totalOf));
 
   return (
     <section className="surface space-y-4 p-5 sm:p-6">
@@ -149,7 +163,7 @@ export function AccountSummary({
         <div>
           <h2 className="font-display text-base font-semibold tracking-tight">Omzet & Untung/Rugi per Akun</h2>
           <p className="mt-1 text-xs text-muted-foreground">
-            {velgName === mainName ? `Velg dan barang lain masuk ${mainName}` : `Velg masuk ${velgName}, barang lain masuk ${mainName}`}, barang Sorted dan jasa masuk Sorted. Untung = omzet - Harga Modal (belum dikurangi biaya).
+            Ban, Velg, dan Non Velg masuk rekening masing-masing sesuai pengaturan toko; jasa dan barang Sorted masuk Sorted. Untung = omzet - Harga Modal (belum dikurangi biaya).
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -171,27 +185,31 @@ export function AccountSummary({
       </div>
 
       <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {cardGroups.map(({ label, accounts }) => {
-          const name = accounts[0];
-          const total = totalOf(accounts);
+        {shownGroups.map(({ label, account: target }) => {
+          const total = totalOf(label);
           const profit = total.revenue - total.cogs;
-          const key = `${store}|${name}`;
-          const modal = accounts.reduce((acc, a) => acc + (capital[`${store}|${a}`] ?? 0), 0);
+          const key = `${store}|${CAPITAL_ACCOUNT[target]}`;
+          const modal = capital[key] ?? 0;
           const input = draft[key] ?? modal;
-          const all = sum(accounts.map((a) => lifetime[a]));
+          const all = sum([lifetime.get(label)]);
           const allProfit = all.revenue - all.cogs;
+          // Modal disimpan per kategori: sembunyikan bila kategori ini terbagi ke beberapa rekening.
+          const splitCategory = groups.filter((g) => g.account === target).length > 1;
           return (
-            <div key={name} className="rounded-xl border border-border p-4 text-sm">
+            <div key={label} className="rounded-xl border border-border p-4 text-sm">
               <p className="font-semibold">{label}</p>
               <p className="mt-2 text-muted-foreground">Omzet: {rupiah.format(total.revenue)}</p>
               <p className="text-muted-foreground">HPP: {rupiah.format(total.cogs)}</p>
               <p className={`mt-1 font-semibold ${profitClass(profit)}`}>
                 {profit < 0 ? "Rugi" : "Untung"}: {rupiah.format(Math.abs(profit))}
               </p>
-              {isOwner && (
+              {showCapital && target !== "sorted" && splitCategory && (
+                <p className="mt-3 border-t border-border pt-3 text-xs text-muted-foreground">Rekening {ACCOUNT_CATEGORY[target]} berbeda antar toko. Pilih satu cabang untuk mengisi modal.</p>
+              )}
+              {showCapital && target !== "sorted" && !splitCategory && (modal > 0 || canInput) && (
                 <div className="mt-3 border-t border-border pt-3">
                   <label className="text-xs text-muted-foreground" htmlFor={`modal-${key}`}>
-                    Modal disetor (hanya Owner)
+                    Modal disetor
                   </label>
                   <div className="mt-1 flex gap-2">
                     <input
@@ -199,21 +217,33 @@ export function AccountSummary({
                       type="number"
                       min={0}
                       value={input || ""}
+                      disabled={modal > 0 ? !canEdit : !canInput}
                       onChange={(e) => {
                         setDraft((current) => ({ ...current, [key]: Math.max(0, Number(e.target.value) || 0) }));
                         setStatus((current) => ({ ...current, [key]: "" }));
                       }}
-                      className="w-full rounded-xl border border-border bg-background/70 px-3 py-2 text-sm"
+                      className="w-full rounded-xl border border-border bg-background/70 px-3 py-2 text-sm disabled:opacity-60"
                       placeholder="0"
                     />
-                    <button
-                      type="button"
-                      onClick={() => saveCapital(accounts)}
-                      disabled={draft[key] === undefined}
-                      className="rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
-                    >
-                      Simpan
-                    </button>
+                    {(modal > 0 ? canEdit : canInput) && (
+                      <button
+                        type="button"
+                        onClick={() => saveCapital(target)}
+                        disabled={!draft[key]}
+                        className="rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground disabled:opacity-50"
+                      >
+                        Simpan
+                      </button>
+                    )}
+                    {modal > 0 && canDelete && (
+                      <button
+                        type="button"
+                        onClick={() => { if (confirm(`Hapus modal disetor ${label}?`)) void saveCapital(target, 0); }}
+                        className="rounded-xl border border-border px-3 text-sm font-semibold text-danger hover:bg-danger-soft"
+                      >
+                        Hapus
+                      </button>
+                    )}
                   </div>
                   {status[key] && <p className="mt-1 text-xs text-muted-foreground" role="status">{status[key]}</p>}
                   {modal > 0 && (
@@ -240,12 +270,12 @@ export function AccountSummary({
           </thead>
           <tbody className="divide-y divide-border/70">
             {rows.map(([key, bucket]) => {
-              const total = bucketOf(bucket, shownAccounts);
+              const total = bucketOf(bucket, shownLabels);
               return (
                 <tr key={key}>
                   <td className="px-3 py-2">{MONTHS[Number(key.slice(5, 7)) - 1]} {key.slice(0, 4)}</td>
                   {shownGroups.map((g) => {
-                    const t = bucketOf(bucket, g.accounts);
+                    const t = bucketOf(bucket, [g.label]);
                     return <td key={g.label} className="px-3 py-2 text-right font-mono">{rupiah.format(t.revenue - t.cogs)}</td>;
                   })}
                   <td className="px-3 py-2 text-right font-mono">{rupiah.format(total.revenue)}</td>
@@ -256,7 +286,7 @@ export function AccountSummary({
             <tr className="font-semibold">
               <td className="px-3 py-2">Total</td>
               {shownGroups.map((g) => {
-                const t = totalOf(g.accounts);
+                const t = totalOf(g.label);
                 return <td key={g.label} className="px-3 py-2 text-right font-mono">{rupiah.format(t.revenue - t.cogs)}</td>;
               })}
               <td className="px-3 py-2 text-right font-mono">{rupiah.format(grand.revenue)}</td>

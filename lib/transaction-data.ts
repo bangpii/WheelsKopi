@@ -181,6 +181,10 @@ export interface FinanceLedgerEntry {
   description: string;
   amount: number;
   source: string;
+  /** Hanya input manual: kategori, barang, dan jumlahnya. */
+  pos?: "ban" | "nonvelg" | "velg" | "sorted";
+  item?: string;
+  qty?: number;
 }
 
 export interface FinanceStoreSnapshot {

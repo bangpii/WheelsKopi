@@ -128,5 +128,6 @@ func (h *Handler) handleChangeStockOwner(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 		return
 	}
+	h.broadcast("store-pos", map[string]string{})
 	writeJSON(w, http.StatusOK, map[string]any{"data": name})
 }

@@ -1014,7 +1014,7 @@ function DistribusiContent() {
 
               {/* Tombol Kelola Master Data & Data Receipt PO */}
               <div className="flex flex-wrap items-center gap-2">
-                {can("distribusi", "input") && (
+                {(can("distribusi", "input") || can("distribusi", "edit") || can("distribusi", "delete")) && (
                   <button type="button" onClick={() => setIsMasterDataOpen(true)} className="inline-flex items-center gap-2 rounded-lg border border-border bg-background px-3.5 py-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted">
                     <Settings className="size-3.5" /> Kelola Merek, Tipe, Ring & Kategori
                   </button>
@@ -1349,10 +1349,12 @@ function DistribusiContent() {
             <div className="mb-8 space-y-6">
               <div>
                 <h3 className="mb-3 text-sm font-semibold text-foreground border-b border-border pb-2">Kategori Others</h3>
-                <div className="mb-3 flex gap-2">
-                  <input value={newOtherCategory} onChange={(e) => setNewOtherCategory(e.target.value)} placeholder="Tambah Others (cth: Shock Absorber)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddMasterCategory("Others")} />
-                  <button onClick={() => handleAddMasterCategory("Others")} className="rounded-lg bg-primary px-3 py-2 text-primary-foreground"><Plus className="size-4" /></button>
-                </div>
+                {can("distribusi", "input") && canAddIn("Others") && (
+                  <div className="mb-3 flex gap-2">
+                    <input value={newOtherCategory} onChange={(e) => setNewOtherCategory(e.target.value)} placeholder="Tambah Others (cth: Shock Absorber)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddMasterCategory("Others")} />
+                    <button onClick={() => handleAddMasterCategory("Others")} className="rounded-lg bg-primary px-3 py-2 text-primary-foreground"><Plus className="size-4" /></button>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2">
                   {otherCategories.map((cat, idx) => {
                     const isEditing = editMasterCategoryData?.type === "Others" && editMasterCategoryData?.index === idx;
@@ -1379,10 +1381,12 @@ function DistribusiContent() {
 
               <div>
                 <h3 className="mb-3 text-sm font-semibold text-foreground border-b border-border pb-2">Kategori Sorted</h3>
-                <div className="mb-3 flex gap-2">
-                  <input value={newSortedCategory} onChange={(e) => setNewSortedCategory(e.target.value)} placeholder="Tambah Sorted (cth: Parfum)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddMasterCategory("Sorted")} />
-                  <button onClick={() => handleAddMasterCategory("Sorted")} className="rounded-lg bg-primary px-3 py-2 text-primary-foreground"><Plus className="size-4" /></button>
-                </div>
+                {can("distribusi", "input") && canAddIn("Sorted") && (
+                  <div className="mb-3 flex gap-2">
+                    <input value={newSortedCategory} onChange={(e) => setNewSortedCategory(e.target.value)} placeholder="Tambah Sorted (cth: Parfum)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddMasterCategory("Sorted")} />
+                    <button onClick={() => handleAddMasterCategory("Sorted")} className="rounded-lg bg-primary px-3 py-2 text-primary-foreground"><Plus className="size-4" /></button>
+                  </div>
+                )}
                 <div className="flex flex-wrap gap-2">
                   {sortedCategories.map((cat, idx) => {
                     const isEditing = editMasterCategoryData?.type === "Sorted" && editMasterCategoryData?.index === idx;
@@ -1412,14 +1416,16 @@ function DistribusiContent() {
             <div className="mb-8">
               <h3 className="mb-3 text-sm font-semibold text-foreground border-b border-border pb-2">Merek & Tipe Ban</h3>
               
-              <div className="mb-4 rounded-xl border border-border bg-muted/30 p-4">
-                <h4 className="mb-2 text-xs font-semibold text-foreground">Tambah Merek Baru</h4>
-                <div className="space-y-2">
-                  <input value={newBrand} onChange={(e) => setNewBrand(e.target.value)} placeholder="Nama Merek (cth: Hainsen)" className="w-full rounded-lg border border-border px-3 py-2 text-sm" />
-                  <input value={newBrandType} onChange={(e) => setNewBrandType(e.target.value)} placeholder="Tipe Pertama (cth: Tipe A)" className="w-full rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddBrand()} />
-                  <button onClick={handleAddBrand} className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Tambah Merek & Tipe</button>
+              {can("distribusi", "input") && canAddIn("Ban") && (
+                <div className="mb-4 rounded-xl border border-border bg-muted/30 p-4">
+                  <h4 className="mb-2 text-xs font-semibold text-foreground">Tambah Merek Baru</h4>
+                  <div className="space-y-2">
+                    <input value={newBrand} onChange={(e) => setNewBrand(e.target.value)} placeholder="Nama Merek (cth: Hainsen)" className="w-full rounded-lg border border-border px-3 py-2 text-sm" />
+                    <input value={newBrandType} onChange={(e) => setNewBrandType(e.target.value)} placeholder="Tipe Pertama (cth: Tipe A)" className="w-full rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddBrand()} />
+                    <button onClick={handleAddBrand} className="w-full rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-foreground">Tambah Merek & Tipe</button>
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="space-y-2">
                 {Object.keys(banData).map((brand) => {
@@ -1472,10 +1478,12 @@ function DistribusiContent() {
                             );
                           })}
                           
-                          <div className="flex gap-2 pt-2 border-t border-border/50 mt-2">
-                            <input value={newTypeInput} onChange={(e) => setNewTypeInput(e.target.value)} placeholder="Tambah tipe baru..." className="flex-1 rounded-lg border border-border px-2 py-1.5 text-xs" onKeyDown={(e) => e.key === "Enter" && handleAddTypeToBrand(brand)} />
-                            <button onClick={() => handleAddTypeToBrand(brand)} className="rounded-lg bg-primary px-2.5 py-1.5 text-xs text-primary-foreground"><Plus className="size-3" /></button>
-                          </div>
+                          {can("distribusi", "input") && canAddIn("Ban") && (
+                            <div className="flex gap-2 pt-2 border-t border-border/50 mt-2">
+                              <input value={newTypeInput} onChange={(e) => setNewTypeInput(e.target.value)} placeholder="Tambah tipe baru..." className="flex-1 rounded-lg border border-border px-2 py-1.5 text-xs" onKeyDown={(e) => e.key === "Enter" && handleAddTypeToBrand(brand)} />
+                              <button onClick={() => handleAddTypeToBrand(brand)} className="rounded-lg bg-primary px-2.5 py-1.5 text-xs text-primary-foreground"><Plus className="size-3" /></button>
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>
@@ -1488,10 +1496,12 @@ function DistribusiContent() {
             <div>
               <h3 className="mb-3 text-sm font-semibold text-foreground border-b border-border pb-2">Master Ring</h3>
               
-              <div className="mb-4 flex gap-2">
-                <input value={newRing} onChange={(e) => setNewRing(e.target.value)} placeholder="Tambah Ring (cth: 17)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddRing()} />
-                <button onClick={handleAddRing} className="rounded-lg bg-primary px-3 py-2 text-primary-foreground"><Plus className="size-4" /></button>
-              </div>
+              {can("distribusi", "input") && (
+                <div className="mb-4 flex gap-2">
+                  <input value={newRing} onChange={(e) => setNewRing(e.target.value)} placeholder="Tambah Ring (cth: 17)" className="flex-1 rounded-lg border border-border px-3 py-2 text-sm" onKeyDown={(e) => e.key === "Enter" && handleAddRing()} />
+                  <button onClick={handleAddRing} className="rounded-lg bg-primary px-3 py-2 text-primary-foreground"><Plus className="size-4" /></button>
+                </div>
+              )}
 
               <div className="flex flex-wrap gap-2">
                 {ringData.map((ring, idx) => {

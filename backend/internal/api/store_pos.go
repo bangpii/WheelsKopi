@@ -32,7 +32,10 @@ IF to_regclass('store_pos_settings') IS NULL THEN
 	) AS n(brand, name) ON n.brand = s.brand
 	ON CONFLICT DO NOTHING;
 END IF;
-END $$;`
+END $$;
+-- account_main = rekening Ban. Non Velg punya kolom sendiri, awalnya disalin dari rekening lama.
+ALTER TABLE store_pos_settings ADD COLUMN IF NOT EXISTS account_nonvelg text;
+UPDATE store_pos_settings SET account_nonvelg = account_main WHERE account_nonvelg IS NULL;`
 
 func (h *Handler) mountStorePos(r chi.Router) {
 	r.With(h.deps.Auth.RequireAuth).Get("/store-pos", h.handleListStorePos)
@@ -49,7 +52,7 @@ func (h *Handler) handleListStorePos(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return
 	}
-	rows, err := pool.Query(r.Context(), `SELECT store_key, brand, account_main, account_velg FROM store_pos_settings`)
+	rows, err := pool.Query(r.Context(), `SELECT store_key, brand, account_main, account_velg, COALESCE(account_nonvelg, account_main) FROM store_pos_settings`)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return
@@ -57,12 +60,12 @@ func (h *Handler) handleListStorePos(w http.ResponseWriter, r *http.Request) {
 	defer rows.Close()
 	items := []map[string]string{}
 	for rows.Next() {
-		var key, brand, main, velg string
-		if err := rows.Scan(&key, &brand, &main, &velg); err != nil {
+		var key, brand, ban, velg, nonVelg string
+		if err := rows.Scan(&key, &brand, &ban, &velg, &nonVelg); err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 			return
 		}
-		items = append(items, map[string]string{"store": key, "brand": brand, "accountMain": main, "accountVelg": velg})
+		items = append(items, map[string]string{"store": key, "brand": brand, "accountBan": ban, "accountVelg": velg, "accountNonVelg": nonVelg})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": items})
 }
@@ -75,22 +78,26 @@ func (h *Handler) handleSaveStorePos(w http.ResponseWriter, r *http.Request) {
 	}
 	key := strings.ToLower(strings.TrimSpace(asString(body["store"])))
 	brand := strings.TrimSpace(asString(body["brand"]))
-	main := strings.TrimSpace(asString(body["accountMain"]))
+	ban := strings.TrimSpace(asString(body["accountBan"]))
 	velg := strings.TrimSpace(asString(body["accountVelg"]))
-	if key == "" || len(brand) > 60 || len(main) > 60 || len(velg) > 60 {
+	nonVelg := strings.TrimSpace(asString(body["accountNonVelg"]))
+	if key == "" || len(brand) > 60 || len(ban) > 60 || len(velg) > 60 || len(nonVelg) > 60 {
 		writeError(w, http.StatusBadRequest, "validation_error", "Pilih toko, nama maksimal 60 karakter.")
 		return
 	}
 	pool := h.deps.DB.Pool()
 	_, err = pool.Exec(r.Context(), stockOwnerSQL+";"+storePosSQL)
 	if err == nil {
-		_, err = pool.Exec(r.Context(), `INSERT INTO store_pos_settings (store_key, brand, account_main, account_velg)
-			VALUES ($1, $2, $3, $4) ON CONFLICT (store_key) DO UPDATE SET brand = $2, account_main = $3, account_velg = $4`,
-			key, brand, main, velg)
+		_, err = pool.Exec(r.Context(), `INSERT INTO store_pos_settings (store_key, brand, account_main, account_velg, account_nonvelg)
+			VALUES ($1, $2, $3, $4, $5) ON CONFLICT (store_key)
+			DO UPDATE SET brand = $2, account_main = $3, account_velg = $4, account_nonvelg = $5`,
+			key, brand, ban, velg, nonVelg)
 	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
 		return
 	}
+	// Semua website (pusat dan cabang) langsung memuat ulang nama rekening.
+	h.broadcast("store-pos", map[string]string{})
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }

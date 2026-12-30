@@ -33,6 +33,8 @@ import {
   type DailySpendItemRecord,
 } from "@/lib/transaction-data";
 import { POS_KEYS, posLabel, usePosSettings, type PosKey } from "@/lib/pos";
+import { purchaseSpendRows } from "@/lib/purchase-spend";
+import { useSeesAllSpend } from "@/lib/role-limits";
 
 const fieldClass =
   "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50";
@@ -98,7 +100,8 @@ function isoWeekKey(value: string) {
 }
 
 export default function DailySpendPage() {
-  const { dailySpends: records, setDailySpends: setRecords, financeStores, setFinanceStores } = useData();
+  const { dailySpends: records, setDailySpends: setRecords, financeStores, setFinanceStores, purchaseOrders, products } = useData();
+  const seesAll = useSeesAllSpend();
   const { employees: allEmployees, deductions } = usePayroll();
   const [bonusMonth, setBonusMonth] = useState(() => todayInputDate().slice(0, 7));
   const [week, setWeek] = useState(() => saturdayOf(todayInputDate()));
@@ -131,14 +134,19 @@ export default function DailySpendPage() {
 
   usePosSettings();
   const [posFilter, setPosFilter] = useState<"" | PosKey>("");
+  // Backoffice melihat input semua orang ditambah pembayaran supplier; penjual hanya input penjual (disaring server).
+  const listed = useMemo(
+    () => (seesAll ? [...records, ...purchaseSpendRows(purchaseOrders, products)].sort((a, b) => (b.dateISO ?? "").localeCompare(a.dateISO ?? "")) : records),
+    [seesAll, records, purchaseOrders, products],
+  );
   const scoped = useMemo(
     () =>
-      records.filter(
+      listed.filter(
         (row) =>
           (branchFilter === "All" || row.store === branchFilter) &&
           (!date || (row.dateISO ?? parseDisplayDate(row.date)) === date),
       ),
-    [records, branchFilter, date],
+    [listed, branchFilter, date],
   );
   const filtered = posFilter ? scoped.filter((row) => row.pos === posFilter) : scoped;
   const labelStore = branchFilter === "All" ? (storeNames.length === 1 ? storeNames[0] : "") : branchFilter;
@@ -377,10 +385,9 @@ export default function DailySpendPage() {
               Daily Spend
             </h1>
             <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-              Input pengeluaran harian toko: belanja, gaji, dan bonus jasa
-              mekanik. Total otomatis mengurangi Sisa di Finance Store pada
-              tanggal yang sama. Untuk jasa selain spooring, 30% untuk Kepala
-              Toko dan 70% menjadi bagian toko.
+              {seesAll
+                ? "Semua pengeluaran harian: input penjual, Backoffice, dan pembayaran ke supplier (cicil / lunas). Total mengurangi Sisa di Finance Store pada tanggal yang sama."
+                : "Input pengeluaran harian toko. Yang tampil hanya input penjual di toko ini."}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -446,6 +453,7 @@ export default function DailySpendPage() {
           </p>
         </div>
 
+        {seesAll && (<>
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="Filter pos">
           {POS_KEYS.map((key) => (
             <button key={key} type="button" aria-pressed={posFilter === key} onClick={() => { setPosFilter(posFilter === key ? "" : key); setPage(1); }} className={`surface p-4 text-left ${posFilter === key ? "ring-2 ring-primary" : ""}`}>
@@ -537,6 +545,8 @@ export default function DailySpendPage() {
           )}
         </div>
 
+        </>)}
+
         <div className="surface overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[1100px]">
@@ -610,7 +620,7 @@ export default function DailySpendPage() {
                   ))
                 )}
               </tbody>
-              {filtered.length > 0 && (
+              {seesAll && filtered.length > 0 && (
                 <tfoot className="border-t-2 border-border bg-muted/50 font-semibold">
                   <tr>
                     <td className={tdClass} colSpan={5}>Total Keseluruhan</td>
@@ -730,6 +740,7 @@ export default function DailySpendPage() {
                     className={fieldClass}
                   />
                 </label>
+                {seesAll && (<>
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Karyawan (List Karyawan)</span>
                   <select
@@ -775,13 +786,14 @@ export default function DailySpendPage() {
                     className={fieldClass}
                   />
                 </label>
+                </>)}
               </div>
 
               <div className="rounded-2xl border border-border bg-muted/40 p-4">
                 <div className="flex items-center justify-between text-sm">
                   <span className="inline-flex items-center gap-2 font-medium">
                     <Wallet className="size-4" />
-                    Total (spend + gaji)
+                    {seesAll ? "Total (spend + gaji)" : "Total"}
                   </span>
                   <span className="font-mono text-lg font-semibold">
                     {rupiah.format(total)}

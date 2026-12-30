@@ -58,6 +58,10 @@ func (h *Handler) handleReport(w http.ResponseWriter, r *http.Request) {
 				FROM trades tr` + filter("tr.tenant_id") + ` ORDER BY tr.trade_date DESC
 			) t`
 	case "daily-spend":
+		if restricted, _, err := h.spendScope(r.Context(), claim); err != nil || restricted {
+			writeError(w, http.StatusForbidden, "forbidden", "Laporan Daily Spend hanya untuk Backoffice.")
+			return
+		}
 		query = `
 			SELECT COALESCE(json_agg(row_to_json(t)), '[]'::json) FROM (
 				SELECT ds.*, sec.store_id, sc.name AS category_name

@@ -41,6 +41,12 @@ export interface PurchaseOrderDetail extends OthersRecord {
   payments?: PurchasePayment[];
   /** Id produk Distribusi yang dipilih, supaya terisi lagi saat PO diedit. */
   productId?: string;
+  /** Sub kategori barang baru dari Sales Order (mis. Velg), sebelum ada di Distribusi. */
+  subKategori?: string;
+  /** Nomor PO asal bila PO ini sisa barang yang belum datang. */
+  splitFrom?: string;
+  /** Baris Sales Order asal PO ini. */
+  salesLineId?: string;
   /** Satuan tenor (ban bisa minggu). Default bulan bila kosong. */
   tenorUnit?: "bulan" | "minggu";
 }

@@ -156,6 +156,7 @@ func main() {
 
 	authService := auth.NewService(auth.NewRepository(db), jwtManager, aesCipher, logger)
 	authService.SetIdleTTL(cfg.JWT.IdleTTL)
+	authService.SetOTP(otpService)
 
 	authItem := startup.Item{Tool: "Auth API", Status: startup.Warn, Detail: "menunggu database & JWT"}
 

@@ -283,6 +283,7 @@ export default function ReportSelloutPage() {
                       <td className={`${tdClass} font-medium`}>
                         {line.name}
                         {line.id.startsWith("tt-") && <span className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">Tukar Tambah</span>}
+                        {line.note && <span className="block text-xs font-normal text-muted-foreground">{line.note}{line.method ? ` · ${line.method}` : ""}</span>}
                       </td>
                       <td className={tdClass}>{line.sub}</td>
                       <td className={`${tdClass} text-muted-foreground`}>{line.store}</td>

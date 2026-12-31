@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import Image from "next/image";
 import { FileText, Printer, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
@@ -8,42 +8,68 @@ import { closeOnBackdrop } from "@/lib/modal";
 import { rupiah } from "@/lib/dashboard-data";
 import { useData } from "@/lib/context/data-context";
 import { distribusiPrices } from "@/lib/sellout-lines";
-import { useCan } from "@/lib/permissions";
+import { useCan, useIsAdministrator } from "@/lib/permissions";
 import { useCanSeeHargaAsli } from "@/lib/use-division";
 import { useTenant } from "@/lib/use-tenant";
 import {
-  invoiceFinanceEntries,
-  upsertFinanceLedger,
 } from "@/lib/integration";
-import { type SelloutRecord } from "@/lib/transaction-data";
+import { displayDate, tradeNet, type SelloutRecord, type TradeRecord } from "@/lib/transaction-data";
+import { fetchJson } from "@/lib/api";
 import { useBranchOptions, useShowBranchFilter, usePusatStores } from "@/lib/use-branch-options";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 
 const PAGE_SIZE = 8;
+
+/** tradeCredit terisi hanya untuk baris Tukar Tambah (harga barang bekas). */
+type InvoiceRow = SelloutRecord & { tradeCredit?: number; usedName?: string };
+
+// Tampilan saja: Tukar Tambah tidak disalin ke data Sellout agar laporan tidak dobel.
+function tradeInvoice(t: TradeRecord): InvoiceRow {
+  const full = t.fullPrice ?? 0;
+  const qty = t.qty || 1;
+  return {
+    id: t.id,
+    number: t.bonNumber,
+    date: displayDate(t.date),
+    dateISO: t.date,
+    store: t.store,
+    customer: t.customerName || "-",
+    description: "",
+    car: "",
+    licensePlate: "",
+    createdAt: t.date,
+    items: [{ productId: t.productId ?? "", name: t.product, qty, price: full / qty }, ...(t.extras ?? [])],
+    total: tradeNet(t),
+    tradeCredit: t.price,
+    usedName: t.usedName,
+    status: t.invoicedAt ? "Sudah Invoice" : "Siap Invoice",
+  };
+}
 
 const thClass =
   "whitespace-nowrap border-b border-border px-4 py-3 text-left text-[10px] font-semibold uppercase tracking-[0.1em] text-muted-foreground";
 
 const tdClass = "whitespace-nowrap border-b border-border/70 px-4 py-3 text-sm";
 
-const fieldClass =
-  "w-full rounded-xl border border-border bg-background/70 px-3 py-2.5 text-sm outline-none focus:border-primary/50";
 
 export default function InvoicePage() {
   const {
     sellouts: records,
     setSellouts: setRecords,
-    services,
     products,
-    setFinanceStores,
+    trades,
+    stores,
   } = useData();
 
   const productMap = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
 
   // Hanya untuk tabel daftar invoice, tidak ikut ke preview / cetakan pelanggan.
-  const priceLines = (row: SelloutRecord, key: "hargaAsli" | "hargaJual") =>
+  const priceLines = (row: InvoiceRow, key: "hargaAsli" | "tagihan") =>
     row.items.map((item, index) => {
-      const value = item.kind === "jasa" ? 0 : distribusiPrices(productMap.get(item.productId))[key];
+      // Tagihan Toko = nilai baris di bon (qty x harga satuan); Harga Asli tetap per unit.
+      const value = item.kind === "jasa" ? 0
+        : key === "tagihan" ? item.qty * item.price
+        : distribusiPrices(productMap.get(item.productId)).hargaAsli;
       return (
         <div key={`${item.productId}-${index}`}>
           {item.kind === "jasa" ? "Jasa Toko" : value ? rupiah.format(value) : "-"}
@@ -52,6 +78,7 @@ export default function InvoicePage() {
     });
 
   const can = useCan();
+  const isAdmin = useIsAdministrator();
   const showHargaAsli = useCanSeeHargaAsli();
   const tenant = useTenant();
   const branchOptions = useBranchOptions();
@@ -60,61 +87,73 @@ export default function InvoicePage() {
   const pusat = usePusatStores();
   const [page, setPage] = useState(1);
 
-  const [selected, setSelected] = useState<SelloutRecord | null>(null);
-  const [service, setService] = useState("0");
-  const [trade, setTrade] = useState("0");
-  const [discount, setDiscount] = useState("0");
-  const draftRowId = useRef<string | null>(null);
+  const [selected, setSelected] = useState<InvoiceRow | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
 
-  const resetAdjustments = () => {
-    setService("0");
-    setTrade("0");
-    setDiscount("0");
-  };
-
-
-  const invoices = useMemo(
+  const invoices = useMemo<InvoiceRow[]>(
     () =>
-      records.filter(
-        (row) =>
-          (row.status === "Siap Invoice" || row.status === "Sudah Invoice") &&
-          !pusat.has(row.store) && (branchFilter === "All" || row.store === branchFilter),
-      ),
-    [records, branchFilter, pusat],
+      [
+        ...records.filter((row) => row.status === "Siap Invoice" || row.status === "Sudah Invoice"),
+        ...trades.filter((t) => (t.fullPrice ?? 0) > 0).map(tradeInvoice),
+      ]
+        .filter(
+          (row: InvoiceRow) =>
+            !pusat.has(row.store) && (branchFilter === "All" || row.store === branchFilter),
+        )
+        .sort((a, b) => (b.dateISO ?? "").localeCompare(a.dateISO ?? "")),
+    [records, trades, branchFilter, pusat],
   );
 
   const { page: currentPage, rows: pagedInvoices } = paginateRows(invoices, page, PAGE_SIZE);
 
-  const openPreview = (row: SelloutRecord) => {
+  const openPreview = (row: InvoiceRow) => {
+    setError("");
     setSelected(row);
-
-    if (draftRowId.current !== row.id) resetAdjustments();
-    draftRowId.current = null;
   };
 
-  const softClosePreview = () => {
-    if (selected) draftRowId.current = selected.id;
-    setSelected(null);
+  const closePreview = () => setSelected(null);
+
+  // Bon lama yang sudah jadi invoice tetapi uangnya belum masuk Finance Store.
+  const postFinance = async (row: InvoiceRow) => {
+    if (busy) return;
+    if (!window.confirm(`Masukkan ${rupiah.format(row.total)} (${row.number}) ke Finance Store?\nCek Finance Store dulu: lanjutkan hanya bila bon ini belum tercatat.`)) return;
+    setBusy(true);
+    try {
+      const storeId = stores.find((s) => s.storeName === row.store)?.id;
+      await fetchJson(`/api/v1/transactions/sellouts/${row.id}`, {
+        method: "PUT",
+        body: JSON.stringify({ status: "Sudah Invoice", post_finance: true }),
+        ...(storeId ? { headers: { "X-Branch-Store": storeId } } : {}),
+      });
+      setRecords((current) => current.map((r) => (r.id === row.id ? { ...r, financeAmount: r.total } : r)));
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "Gagal menyimpan.");
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const hardClosePreview = () => {
-    draftRowId.current = null;
-    resetAdjustments();
-    setSelected(null);
-  };
+  const issueInvoice = async () => {
+    if (!selected || busy) return;
 
-  const serviceValue = Number(service) || 0;
-  const tradeValue = Number(trade) || 0;
-  const discountValue = Number(discount) || 0;
-
-  const subtotal = selected
-    ? selected.total + serviceValue - tradeValue
-    : 0;
-
-  const grandTotal = Math.max(0, subtotal - discountValue);
-
-  const issueInvoice = () => {
-    if (!selected) return;
+    if (selected.tradeCredit !== undefined) {
+      setBusy(true);
+      setError("");
+      try {
+        const storeId = stores.find((s) => s.storeName === selected.store)?.id;
+        await fetchJson(`/api/v1/transactions/trades/${selected.id}/invoice`, {
+          method: "PUT",
+          ...(storeId ? { headers: { "X-Branch-Store": storeId } } : {}),
+        });
+        setSelected(null);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : "Gagal menyimpan.");
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
 
     const next = records.map((row) =>
       row.id === selected.id
@@ -122,16 +161,8 @@ export default function InvoicePage() {
         : row,
     );
 
+    // Finance Store dicatat server saat status berubah, jadi tidak dihitung di sini.
     setRecords(next);
-    setFinanceStores((current) =>
-      upsertFinanceLedger(current, {
-        store: selected.store,
-        date: selected.date,
-        entries: invoiceFinanceEntries(selected, grandTotal),
-      }),
-    );
-    draftRowId.current = null;
-    resetAdjustments();
     setSelected(null);
   };
 
@@ -146,7 +177,7 @@ export default function InvoicePage() {
             Invoice
           </h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">
-            Setiap sellout yang disimpan masuk ke sini. Klik tombol Invoice
+            Setiap Sellout dan Sellout Tukar Tambah yang disimpan masuk ke sini. Klik tombol Invoice
             di kolom Aksi untuk membuat invoice-nya.
           </p>
         </header>
@@ -194,7 +225,7 @@ export default function InvoicePage() {
                       colSpan={showHargaAsli ? 10 : 9}
                       className="px-4 py-14 text-center text-sm text-muted-foreground"
                     >
-                      Belum ada invoice. Buat sellout terlebih dahulu.
+                      Belum ada invoice. Buat sellout atau tukar tambah terlebih dahulu.
                     </td>
                   </tr>
                 ) : (
@@ -202,6 +233,9 @@ export default function InvoicePage() {
                     <tr key={row.id} className="hover:bg-muted/30">
                       <td className={`${tdClass} font-mono font-semibold`}>
                         INV-{row.number}
+                        {row.tradeCredit !== undefined && (
+                          <span className="ml-2 rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">Tukar Tambah</span>
+                        )}
                       </td>
                       <td className={`${tdClass} text-muted-foreground`}>
                         {row.date}
@@ -221,12 +255,13 @@ export default function InvoicePage() {
                         </td>
                       )}
                       <td className={`${tdClass} text-right font-mono tabular-nums`}>
-                        {priceLines(row, "hargaJual")}
+                        {priceLines(row, "tagihan")}
+                        {!!row.tradeCredit && <div className="text-muted-foreground">Bekas -{rupiah.format(row.tradeCredit)}</div>}
                       </td>
                       <td
                         className={`${tdClass} text-right font-mono font-semibold tabular-nums`}
                       >
-                        {rupiah.format(row.total)}
+                        {row.total < 0 ? `Toko bayar ${rupiah.format(-row.total)}` : rupiah.format(row.total)}
                       </td>
                       <td className={tdClass}>
                         <span
@@ -252,6 +287,12 @@ export default function InvoicePage() {
                             ? "Invoice"
                             : "Preview"}
                         </button>
+                        {isAdmin && row.tradeCredit === undefined && row.status === "Sudah Invoice" && row.financeAmount === undefined && row.total > 0 && (
+                          <button type="button" onClick={() => postFinance(row)} disabled={busy}
+                            className="ml-2 rounded-lg border border-border px-2.5 py-1.5 text-xs font-semibold hover:bg-muted/60 disabled:opacity-50">
+                            Kirim ke Finance Store
+                          </button>
+                        )}
                       </td>
                     </tr>
                   ))
@@ -265,7 +306,7 @@ export default function InvoicePage() {
 
       {selected && (
         <div
-          onMouseDown={(event) => closeOnBackdrop(softClosePreview)(event)}
+          onMouseDown={(event) => closeOnBackdrop(closePreview)(event)}
           className="fixed inset-0 z-50 flex items-center justify-center p-4 modal-backdrop"
         >
           <div id="bon-print" className="max-h-[92vh] w-full max-w-2xl overflow-y-auto rounded-2xl bg-white p-8 text-black shadow-2xl">
@@ -279,7 +320,7 @@ export default function InvoicePage() {
               />
               <button
                 type="button"
-                onClick={hardClosePreview}
+                onClick={closePreview}
                 className="text-black/50 hover:text-black print:hidden"
               >
                 <X className="size-5" />
@@ -316,73 +357,18 @@ export default function InvoicePage() {
                   </span>
                 </div>
               ))}
-            </div>
-
-            <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3 print:hidden">
-              <label className="space-y-1 text-xs">
-                <span className="font-semibold text-black/60">Jasa</span>
-                <select
-                  value={service}
-                  onChange={(event) => setService(event.target.value)}
-                  className={fieldClass}
-                >
-                  <option value="0">Tanpa jasa</option>
-                  {services.map((item) => (
-                    <option key={item.id} value={String(item.serviceValue)}>
-                      {item.name} - {rupiah.format(item.serviceValue)}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="space-y-1 text-xs">
-                <span className="font-semibold text-black/60">
-                  Barang TT / Trade
-                </span>
-                <input
-                  type="number"
-                  min={0}
-                  value={trade}
-                  onChange={(event) => setTrade(event.target.value)}
-                  className={fieldClass}
-                />
-              </label>
-              <label className="space-y-1 text-xs">
-                <span className="font-semibold text-black/60">Discount</span>
-                <input
-                  type="number"
-                  min={0}
-                  value={discount}
-                  onChange={(event) => setDiscount(event.target.value)}
-                  className={fieldClass}
-                />
-              </label>
-            </div>
-
-            <div className="mt-5 space-y-1 border-t border-black/10 pt-4 text-sm">
-              {[
-                { label: "Jasa", value: serviceValue },
-                { label: "Barang TT / Trade", value: -tradeValue },
-              ].map((line) =>
-                line.value !== 0 ? (
-                  <div key={line.label} className="hidden justify-between print:flex">
-                    <span>{line.label}</span>
-                    <span className="font-mono">{rupiah.format(line.value)}</span>
-                  </div>
-                ) : null,
-              )}
-              <div className="flex justify-between">
-                <span>Subtotal</span>
-                <span className="font-mono">{rupiah.format(subtotal)}</span>
-              </div>
-              {discountValue !== 0 && (
-                <div className="hidden justify-between print:flex">
-                  <span>Discount</span>
-                  <span className="font-mono">{rupiah.format(-discountValue)}</span>
+              {!!selected.tradeCredit && (
+                <div className="flex justify-between">
+                  <span>Potongan tukar tambah ({selected.usedName || "barang bekas"})</span>
+                  <span className="font-mono">{rupiah.format(-selected.tradeCredit)}</span>
                 </div>
               )}
+            </div>
+
+            <div className="mt-5 border-t border-black/10 pt-4">
               <div className="flex justify-between text-base font-bold">
-                <span>Grand Total</span>
-                <span className="font-mono">{rupiah.format(grandTotal)}</span>
+                <span>{selected.total < 0 ? "Toko membayar pelanggan" : "Grand Total"}</span>
+                <span className="font-mono">{rupiah.format(Math.abs(selected.total))}</span>
               </div>
             </div>
 
@@ -397,6 +383,8 @@ export default function InvoicePage() {
               </div>
             </div>
 
+            {error && <p role="alert" className="mt-4 text-sm text-red-600 print:hidden">{error}</p>}
+
             <div className="mt-6 flex justify-end gap-2 print:hidden">
               <button
                 type="button"
@@ -410,7 +398,8 @@ export default function InvoicePage() {
                 <button
                   type="button"
                   onClick={issueInvoice}
-                  className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white"
+                  disabled={busy}
+                  className="rounded-xl bg-black px-4 py-2 text-sm font-semibold text-white disabled:opacity-50"
                 >
                   Issue Invoice
                 </button>

@@ -35,7 +35,7 @@ func (s *Service) RequireAuth(next http.Handler) http.Handler {
 		}
 
 		ctx := context.WithValue(r.Context(), claimsContextKey, claims)
-		next.ServeHTTP(w, r.WithContext(ctx))
+		s.serveTracked(w, r.WithContext(ctx), next, claims)
 	})
 }
 

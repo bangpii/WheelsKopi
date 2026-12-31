@@ -3,7 +3,8 @@
 import { poSub } from "@/lib/po-sub";
 import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import { findBanProduct } from "@/lib/ban-match";
-import { type ReactNode, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { SO_PREFILL_KEY, type SalesOrderPrefill } from "@/lib/so-to-po";
 import { Eye, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { AppShell } from "@/components/app-shell";
 import { useClientReady, useData } from "@/lib/context/data-context";
@@ -186,9 +187,13 @@ interface DetailForm {
   isSSW: boolean;
   tenorBulan: string;
   tenorUnit: "bulan" | "minggu";
+  subKategori: string;
+  salesLineId: string;
 }
 
 const emptyForm: DetailForm = {
+  subKategori: "",
+  salesLineId: "",
   category: "Ban",
   selectedProductId: "",
   date: new Date().toISOString().slice(0, 10),
@@ -337,7 +342,7 @@ export default function PurchaseOrdersPage() {
     const termOf = (values: DetailForm) =>
       termFor(
         findSupplier(suppliers, values.supplier)?.terms,
-        kindOf(values.category, products.find((item) => item.id === values.selectedProductId)?.subKategori || values.item),
+        kindOf(values.category, products.find((item) => item.id === values.selectedProductId)?.subKategori || values.subKategori || values.item),
       );
     const term = termOf(next);
 
@@ -366,6 +371,7 @@ export default function PurchaseOrdersPage() {
     setForm((current) => withSupplierTerms(current, {
       ...current,
       selectedProductId: productId,
+      subKategori: "",
       kodeBarang: p.kodeBarang ?? "",
       supplier: p.supplier || current.supplier,
       item: p.namaBarang,
@@ -379,7 +385,7 @@ export default function PurchaseOrdersPage() {
     }));
   };
 
-  const formKind = kindOf(form.category, selectedProduct?.subKategori);
+  const formKind = kindOf(form.category, selectedProduct?.subKategori || form.subKategori);
   const formTerm = termFor(findSupplier(suppliers, form.supplier)?.terms, formKind);
   // Supplier yang sesuai jenis barang ditaruh paling atas.
   const preferredKinds = formKind ? [formKind] : form.category === "Others" ? ["Velg", "Non Velg"] : [];
@@ -486,6 +492,56 @@ export default function PurchaseOrdersPage() {
     setIsOpen(true);
   };
 
+  // Datang dari tombol "Buat PO" di Sales Order: buka form PO yang sudah terisi.
+  useEffect(() => {
+    if (!clientReady) return;
+    const raw = window.sessionStorage.getItem(SO_PREFILL_KEY);
+    if (!raw) return;
+
+    const timer = window.setTimeout(() => {
+      window.sessionStorage.removeItem(SO_PREFILL_KEY);
+
+      const so = JSON.parse(raw) as SalesOrderPrefill;
+      const product = products.find((p) => p.id === so.productId);
+      const isBan = so.category === "Ban";
+      const base: DetailForm = {
+        ...emptyForm,
+        salesLineId: so.salesLineId,
+        category: so.category,
+        subKategori: product ? "" : so.subKategori,
+        // Barang baru: belum ada di Distribusi, terdaftar otomatis saat Receipt selesai.
+        selectedProductId: product?.id ?? SAVED_ITEM,
+        item: product?.namaBarang ?? so.namaBarang,
+        kodeBarang: product?.kodeBarang ?? "",
+        merek: product ? product.merekBan || product.merekProduk || "" : so.merek,
+        type: product ? product.typeBan || product.typeVelg || "" : so.type,
+        ring: product?.ring ?? so.ring ?? "",
+        wide: product ? (isBan ? product.ukuranTapak : "") || product.wide || "" : so.wide ?? "",
+        hole: product ? (isBan ? product.ukuranTinggi : "") || product.hole || "" : so.hole ?? "",
+        et: product ? product.et ?? "" : so.et ?? "",
+        standarPrice: fmt(product?.standarPrice || Number(so.price) || 0),
+        supplier: so.supplier,
+        deliverTo: so.deliverTo,
+        invoiceNumber: so.invoiceNumber,
+        qty: so.qty,
+        date: new Date().toISOString().slice(0, 10),
+        nomorBon: formatBonNumber(nextBonSequence(details)),
+        notes: `Dari SO ${so.soNumber}${so.sizes ? ` - ${so.sizes}` : ""}`,
+      };
+
+      discardDraft();
+      setEditingId(null);
+      setActiveTab(so.category);
+      startEdit(withSupplierTerms(emptyForm, base));
+      setError("");
+      setIsOpen(true);
+    }, 0);
+
+    return () => window.clearTimeout(timer);
+    // Hanya sekali setelah data siap; prefill langsung dihapus dari sessionStorage.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clientReady]);
+
   /** Mencari barang Distribusi milik PO: id tersimpan, lalu kode barang, lalu nama. */
   const findProductIdFor = (row: PurchaseDetail) => {
     const same = (a?: string, b?: string) => (a ?? "").trim().toLowerCase() === (b ?? "").trim().toLowerCase();
@@ -509,6 +565,8 @@ export default function PurchaseOrdersPage() {
     startEdit({
       ...emptyForm,
       category: row.category,
+      subKategori: row.subKategori ?? "",
+      salesLineId: row.salesLineId ?? "",
       selectedProductId: findProductIdFor(row),
       date: parseDisplayDate(row.date) || new Date().toISOString().slice(0, 10),
       deliverTo: row.deliverTo,
@@ -566,6 +624,11 @@ export default function PurchaseOrdersPage() {
 
     if (qty <= 0) { setError("Qty/Stok wajib diisi lebih dari 0."); return; }
 
+    if (!editingId && form.salesLineId && details.some((row) => row.salesLineId === form.salesLineId)) {
+      setError("Baris Sales Order ini sudah punya PO.");
+      return;
+    }
+
     const number = `PO-${nomorBon}`;
     const finalStatus = form.status === "Completed" || shippingFee > 0 ? "Completed" : "Pending";
 
@@ -576,6 +639,9 @@ export default function PurchaseOrdersPage() {
       id: editingId ?? newPurchaseOrderId(nomorBon),
       number,
       category: form.category as Category,
+      subKategori: form.category === "Ban" ? undefined : form.subKategori || undefined,
+      salesLineId: form.salesLineId || undefined,
+      splitFrom: original?.splitFrom,
       bulan: monthOf(form.date),
       date: toDisplayDate(form.date),
       deliverTo: form.deliverTo,
@@ -742,6 +808,10 @@ export default function PurchaseOrdersPage() {
         window.alert(`Tidak bisa hapus PO ${target.number}: stok saat ini (${available}) lebih kecil dari qty PO (${target.qty}). Kemungkinan sudah terjual.`);
         return;
       }
+    }
+    if (target?.splitFrom && orderPayments(target).length > 0) {
+      window.alert(`PO ${target.number} sudah menyimpan pembayaran. Minta supplier mengembalikan uangnya, lalu hapus pembayarannya di Menu Supplier sebelum membatalkan sisa barang.`);
+      return;
     }
     if (!window.confirm("Hapus purchase order ini?")) return;
 
@@ -914,6 +984,7 @@ export default function PurchaseOrdersPage() {
                         ...current,
                         category,
                         selectedProductId: "",
+                        subKategori: "",
                         item: category === "Ban" ? "Ban" : category === "Others" ? "Velg" : "Parfum",
                       }));
                     }}

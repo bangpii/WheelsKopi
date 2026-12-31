@@ -33,7 +33,7 @@ function supplierPayments(orders: PurchaseOrderDetail[]) {
 function posOfOrder(po: PurchaseOrderDetail, products: Product[]): PosKey {
   if (po.category === "Ban") return "ban";
   if (po.category === "Sorted") return "sorted";
-  const sub = products.find((p) => p.id === po.productId)?.subKategori || po.item;
+  const sub = products.find((p) => p.id === po.productId)?.subKategori || po.subKategori || po.item;
   return sub?.trim().toLowerCase() === "velg" ? "velg" : "nonvelg";
 }
 

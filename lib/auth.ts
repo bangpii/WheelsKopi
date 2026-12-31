@@ -66,9 +66,9 @@ export type AuthResult =
   | { ok: true; session: AuthSession }
   | { ok: false; message: string };
 
-/** Website pusat hanya menerima Administrator dan Owner. */
+/** Website pusat hanya menerima Administrator, Owner, dan Owner cabang (datanya tetap dibatasi server). */
 export function roleCanUseTenant(role: string, tenant: Tenant): boolean {
-  return !tenant.adminOnly || hasFullAccessRole(role);
+  return !tenant.adminOnly || hasFullAccessRole(role) || isOwnerRole(role);
 }
 
 export function authenticate(

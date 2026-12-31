@@ -1,0 +1,2 @@
+ALTER TABLE login_guards ADD COLUMN IF NOT EXISTS browse_count int NOT NULL DEFAULT 0;
+ALTER TABLE login_guards ADD COLUMN IF NOT EXISTS lock_reason text NOT NULL DEFAULT '';

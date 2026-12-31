@@ -26,6 +26,7 @@ type Service struct {
 	cipher  *secure.Cipher
 	logger  *slog.Logger
 	hashSem chan struct{}
+	otp     OTPSender
 }
 
 // NewService membuat service auth. Semaphore membatasi jumlah operasi bcrypt
@@ -140,44 +141,49 @@ func (s *Service) Login(ctx context.Context, input LoginInput, meta RequestMeta)
 		return AuthResult{}, err
 	}
 
-	var passwordOK bool
-
-	if err := s.withHash(ctx, func() error {
-		passwordOK = verifyPassword(user.PasswordHash, input.Password)
-
-		return nil
-	}); err != nil {
+	// Verifikasi password sekaligus batas percobaan (lihat guard.go).
+	if err := s.checkPassword(ctx, user, input.Password); err != nil {
 		return AuthResult{}, err
 	}
 
-	if !passwordOK {
-		return AuthResult{}, ErrWrongPassword
-	}
-
-	if user.Status != "Aktif" {
-		return AuthResult{}, ErrInactiveUser
-	}
-
-	tenant := strings.ToLower(strings.TrimSpace(input.Tenant))
-	if tenant == "" {
-		tenant = "pusat"
-	}
-	if isCentralRole(user.RoleName) {
-		// Administrator/Owner boleh login ke pusat maupun halaman cabang.
-	} else {
-		if tenant == "pusat" {
-			return AuthResult{}, ErrNotAdministrator
-		}
-		if !strings.EqualFold(strings.TrimSpace(user.TenantSlug), tenant) {
-			branchName, nameErr := s.repo.TenantNameBySlug(ctx, tenant)
-			if nameErr != nil {
-				return AuthResult{}, nameErr
-			}
-			return AuthResult{}, &BranchAccessError{Branch: branchName}
-		}
+	if err := s.checkAccess(ctx, user, input.Tenant); err != nil {
+		return AuthResult{}, err
 	}
 
 	return s.issueTokens(ctx, user, meta, "")
+}
+
+// checkAccess memeriksa status akun dan website mana yang boleh dimasuki.
+func (s *Service) checkAccess(ctx context.Context, user User, requested string) error {
+	if user.Status != "Aktif" {
+		return ErrInactiveUser
+	}
+
+	tenant := strings.ToLower(strings.TrimSpace(requested))
+	if tenant == "" {
+		tenant = "pusat"
+	}
+
+	// Administrator/Owner pusat boleh ke mana saja. Owner cabang boleh ke pusat
+	// (data tetap dibatasi ke tokonya) dan ke cabangnya sendiri.
+	if isCentralRole(user.RoleName) || (tenant == "pusat" && isBranchOwner(user.RoleName)) {
+		return nil
+	}
+
+	if tenant == "pusat" {
+		return ErrNotAdministrator
+	}
+
+	if !strings.EqualFold(strings.TrimSpace(user.TenantSlug), tenant) {
+		branchName, err := s.repo.TenantNameBySlug(ctx, tenant)
+		if err != nil {
+			return err
+		}
+
+		return &BranchAccessError{Branch: branchName}
+	}
+
+	return nil
 }
 
 func isCentralRole(role string) bool {

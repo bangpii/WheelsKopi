@@ -661,7 +661,9 @@ export default function DailySpendPage() {
                       </td>
                       {isAdmin && (
                         <td className={`${tdClass} text-center`}>
-                          {isEditable(row) && (
+                          {row.category === "Tukar Tambah" ? (
+                            <span className="text-xs text-muted-foreground">Ubah di Tukar Tambah</span>
+                          ) : isEditable(row) && (
                             <div className="flex justify-center gap-2">
                               <button type="button" onClick={() => openRevision(row)} className="rounded-lg bg-primary p-2 text-primary-foreground hover:bg-primary/90" title="Revisi"><Pencil className="size-4" /></button>
                               <button type="button" onClick={() => removeSpend(row)} className="rounded-lg bg-red-600 p-2 text-white hover:bg-red-700" title="Hapus"><Trash2 className="size-4" /></button>

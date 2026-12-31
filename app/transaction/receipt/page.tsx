@@ -1,5 +1,7 @@
 "use client";
 
+import { splitOrder } from "@/lib/po-split";
+import { commitBonSequence, formatBonNumber, nextBonSequence } from "@/lib/po-number";
 import { poSub } from "@/lib/po-sub";
 import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import { findBanProduct } from "@/lib/ban-match";
@@ -20,6 +22,7 @@ import {
   removeReceiptFromDistribusi,
   upsertFinanceLedger,
   removeFinanceEntriesByRef,
+  receiptFromPurchaseOrder,
 } from "@/lib/integration";
 import { parseDisplayDate } from "@/lib/display-date";
 import { todayInputDate } from "@/lib/transaction-data";
@@ -32,6 +35,7 @@ import { BILL_BADGE, billSummary, orderPayments, withPayments } from "@/lib/supp
 import { poColumns } from "@/app/purchase-orders/page";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { useCategoryAccess } from "@/lib/role-limits";
+import { SalesBonChecklist, bonLines, useSalesBon, type BonPick } from "@/components/sales-ongkir";
 
 const PAGE_SIZE = 8;
 
@@ -45,6 +49,10 @@ type ReceiptForm = {
   number: string;
   poId: string;
   poNumber: string;
+  /** Kosong = datang semua. */
+  receivedQty: string;
+  bonOngkir?: string;
+  bonPicks?: Record<string, BonPick>;
   supplier: string;
   address: string;
   date: string;
@@ -59,6 +67,7 @@ const emptyForm: ReceiptForm = {
   number: "",
   poId: "",
   poNumber: "",
+  receivedQty: "",
   supplier: "",
   address: "",
   date: "",
@@ -94,6 +103,8 @@ const money = (v: number) => rupiah.format(v);
 
 /** ID receipt baru. Dipanggil dari handler simpan, bukan saat render. */
 const newReceiptId = () => `RCP-${Date.now()}`;
+
+const newSplitId = (nomorBon: string) => `PO-${nomorBon}-${Date.now()}`;
 
 const PENDING_NOTE = "Belum sampek / Pending";
 const DONE_NOTE = "Barang sudah sampai";
@@ -221,10 +232,34 @@ export default function ReceiptPurchaseOrderPage() {
   const [notice, setNotice] = useState("");
   const { form, setForm, startCreate, startEdit, preserveDraft, discardDraft } = useModalDraft(emptyForm);
 
-  const selectedOrder = useMemo(
+  const fullOrder = useMemo(
     () => purchaseOrders.find((e) => e.id === form.poId),
     [purchaseOrders, form.poId],
   );
+  // Barang datang sebagian membuat PO baru untuk sisanya, jadi perlu izin input PO dan Receipt.
+  const canSplit = !!fullOrder && !fullOrder.received && fullOrder.qty > 1 &&
+    can("purchase-order", "input") && access.canAdd("purchase-order", fullOrder.category) && can("receipt", "input");
+  const arrivedQty = Number(form.receivedQty) || 0;
+  const isPartial = canSplit && arrivedQty > 0 && arrivedQty < fullOrder.qty &&
+    (form.status === "Completed" || shippingTotalFor(fullOrder, form.shippingFee, form.shippingFeePercent) > 0);
+  // Semua hitungan di form memakai jumlah yang datang.
+  const selectedOrder = useMemo(
+    () => (fullOrder && isPartial ? splitOrder(fullOrder, arrivedQty, { id: "", nomorBon: "" }).received : fullOrder),
+    [fullOrder, isPartial, arrivedQty],
+  );
+  // Khusus PO dari Sales Order: semua PO satu bon yang belum diterima.
+  const salesBon = useSalesBon(fullOrder?.salesLineId);
+  const bonOrders = salesBon && fullOrder && !fullOrder.received
+    ? purchaseOrders.filter((order) => !order.received && !!order.salesLineId && salesBon.lineIds.includes(order.salesLineId))
+    : [];
+  const bonOngkir = parseFormattedNumber(form.bonOngkir ?? "");
+  const bon = bonOrders.length > 0 ? bonLines(bonOrders, form.bonPicks ?? {}, bonOngkir) : undefined;
+  const receiptOf = (order: PurchaseOrderDetail) => receipts.find((item) => receiptBelongsToOrder(item, order, purchaseOrders));
+  const upOf = (order: PurchaseOrderDetail) =>
+    form.bonPicks?.[order.id]?.up ??
+    (order.id === form.poId ? form.manualUP ?? "" : initialManualUP(receiptOf(order)?.manualUP ?? order.manualUP, order));
+  const canPartial = (order: PurchaseOrderDetail) =>
+    order.qty > 1 && can("purchase-order", "input") && access.canAdd("purchase-order", order.category) && can("receipt", "input");
   const viewingOrder = useMemo(
     () => (viewing ? findOrderForReceipt(purchaseOrders, viewing) : undefined),
     [purchaseOrders, viewing],
@@ -298,6 +333,9 @@ export default function ReceiptPurchaseOrderPage() {
       ...c,
       poId,
       poNumber,
+      receivedQty: "",
+      bonOngkir: "",
+      bonPicks: {},
       supplier: order?.supplier ?? c.supplier,
       address: order?.deliverTo ?? c.address,
       number: c.number || (poNumber ? `RCP-${poNumber.replace("PO-", "")}` : ""),
@@ -317,6 +355,9 @@ export default function ReceiptPurchaseOrderPage() {
       number: receipt.number,
       poId: order?.id ?? "",
       poNumber: receipt.poNumber,
+      receivedQty: "",
+      bonOngkir: "",
+      bonPicks: {},
       supplier: receipt.supplier,
       address: receipt.address,
       date: parseDisplayDate(order?.arrivalDate) || toInputDate(receipt.date),
@@ -341,6 +382,10 @@ export default function ReceiptPurchaseOrderPage() {
         return;
       }
     }
+    if (order?.splitFrom && orderPayments(order).length > 0) {
+      window.alert(`${order.number} sudah menyimpan pembayaran. Minta supplier mengembalikan uangnya, lalu hapus pembayarannya di Menu Supplier sebelum membatalkan sisa barang.`);
+      return;
+    }
     if (!window.confirm(`Hapus Receipt PO ${receipt.number}?`)) return;
     setReceipts((current) => current.filter((item) => item.id !== receipt.id));
     if (order) {
@@ -352,32 +397,52 @@ export default function ReceiptPurchaseOrderPage() {
     }
   };
 
-  const handleCreate = (event: React.FormEvent) => {
-    event.preventDefault();
-    const order = purchaseOrders.find((e) => e.id === form.poId);
-    if (!order) { setError("Pilih PO terlebih dahulu."); return; }
-    if (!(editingId ? canWrite(order.category) : canAdd(order.category))) { setError(`Role Anda tidak boleh menyimpan Receipt PO kategori ${order.category}.`); return; }
+  const saveOne = (found: PurchaseOrderDetail, form: ReceiptForm, editingId: string | null, freeShipping = false, newId = "") => {
+    const arrivedQty = Number(form.receivedQty) || 0;
+    const canSplit = !found.received && found.qty > 1 &&
+      can("purchase-order", "input") && access.canAdd("purchase-order", found.category) && can("receipt", "input");
+    const isPartial = canSplit && arrivedQty > 0 && arrivedQty < found.qty &&
+      (form.status === "Completed" || shippingTotalFor(found, form.shippingFee, form.shippingFeePercent) > 0);
+    let order: PurchaseOrderDetail = found;
+    if (!(editingId ? canWrite(order.category) : canAdd(order.category))) { setError(`Role Anda tidak boleh menyimpan Receipt PO kategori ${order.category}.`); return undefined; }
 
     const existingReceipt = receipts.find((item) => receiptBelongsToOrder(item, order, purchaseOrders));
 
     if (!editingId && existingReceipt) {
       setError(`Receipt untuk PO ${form.poNumber} sudah ada. Silakan edit receipt tersebut.`);
 
-      return;
+      return undefined;
+    }
+
+    if (canSplit && form.receivedQty && (arrivedQty < 1 || arrivedQty > order.qty)) {
+      setError(`Jumlah yang datang harus 1 sampai ${order.qty}. Kalau belum ada yang datang, biarkan Pending.`);
+      return undefined;
+    }
+    // Datang sebagian: PO ini jadi sebesar yang datang, sisanya PO baru.
+    let rest: PurchaseOrderDetail | undefined;
+    if (isPartial) {
+      const sequence = nextBonSequence(purchaseOrders);
+      const nomorBon = formatBonNumber(sequence);
+      const parts = splitOrder(order, arrivedQty, { id: newSplitId(nomorBon), nomorBon });
+      commitBonSequence(sequence);
+      order = parts.received;
+      rest = parts.rest;
     }
 
     const shippingTotal = shippingTotalFor(order, form.shippingFee, form.shippingFeePercent);
     const finalStatus = shippingTotal > 0 ? "Completed" : form.status;
     if (finalStatus === "Completed" && order.received && !editingId) {
       setError("PO ini sudah selesai diterima.");
-      return;
+      return undefined;
     }
-    if (finalStatus === "Completed" && shippingTotal <= 0 && order.category === "Others") {
+    if (finalStatus === "Completed" && shippingTotal <= 0 && order.category === "Others" && !freeShipping) {
       setError("Shipping Fee Persen wajib diisi untuk status Selesai.");
-      return;
+      return undefined;
     }
 
-    const finalNotes = autoNote(finalStatus, form.notes);
+    const finalNotes = rest
+      ? `${autoNote(finalStatus, form.notes)}. Datang ${order.qty} dari ${order.qty + rest.qty}, sisa di ${rest.number}`
+      : autoNote(finalStatus, form.notes);
     const shipFeePerSet = order.qty > 0 ? Math.round(shippingTotal / order.qty) : 0;
 
     // Siapkan update PO (ongkir/modal/UP/dates) - bisa diisi walau Pending, final saat Completed
@@ -404,7 +469,7 @@ export default function ReceiptPurchaseOrderPage() {
     const previousReceipt = editingId ? receipts.find((item) => item.id === editingId) : undefined;
 
     const receipt: ReceiptPORecord = {
-      id: editingId ?? newReceiptId(),
+      id: editingId ?? (newId || newReceiptId()),
       number: form.number,
       poNumber: order.number,
       poId: order.id,
@@ -443,8 +508,57 @@ export default function ReceiptPurchaseOrderPage() {
       }
     }
 
+    if (rest) {
+      const restOrder = rest;
+      setPurchaseOrders((c) => [restOrder, ...c]);
+      setReceipts((c) => [receiptFromPurchaseOrder(restOrder), ...c]);
+    }
+
     if (finalStatus === "Completed" && !previousReceipt?.sentToDistribusi) {
-      setNotice(`${receipt.number} otomatis masuk ke Menu Distribusi.`);
+      setNotice(`${receipt.number} otomatis masuk ke Menu Distribusi.${rest ? ` Sisa ${rest.qty} menunggu di ${rest.number}.` : ""}`);
+    }
+
+    return { number: receipt.number, rest };
+  };
+
+  const handleCreate = (event: React.FormEvent) => {
+    event.preventDefault();
+    const found = purchaseOrders.find((e) => e.id === form.poId);
+    if (!found) { setError("Pilih PO terlebih dahulu."); return; }
+
+    if (!bon) {
+      if (!saveOne(found, form, editingId)) return;
+    } else {
+      const picked = bon.lines.filter((line) => line.on);
+      if (picked.length === 0) { setError("Centang minimal satu barang yang datang."); return; }
+      if (picked.some((line) => line.ship) && bonOngkir <= 0) { setError("Isi ongkir, atau matikan \"Kena ongkir\" untuk barang tanpa ongkir."); return; }
+      // Periksa semua dulu supaya tidak ada yang tersimpan setengah jalan.
+      for (const { order, qty } of picked) {
+        const allowed = receiptOf(order) ? canWrite(order.category) : canAdd(order.category);
+        if (!allowed) { setError(`Role Anda tidak boleh menyimpan Receipt PO kategori ${order.category}.`); return; }
+        if (qty < 1 || qty > order.qty) { setError(`Qty datang ${order.number} harus 1 sampai ${order.qty}.`); return; }
+      }
+      const done: string[] = [];
+      picked.forEach(({ order, qty, share }, index) => {
+        const existing = receiptOf(order);
+        const selected = order.id === form.poId;
+        const saved = saveOne(order, {
+          ...form,
+          poId: order.id,
+          poNumber: order.number,
+          number: existing?.number ?? (selected ? form.number : `RCP-${order.number.replace("PO-", "")}`),
+          supplier: selected ? form.supplier : order.supplier,
+          address: selected ? form.address : order.deliverTo,
+          receivedQty: qty < order.qty ? String(qty) : "",
+          status: "Completed",
+          shippingFee: share ? String(share) : "",
+          shippingFeePercent: share ? String(Math.round(share / qty)) : "",
+          manualUP: upOf(order),
+          notes: selected ? form.notes : existing?.notes ?? "",
+        }, existing?.id ?? null, share === 0, `${newReceiptId()}-${index}`);
+        if (saved) done.push(saved.rest ? `${saved.number} (sisa di ${saved.rest.number})` : saved.number);
+      });
+      setNotice(`${done.join(", ")} masuk ke Menu Distribusi.`);
     }
 
     setIsOpen(false);
@@ -689,6 +803,7 @@ export default function ReceiptPurchaseOrderPage() {
                     ))}
                   </select>
                 </label>
+                {!bon && (
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Status</span>
                   <select value={form.status} onChange={(e) => {
@@ -699,6 +814,7 @@ export default function ReceiptPurchaseOrderPage() {
                     <option value="Completed">Selesai (barang diterima)</option>
                   </select>
                 </label>
+                )}
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Tanggal Terima / Arrival</span>
                   <input type="date" required value={form.date} onChange={(e) => setForm({ ...form, date: e.target.value })} className={fieldClass} />
@@ -723,7 +839,38 @@ export default function ReceiptPurchaseOrderPage() {
                 </label>
               </div>
 
-              {selectedOrder && (
+              {bon && (
+                <SalesBonChecklist
+                  title={salesBon?.number ?? ""}
+                  ongkir={form.bonOngkir ?? ""}
+                  perPcs={bon.perPcs}
+                  pcs={bon.pcs}
+                  inputClass={fieldClass}
+                  canPartial={(id) => bonOrders.some((order) => order.id === id && canPartial(order))}
+                  onOngkir={(value) => setForm({ ...form, bonOngkir: formatNumberInput(value) })}
+                  onPick={(id, patch) => setForm({
+                    ...form,
+                    bonPicks: { ...form.bonPicks, [id]: { ...form.bonPicks?.[id], ...patch, ...(patch.up === undefined ? {} : { up: formatNumberInput(patch.up) }) } },
+                  })}
+                  lines={bon.lines.map(({ order, pick, on, ship, qty, share }) => {
+                    const part = qty > 0 && qty < order.qty ? splitOrder(order, qty, { id: "", nomorBon: "" }).received : order;
+                    return {
+                      id: order.id,
+                      name: order.item,
+                      number: order.number,
+                      max: order.qty,
+                      qty: pick.qty ?? "",
+                      on,
+                      ship,
+                      share,
+                      up: upOf(order),
+                      modal: recalcPurchaseOrder(part, share).modalPerSet,
+                    };
+                  })}
+                />
+              )}
+
+              {selectedOrder && !bon && (
                 <div className="rounded-xl border border-border/70 bg-background/40 p-4 space-y-3">
                   <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide">Data PO (realtime)</p>
                   <div className="grid grid-cols-2 gap-2 break-all text-sm sm:grid-cols-4 [&>div]:min-w-0">
@@ -745,6 +892,23 @@ export default function ReceiptPurchaseOrderPage() {
                   </div>
 
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 [&>label]:min-w-0">
+                    {canSplit && (
+                      <label className="space-y-1.5 text-sm sm:col-span-2">
+                        <span className="font-medium">Jumlah yang datang (dipesan {fullOrder.qty})</span>
+                        <input
+                          inputMode="numeric"
+                          value={form.receivedQty}
+                          onChange={(e) => setForm({ ...form, receivedQty: e.target.value.replace(/\D/g, "") })}
+                          className={fieldClass}
+                          placeholder={`Kosongkan kalau datang semua (${fullOrder.qty})`}
+                        />
+                        <span className="text-[11px] text-muted-foreground">
+                          {isPartial
+                            ? `Masuk stok ${arrivedQty}. Sisa ${fullOrder.qty - arrivedQty} jadi PO baru yang menunggu.`
+                            : "Kalau datang sebagian, isi jumlahnya. Sisanya otomatis jadi PO baru."}
+                        </span>
+                      </label>
+                    )}
                     {isOthersOrder ? (
                       <>
                         <label className="space-y-1.5 text-sm">

@@ -14,11 +14,13 @@ import {
 import { AosInit } from "./aos-init";
 import { GlobalSearch, NotificationBell, ProfileMenu } from "./header-tools";
 import { Sidebar } from "./sidebar";
+import { SecurityAlerts } from "./security-alerts";
 import { ThemeToggle } from "./theme-toggle";
 import { useSurfaceGlow } from "@/lib/use-surface-glow";
 import { useTenant } from "@/lib/use-tenant";
 import { useSelloutLock } from "@/lib/use-sellout-lock";
 import { useActivityVisit } from "@/lib/use-activity-visit";
+import { useBrowseGuard } from "@/lib/use-browse-guard";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -61,6 +63,7 @@ export function AppShell({ children }: AppShellProps) {
   );
   const lockedMenu = pathname.startsWith("/transaction/movement") ? "Movement" : "Sellout";
   useActivityVisit(pathname);
+  useBrowseGuard(pathname);
   const isAdministrator = useIsAdministrator();
   const requiredModule = moduleForPath(pathname);
 
@@ -93,6 +96,7 @@ export function AppShell({ children }: AppShellProps) {
   return (
     <div {...glowHandlers} className="min-h-full">
       <AosInit />
+      <SecurityAlerts />
 
       <div className="fixed inset-y-0 left-0 z-40 hidden w-72 border-r border-border bg-sidebar lg:block">
         <Sidebar />

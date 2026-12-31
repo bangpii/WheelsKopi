@@ -19,12 +19,19 @@ func (s *Service) Mount(r chi.Router) {
 		r.Post("/register-admin", s.handleRegisterAdmin)
 		r.Post("/login", s.handleLogin)
 		r.Post("/refresh", s.handleRefresh)
+		r.Post("/login/otp", s.handleLoginOTP)
+		r.Post("/login/otp/resend", s.handleResendOTP)
 		r.Post("/logout", s.handleLogout)
 
 		r.Group(func(r chi.Router) {
 			r.Use(s.RequireAuth)
 			r.Get("/me", s.handleMe)
 			r.Post("/activity", s.handleActivity)
+			r.Post("/browse", s.handleBrowse)
+			r.Get("/alerts", s.handleListAlerts)
+			r.Post("/alerts/{id}/{action}", s.handleAlertAction)
+			r.Get("/locks", s.handleListLocks)
+			r.Post("/locks/{id}/unlock", s.handleUnlock)
 		})
 	})
 }
@@ -173,8 +180,15 @@ func (s *Service) handleMe(w http.ResponseWriter, r *http.Request) {
 func (s *Service) respondError(w http.ResponseWriter, err error) {
 	var fieldErr *FieldError
 	var branchErr *BranchAccessError
+	var stateErr *LoginStateError
 
 	switch {
+	case errors.As(err, &stateErr):
+		writeJSON(w, stateErr.Status, map[string]string{
+			"error": stateErr.Message,
+			"code":  stateErr.Code,
+			"field": stateErr.Field,
+		})
 	case errors.As(err, &fieldErr):
 		writeJSON(w, http.StatusBadRequest, map[string]string{
 			"error": fieldErr.Message,

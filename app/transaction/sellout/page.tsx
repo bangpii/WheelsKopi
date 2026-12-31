@@ -2,7 +2,7 @@
 
 import { OtherSplitChips, matchSplit, type OtherSplit } from "@/components/other-split";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Car, Minus, PackageMinus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
+import { Car, Minus, Pencil, Plus, Search, Trash2, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { useData } from "@/lib/context/data-context";
@@ -39,6 +39,7 @@ import {
 
 import { usePriceApproval } from "@/components/sellout/price-approval";
 import { PriceInput } from "@/components/sellout/price-input";
+import { itemPayKind, payLabel, paymentKindFor, paymentSummary, type PayKind } from "@/lib/sellout-payment";
 import { useAppStore } from "@/lib/store/app-store";
 import { TablePagination, paginateRows } from "@/components/table-pagination";
 import { CarCombobox } from "@/components/car-combobox";
@@ -104,14 +105,6 @@ function normalizeText(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function paymentKindFor(methodName: string): "debit" | "kredit" {
-  const v = normalizeText(methodName);
-  if (v.includes("cash") || v.includes("tunai") || v.includes("kredit")) return "kredit";
-  if (v.includes("debit") || v.includes("transfer") || v.includes("tf") || v.includes("qris") || v.includes("edc")) return "debit";
-  // default aman: non-cash diperlakukan debit
-  return "debit";
-}
-
 /**
  * Nomor bon berikutnya untuk mode lokal (tanpa backend).
  * Umum = K0001, K0002, ...; Others Velg = 00001, 00002, ... (urutan masing-masing terpisah).
@@ -159,6 +152,27 @@ export default function SelloutPage() {
   return division === "admin" && tab === "backoffice"
     ? <BackofficeSellout isAdmin tabs={tabs} />
     : <PenjualanSellout division={division} tabs={tabs} />;
+}
+
+function PayBadge({ kind }: { kind?: PayKind }) {
+  if (!kind) return null;
+  return (
+    <span className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${kind === "kredit" ? "bg-warning-soft text-warning" : "bg-success-soft text-success"}`}>
+      {kind === "kredit" ? "CASH" : "TF"}
+    </span>
+  );
+}
+
+function StepTitle({ step, title, hint }: { step: number; title: string; hint: string }) {
+  return (
+    <div className="mb-3 flex items-start gap-3">
+      <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">{step}</span>
+      <div>
+        <p className="text-sm font-semibold">{title}</p>
+        <p className="text-xs text-muted-foreground">{hint}</p>
+      </div>
+    </div>
+  );
 }
 
 function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan"; tabs?: React.ReactNode }) {
@@ -225,6 +239,16 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   const [mechanicId, setMechanicId] = useState("");
   const { employees } = usePayroll();
   const keepDraft = useRef(false);
+  // Cara bayar barang yang sedang diinput; wajib dipilih supaya tidak salah masuk.
+  const [payKind, setPayKind] = useState<PayKind | null>(null);
+  const [tfMethod, setTfMethod] = useState("");
+  // Baris daftar yang sedang diubah.
+  const [editIndex, setEditIndex] = useState<number | null>(null);
+  const activeMethods = payments.filter((payment) => payment.status === "Aktif").map((payment) => payment.name);
+  const tfMethods = activeMethods.filter((name) => paymentKindFor(name) === "debit");
+  const payMethod = payKind === "kredit"
+    ? activeMethods.find((name) => paymentKindFor(name) === "kredit") ?? "Cash"
+    : tfMethod || tfMethods[0] || "Transfer";
 
   const resetForm = () => {
     setForm({
@@ -245,6 +269,9 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
     setProductCategory("All");
     setServiceName("");
     setMechanicId("");
+    setPayKind(null);
+    setTfMethod("");
+    setEditIndex(null);
     setManual(false);
     setManualData({ number: "", discount: 0, total: 0 });
   };
@@ -353,7 +380,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
       ? sum(records.find((row) => row.id === editingId)?.items ?? [])
       : 0;
 
-    return Math.max(0, product.stok + alreadySaved - sum(items));
+    return Math.max(0, product.stok + alreadySaved - sum(items.filter((_, i) => i !== editIndex)));
   };
 
   /** Asal PO barang yang terjual di satu sellout (semua item barang). */
@@ -404,46 +431,53 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
   // Pilihan mekanik hanya untuk Spooring / Spooring Balancing.
   const needsMechanic = isSpooring(serviceName);
 
-  const setItemMechanic = (index: number, id: string) => {
-    const mechanic = employees.find((employee) => employee.id === id);
-    setItems((current) => current.map((item, i) => {
-      if (i !== index) return item;
-      const rate = serviceBonus(services, item.name);
-      return { ...item, mechanicId: mechanic?.id, mechanicName: mechanic?.name, bonus: mechanic ? rate * item.qty : 0 };
-    }));
+  const clearItemInput = () => {
+    setEditIndex(null);
+    setSelectedProduct("");
+    setServiceName("");
+    setMechanicId("");
+    setQty("1");
+    setPrice(null);
+    setPayKind(null);
+    setTfMethod("");
+    setError("");
   };
 
-  /** Ubah qty item yang sudah masuk daftar; subtotal ikut berubah. */
-  const setItemQty = (index: number, value: number) => {
+  /** Muat satu baris kembali ke form input untuk diubah. */
+  const editItem = (index: number) => {
     const item = items[index];
     if (!item) return;
-    const max = itemKindOf(item) === "barang" ? item.qty + availableStock(item.productId) : Number.MAX_SAFE_INTEGER;
-    const next = Math.min(max, Math.max(1, Math.floor(value) || 1));
-    setError(Math.floor(value) > max ? `Stok ${item.name} hanya cukup untuk ${max}.` : "");
-    setItems((current) => current.map((row, i) =>
-      i === index
-        ? { ...row, qty: next, bonus: row.mechanicId ? serviceBonus(services, row.name) * next : row.bonus }
-        : row,
-    ));
+    const kind = itemKindOf(item);
+    const itemPay = item.paymentKind ?? "debit";
+    setEditIndex(index);
+    setItemTab(kind);
+    setProductCategory("All");
+    setItemSplit("Semua");
+    setSelectedProduct(kind === "barang" ? item.productId : "");
+    setServiceName(kind === "jasa" ? item.name : "");
+    setMechanicId(item.mechanicId ?? "");
+    setQty(String(item.qty));
+    setPrice(item.price);
+    setPayKind(itemPay);
+    setTfMethod(itemPay === "debit" ? item.paymentMethod ?? "" : "");
+    setError("");
   };
-
-  /** Harga satuan bisa diganti; harga di bawah modal tetap dicek saat Simpan. */
-  const setItemPrice = (index: number, value: number) =>
-    setItems((current) => current.map((row, i) => (i === index ? { ...row, price: value } : row)));
 
   const addQty = Number(qty) || 0;
-  const changeQty = (value: string) => {
-    setQty(value);
-    setForm((current) => ({ ...current, unit: value }));
-  };
-  /** Total diketik manual: harga satuan = total dibagi qty (dibulatkan). */
-  const unitFromTotal = (total: number) => Math.round(total / Math.max(1, addQty));
+  const changeQty = (value: string) => setQty(value);
 
   const addItem = async (kind: ItemKind) => {
     if (adding) return;
     const quantity = Number(qty) || 0;
     if (quantity <= 0) { setError("Qty harus lebih dari 0."); return; }
     if (!editingId && pickStore && !form.store) { setError("Pilih cabang dulu."); return; }
+    if (!payKind) { setError("Pilih cara bayar dulu: Transfer atau Cash."); return; }
+    const pay = { paymentKind: payKind, paymentMethod: payMethod };
+    /** Ganti baris yang sedang diubah, atau tambah baris baru. */
+    const putItem = (next: SelloutItem) =>
+      setItems((current) => editIndex === null
+        ? [...current, next]
+        : current.map((item, i) => (i === editIndex ? next : item)));
     if (kind === "barang") {
       const product = formProducts.find((item) => item.id === selectedProduct);
       if (!product) { setError("Pilih barang dari stok/distribusi."); return; }
@@ -471,16 +505,16 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
           setAdding(false);
         }
       }
-      // Barang yang sama digabung menjadi satu baris.
-      setItems((current) =>
-        current.some((item) => item.productId === product.id && itemKindOf(item) === "barang")
-          ? current.map((item) =>
-              item.productId === product.id && itemKindOf(item) === "barang"
-                ? { ...item, qty: item.qty + quantity, price: unitPrice }
-                : item,
-            )
-          : [...current, { productId: product.id, name: product.namaBarang, qty: quantity, price: unitPrice, kind: "barang" }],
-      );
+      const line: SelloutItem = { productId: product.id, name: product.namaBarang, qty: quantity, price: unitPrice, kind: "barang", ...pay };
+      // Barang sama dengan cara bayar sama digabung; TF dan Cash tetap dipisah.
+      const same = (item: SelloutItem) =>
+        item.productId === product.id && itemKindOf(item) === "barang" &&
+        item.paymentKind === pay.paymentKind && item.paymentMethod === pay.paymentMethod;
+      if (editIndex === null && items.some(same)) {
+        setItems((current) => current.map((item) => (same(item) ? { ...item, qty: item.qty + quantity, price: unitPrice } : item)));
+      } else {
+        putItem(line);
+      }
       setSelectedProduct("");
     } else {
       const name = serviceName.trim();
@@ -492,16 +526,13 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
         setError(mechanics.length === 0 ? "Belum ada karyawan dengan role Mekanik di toko ini." : "Pilih mekanik yang mengerjakan jasa ini.");
         return;
       }
-      setItems((current) => [...current, {
-        productId: "", name, qty: quantity, price: unitPrice, kind: "jasa",
+      putItem({
+        productId: "", name, qty: quantity, price: unitPrice, kind: "jasa", ...pay,
         mechanicId: mechanic?.id, mechanicName: mechanic?.name,
         bonus: mechanic ? bonus * quantity : 0,
-      }]);
-      setServiceName("");
-      setMechanicId("");
+      });
     }
-    setPrice(null);
-    setError("");
+    clearItemInput();
   };
 
   /** Input manual (tanpa item barang), khusus Administrator. */
@@ -571,10 +602,14 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
       return;
     }
 
+    if (editIndex !== null) {
+      setError("Selesaikan dulu perubahan item (Simpan perubahan atau Batal ubah).");
+      return;
+    }
+
     const total = selloutSubtotal(items);
-    const paymentKind = paymentKindFor(form.paymentMethod);
-    const debitAmount = paymentKind === "debit" ? total : 0;
-    const kreditAmount = paymentKind === "kredit" ? total : 0;
+    const { debit: debitAmount, kredit: kreditAmount, kind: paymentKind, method } = paymentSummary(items);
+    const barangQty = items.filter((item) => itemKindOf(item) === "barang").reduce((sum, item) => sum + item.qty, 0);
     // Validasi harian sederhana: total harus sama dengan debit+kredit.
     if (total !== debitAmount + kreditAmount) {
       setError("Validasi gagal: total harus sama dengan Debit+Kredit.");
@@ -597,7 +632,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
       date: displayDate(form.date),
       dateISO: form.date,
       time: existing?.time ?? inputTime(),
-      paymentMethod: form.paymentMethod || (paymentKind === "debit" ? "Transfer" : "Cash"),
+      paymentMethod: method,
       paymentKind,
       customer: form.customer.trim(),
       phone: form.phone.trim(),
@@ -605,7 +640,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
       workDescription: form.workDescription,
       car: form.car.trim(),
       licensePlate: form.licensePlate.trim().toUpperCase(),
-      unit: form.unit,
+      unit: barangQty ? String(barangQty) : "",
       // Sellout baru di cabang selalu atas nama toko cabang itu sendiri.
       store: !existing && ownStore ? ownStore : form.store,
       items,
@@ -728,9 +763,9 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
       setProducts((current) => {
         const restored = existing ? restoreSelloutStock(current, existing) : current;
         return restored.map((product) => {
-          const sold = items.find((item) => item.productId === product.id);
+          const sold = items.filter((item) => item.productId === product.id).reduce((sum, item) => sum + item.qty, 0);
           if (!sold) return product;
-          return { ...product, stok: Math.max(0, product.stok - sold.qty) };
+          return { ...product, stok: Math.max(0, product.stok - sold) };
         });
       });
     }
@@ -767,9 +802,17 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
         row.selloutKind ??
         (!row.number || row.number.startsWith("K") ? "umum" : "others-velg"),
     });
-    setItems(row.items.map((item) => ({ ...item })));
+    setItems(row.items.map((item) => ({
+      ...item,
+      paymentKind: itemPayKind(item, row.paymentKind) ?? "debit",
+      paymentMethod: item.paymentMethod ?? row.paymentMethod,
+    })));
+    setPayKind(null);
+    setTfMethod("");
+    setEditIndex(null);
+    setMechanicId("");
     setSelectedProduct("");
-    setQty(row.unit && Number(row.unit) > 0 ? row.unit : "1");
+    setQty("1");
     setPrice(null);
     setError("");
     setItemTab("barang");
@@ -959,7 +1002,6 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   <th className={thClass}>Merek</th>
                   <th className={thClass}>No Polisi</th>
                   <th className={thClass}>No HP</th>
-                  {showBarang && <th className={thClass}>Qty</th>}
                   <th className={thClass}>Deskripsi</th>
                   <th className={thClass}>Cabang</th>
                   {showBarang && <th className={thClass}>Barang</th>}
@@ -984,7 +1026,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
               <tbody>
                 {filtered.length === 0 ? (
                   <tr>
-                    <td colSpan={13 + Number(showBarang) * 3 + Number(showJasa)} className="px-4 py-14 text-center text-sm text-muted-foreground">
+                    <td colSpan={13 + Number(showBarang) * 2 + Number(showJasa)} className="px-4 py-14 text-center text-sm text-muted-foreground">
                       Belum ada data sellout. Buat sellout pertama untuk mulai.
                     </td>
                   </tr>
@@ -1000,6 +1042,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                           {list.map((i, n) => (
                             <p key={`${i.productId}-${n}`} className="flex items-center gap-1.5">
                               {i.mechanicName ? `${i.name} (${i.mechanicName})` : i.name}
+                              <PayBadge kind={itemPayKind(i, row.paymentKind)} />
                               {ownerById.get(i.productId) && (
                                 <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">{ownerById.get(i.productId)}</span>
                               )}
@@ -1016,7 +1059,6 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                       <td className={tdClass}>{row.car}</td>
                       <td className={`${tdClass} font-mono`}>{row.licensePlate}</td>
                       <td className={tdClass}>{row.phone || "-"}</td>
-                      {showBarang && <td className={tdClass}>{row.unit || "-"}</td>}
                       <td className={`${tdClass} max-w-[220px] truncate`}>{row.workDescription || row.description || "-"}</td>
                       <td className={tdClass}>{row.store || "-"}</td>
                       {showBarang && <td className={tdClass}>{namesOf("barang")}</td>}
@@ -1031,7 +1073,7 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                       ) : (
                         <>
                           <td className={`${tdClass} text-right font-mono font-semibold tabular-nums`}>{rupiah.format(selloutSubtotal(shown))}</td>
-                          <td className={tdClass}>{row.paymentMethod || (debitOf(row) > 0 ? "Transfer" : "Cash")}</td>
+                          <td className={tdClass}>{Array.from(new Set(shown.map((i) => payLabel(itemPayKind(i, row.paymentKind))))).join(" + ")}</td>
                         </>
                       )}
                       <td className={tdClass}>
@@ -1150,6 +1192,8 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
               )}
 
               {!manual && (<>
+              <div className="rounded-2xl border border-border p-4">
+              <StepTitle step={1} title="Data customer & kendaraan" hint="Isi data pembeli dan mobilnya." />
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Jenis Bon</span>
@@ -1185,13 +1229,9 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   <input required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} className={fieldClass} placeholder="08..." />
                 </label>
                 <label className="space-y-1.5 text-sm">
-                  <span className="font-medium">Jumlah Barang</span>
-                  <input type="number" min={1} value={qty} onChange={(e) => { setQty(e.target.value); setForm({ ...form, unit: e.target.value }); }} className={fieldClass} placeholder="Jumlah barang (otomatis mengisi Qty)" />
-                </label>
-                <label className="space-y-1.5 text-sm">
                   <span className="font-medium">Store</span>
                   {pickStore ? (
-                    <select required value={form.store} onChange={(e) => { setForm({ ...form, store: e.target.value }); setItems([]); setSelectedProduct(""); }} className={fieldClass}>
+                    <select required value={form.store} onChange={(e) => { setForm({ ...form, store: e.target.value }); setItems([]); clearItemInput(); }} className={fieldClass}>
                       <option value="">Pilih cabang dulu</option>
                       {/* Data lama bisa memakai toko di luar daftar cabang; tetap ditampilkan. */}
                       {Array.from(new Set([...branchOptions, form.store].filter(Boolean))).map((store) => (<option key={store}>{store}</option>))}
@@ -1209,31 +1249,17 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   <span className="font-medium">Deskripsi / Keterangan Kerja</span>
                   <textarea rows={2} value={form.workDescription} onChange={(e) => setForm({ ...form, workDescription: e.target.value, description: e.target.value })} placeholder="Contoh: ganti ban depan, spooring..." className={`${fieldClass} resize-none`} />
                 </label>
-                <label className="space-y-1.5 text-sm sm:col-span-2">
-                  <span className="font-medium">Metode Pembayaran (Master)</span>
-                  <select value={form.paymentMethod} onChange={(e) => setForm({ ...form, paymentMethod: e.target.value })} className={fieldClass}>
-                    <option value="">Pilih metode (otomatis tentukan Debit/Kredit)</option>
-                    {payments.filter((payment) => payment.status === "Aktif").map((payment) => (
-                      <option key={payment.id} value={payment.name}>
-                        {payment.name} ({paymentKindFor(payment.name) === "debit" ? "Debit/TF" : "Kredit/Cash"})
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[11px] text-muted-foreground">Sistem: nama mengandung TF/Transfer/Debit = Debit, Cash/Tunai = Kredit.</p>
-                </label>
+              </div>
               </div>
 
               <div className="rounded-2xl border border-border bg-muted/30 p-4">
-                <div className="mb-3 flex items-center gap-2 text-sm font-semibold">
-                  <PackageMinus className="size-4 text-primary" />
-                  Item Sellout (Barang / Jasa)
-                </div>
+                <StepTitle step={2} title={editIndex === null ? "Tambah barang / jasa" : "Ubah item"} hint="Pilih item, isi qty dan harga satuan, pilih cara bayar, lalu tambahkan ke daftar." />
                 <div className="mb-3 grid grid-cols-2 gap-2">
                   {(["barang", "jasa"] as const).map((kind) => (
                     <button
                       key={kind}
                       type="button"
-                      onClick={() => { setItemTab(kind); setPrice(null); setSelectedProduct(""); setServiceName(""); setError(""); }}
+                      onClick={() => { setItemTab(kind); clearItemInput(); }}
                       aria-pressed={itemTab === kind}
                       className={`rounded-xl border px-3 py-2 text-sm font-semibold ${itemTab === kind ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background"}`}
                     >
@@ -1280,12 +1306,12 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   </div>
                 )}
 
-                <div className="mt-2 grid grid-cols-2 items-end gap-2 sm:grid-cols-[120px_1fr_1fr_auto]">
+                <div className="mt-3 grid grid-cols-2 items-end gap-2 sm:grid-cols-[130px_1fr_1fr]">
                   <div>
                     <p className="mb-1 text-[11px] text-muted-foreground">Qty</p>
                     <div className="flex items-stretch overflow-hidden rounded-xl border border-border bg-background/70">
                       <button type="button" className="px-2 hover:bg-muted" onClick={() => changeQty(String(Math.max(1, addQty - 1)))} aria-label="Kurangi qty"><Minus className="size-3.5" /></button>
-                      <input type="number" min={1} value={qty} onChange={(event) => changeQty(event.target.value)} className="w-full min-w-0 bg-transparent py-2.5 text-center text-sm font-semibold outline-none" aria-label="Qty" />
+                      <input type="number" min={1} value={qty} onChange={(event) => changeQty(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} className="w-full min-w-0 bg-transparent py-2.5 text-center text-sm font-semibold outline-none" aria-label="Qty" />
                       <button type="button" className="px-2 hover:bg-muted" onClick={() => changeQty(String(addQty + 1))} aria-label="Tambah qty"><Plus className="size-3.5" /></button>
                     </div>
                   </div>
@@ -1293,13 +1319,41 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                     <p className="mb-1 text-[11px] text-muted-foreground">Harga satuan</p>
                     <PriceInput value={unitPrice} onChange={setPrice} label="Harga satuan" />
                   </div>
-                  <div>
-                    <p className="mb-1 text-[11px] text-muted-foreground">Total (otomatis, bisa diganti)</p>
-                    <PriceInput value={unitPrice * addQty} onChange={(total) => setPrice(unitFromTotal(total))} label="Total harga" stepper={false} />
+                  <div className="col-span-2 sm:col-span-1">
+                    <p className="mb-1 text-[11px] text-muted-foreground">Total (qty × harga satuan)</p>
+                    <p className="rounded-xl bg-muted px-3 py-2.5 text-right font-mono text-sm font-bold tabular-nums">{rupiah.format(unitPrice * addQty)}</p>
                   </div>
-                  <button type="button" onClick={() => addItem(itemTab)} disabled={adding} className="rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">
-                    {itemTab === "barang" ? "+ Barang" : "+ Jasa"}
+                </div>
+
+                <div className="mt-3">
+                  <p className="mb-1 text-[11px] text-muted-foreground">Item ini dibayar pakai</p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {([["debit", "Transfer (TF)"], ["kredit", "Cash (Tunai)"]] as const).map(([kind, label]) => (
+                      <button
+                        key={kind}
+                        type="button"
+                        onClick={() => { setPayKind(kind); setError(""); }}
+                        aria-pressed={payKind === kind}
+                        className={`rounded-xl border-2 px-3 py-2.5 text-sm font-semibold ${payKind === kind ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background"}`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {payKind === "debit" && tfMethods.length > 1 && (
+                    <select value={payMethod} onChange={(event) => setTfMethod(event.target.value)} className={`${fieldClass} mt-2`} aria-label="Metode transfer">
+                      {tfMethods.map((name) => (<option key={name} value={name}>{name}</option>))}
+                    </select>
+                  )}
+                </div>
+
+                <div className="mt-3 flex gap-2">
+                  <button type="button" onClick={() => addItem(itemTab)} disabled={adding} className="flex-1 rounded-xl bg-primary px-4 py-2.5 text-sm font-semibold text-primary-foreground disabled:opacity-60">
+                    {editIndex !== null ? "Simpan perubahan" : itemTab === "barang" ? "+ Tambahkan barang" : "+ Tambahkan jasa"}
                   </button>
+                  {editIndex !== null && (
+                    <button type="button" onClick={clearItemInput} className="rounded-xl border border-border px-4 py-2.5 text-sm font-semibold">Batal ubah</button>
+                  )}
                 </div>
                 {belowCost && (
                   <p className="mt-1 text-xs font-semibold text-danger">
@@ -1314,56 +1368,50 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   </div>
                 )}
 
-                <div className="mt-3 space-y-2">
+              </div>
+
+              <div className="rounded-2xl border border-border p-4">
+                <StepTitle step={3} title={`Daftar item (${items.length})`} hint="Cek lagi sebelum disimpan." />
+                <div className="space-y-2">
                   {items.length === 0 ? (
-                    <p className="text-xs text-muted-foreground">
-                      Belum ada produk ditambahkan.
+                    <p className="rounded-xl border border-dashed border-border p-4 text-center text-xs text-muted-foreground">
+                      Belum ada barang atau jasa.
                     </p>
                   ) : (
                     items.map((item, index) => {
-                      const product = itemKindOf(item) === "barang" ? products.find((p) => p.id === item.productId) : undefined;
+                      const product = itemKindOf(item) === "barang" ? (formProducts.find((p) => p.id === item.productId) ?? products.find((p) => p.id === item.productId)) : undefined;
                       const owner = ownerById.get(item.productId);
-                      const atMax = itemKindOf(item) === "barang" && availableStock(item.productId) <= 0;
                       return (
-                        <div key={`${item.productId}-${index}`} className="rounded-xl border border-border bg-background/70 p-3 text-sm">
+                        <div key={`${item.productId}-${index}`} className={`rounded-xl border bg-background/70 p-3 text-sm ${editIndex === index ? "border-primary" : "border-border"}`}>
                           <div className="flex items-start justify-between gap-3">
-                            <div className="flex flex-wrap items-center gap-1.5">
-                              <span className="font-semibold">{item.name}</span>
-                              <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase">{itemKindOf(item)}</span>
-                              {owner && <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">{owner}</span>}
-                              {itemKindOf(item) === "barang" && (
-                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold">
-                                  {accountLabel(accountOf(product), form.store)}
-                                </span>
-                              )}
+                            <div className="min-w-0">
+                              <p className="font-semibold">{item.name}</p>
+                              <div className="mt-1 flex flex-wrap items-center gap-1.5">
+                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold uppercase">{itemKindOf(item)}</span>
+                                <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold">{accountLabel(accountOf(product, item.kind), form.store)}</span>
+                                <PayBadge kind={item.paymentKind} />
+                                {owner && <span className="rounded-full bg-warning-soft px-2 py-0.5 text-[10px] font-semibold text-warning">{owner}</span>}
+                              </div>
+                              <p className="mt-1 text-xs text-muted-foreground">
+                                {item.qty} × {rupiah.format(item.price)}
+                                {item.mechanicName ? ` · Mekanik ${item.mechanicName}` : ""}
+                                {item.bonus ? ` · Bonus ${rupiah.format(item.bonus)}` : ""}
+                              </p>
                             </div>
-                            <button type="button" onClick={() => setItems((current) => current.filter((_, i) => i !== index))} className="text-danger" aria-label={`Hapus ${item.name}`}>
-                              <Trash2 className="size-4" />
-                            </button>
-                          </div>
-                          <div className="mt-2 grid grid-cols-[110px_1fr] items-center gap-2 sm:grid-cols-[110px_170px_1fr]">
-                            <div className="flex items-stretch overflow-hidden rounded-xl border border-border">
-                              <button type="button" className="px-2 hover:bg-muted disabled:opacity-40" disabled={item.qty <= 1} onClick={() => setItemQty(index, item.qty - 1)} aria-label={`Kurangi ${item.name}`}><Minus className="size-3.5" /></button>
-                              <input inputMode="numeric" value={item.qty} onFocus={(event) => event.target.select()} onChange={(event) => setItemQty(index, Number(event.target.value.replace(/\D/g, "")))} onKeyDown={(event) => { if (event.key === "Enter") event.preventDefault(); }} className="w-full min-w-0 bg-transparent py-2 text-center font-semibold tabular-nums outline-none" aria-label={`Qty ${item.name}`} />
-                              <button type="button" className="px-2 hover:bg-muted disabled:opacity-40" disabled={atMax} onClick={() => setItemQty(index, item.qty + 1)} aria-label={`Tambah ${item.name}`}><Plus className="size-3.5" /></button>
+                            <div className="shrink-0 text-right">
+                              <p className="font-mono text-base font-bold tabular-nums">{rupiah.format(item.qty * item.price)}</p>
+                              <div className="mt-2 flex justify-end gap-2">
+                                <button type="button" onClick={() => editItem(index)} className="rounded-lg border border-border p-1.5 text-muted-foreground hover:text-primary" aria-label={`Ubah ${item.name}`}>
+                                  <Pencil className="size-3.5" />
+                                </button>
+                                <button type="button" onClick={() => { clearItemInput(); setItems((current) => current.filter((_, i) => i !== index)); }} className="rounded-lg border border-border p-1.5 text-danger" aria-label={`Hapus ${item.name}`}>
+                                  <Trash2 className="size-3.5" />
+                                </button>
+                              </div>
                             </div>
-                            <PriceInput value={item.price} onChange={(value) => setItemPrice(index, value)} label={`Harga satuan ${item.name}`} />
-                            <p className="col-span-2 text-right font-mono text-base font-bold tabular-nums sm:col-span-1">{rupiah.format(item.qty * item.price)}</p>
                           </div>
                           {product && item.price < (product.hargaModalToko || 0) && (
                             <p className="mt-1 text-[11px] font-semibold text-danger">Di bawah modal toko, perlu persetujuan Supervisor saat disimpan.</p>
-                          )}
-                          {itemKindOf(item) === "jasa" && isSpooring(item.name) && (
-                            <div className="mt-2 flex items-center gap-2">
-                              <select value={item.mechanicId ?? ""} onChange={(event) => setItemMechanic(index, event.target.value)} className="rounded-lg border border-border bg-background px-2 py-1 text-xs" aria-label={`Mekanik ${item.name}`}>
-                                <option value="">Tanpa mekanik</option>
-                                {item.mechanicId && !mechanics.some((employee) => employee.id === item.mechanicId) && (
-                                  <option value={item.mechanicId}>{item.mechanicName}</option>
-                                )}
-                                {mechanics.map((employee) => (<option key={employee.id} value={employee.id}>{employee.name}</option>))}
-                              </select>
-                              {!!item.bonus && <span className="text-xs text-muted-foreground">Bonus {rupiah.format(item.bonus)}</span>}
-                            </div>
                           )}
                         </div>
                       );
@@ -1371,10 +1419,17 @@ function PenjualanSellout({ division, tabs }: { division: "admin" | "penjualan";
                   )}
                 </div>
 
-                <div className="mt-3 space-y-1 border-t border-border pt-3 text-sm">
-                  <div className="flex items-center justify-between"><span className="font-medium">Total</span><span className="font-mono font-semibold">{rupiah.format(selloutSubtotal(items))}</span></div>
-                  <div className="flex items-center justify-between text-muted-foreground"><span>Debit (TF)</span><span className="font-mono">{rupiah.format(paymentKindFor(form.paymentMethod) === "debit" ? selloutSubtotal(items) : 0)}</span></div>
-                  <div className="flex items-center justify-between text-muted-foreground"><span>Kredit (Cash)</span><span className="font-mono">{rupiah.format(paymentKindFor(form.paymentMethod) === "kredit" ? selloutSubtotal(items) : 0)}</span></div>
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  {([
+                    ["Transfer (TF)", paymentSummary(items).debit, "bg-success-soft text-success"],
+                    ["Cash", paymentSummary(items).kredit, "bg-warning-soft text-warning"],
+                    ["Total bon", selloutSubtotal(items), "bg-muted text-foreground"],
+                  ] as const).map(([label, value, tone]) => (
+                    <div key={label} className={`rounded-xl p-3 ${tone}`}>
+                      <p className="text-[11px] font-semibold uppercase tracking-[0.1em]">{label}</p>
+                      <p className="font-mono text-lg font-bold tabular-nums">{rupiah.format(value)}</p>
+                    </div>
+                  ))}
                 </div>
               </div>
               </>)}

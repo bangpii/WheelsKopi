@@ -434,6 +434,34 @@ export async function postLogin(
   });
 }
 
+export async function postLoginOtp(
+  email: string,
+  code: string,
+  tenant: string,
+): Promise<AuthResult> {
+  return fetchJson<AuthResult>("/api/v1/auth/login/otp", {
+    method: "POST",
+    body: JSON.stringify({ email, code, tenant }),
+  });
+}
+
+export async function postResendLoginOtp(email: string): Promise<void> {
+  await fetchJson<void>("/api/v1/auth/login/otp/resend", {
+    method: "POST",
+    body: JSON.stringify({ email }),
+  });
+}
+
+/** ID akun yang terblokir (hanya untuk Administrator/Owner). */
+export async function getLockedUserIds(): Promise<string[]> {
+  const data = await fetchJson<{ ids?: string[] }>("/api/v1/auth/locks");
+  return data?.ids ?? [];
+}
+
+export async function unlockUser(userId: string): Promise<void> {
+  await fetchJson<void>(`/api/v1/auth/locks/${userId}/unlock`, { method: "POST" });
+}
+
 export async function postRegisterAdmin(payload: {
   name: string;
   email: string;

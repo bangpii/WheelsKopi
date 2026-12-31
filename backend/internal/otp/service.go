@@ -51,6 +51,12 @@ func (s *Service) Ready() bool {
 
 // Send membuat kode baru, menyimpannya di Redis, lalu mengirimnya lewat email.
 func (s *Service) Send(ctx context.Context, email string) error {
+	return s.SendTo(ctx, email, email)
+}
+
+// SendTo menyimpan kode di bawah key tersendiri (dipakai OTP login agar tidak
+// bertabrakan dengan OTP Daily Ops) lalu mengirimnya ke email.
+func (s *Service) SendTo(ctx context.Context, key, email string) error {
 	if s.rdb == nil || s.mailer == nil {
 		return mailer.ErrNotConfigured
 	}
@@ -61,8 +67,8 @@ func (s *Service) Send(ctx context.Context, email string) error {
 		return err
 	}
 
-	codeKey := s.codeKey(email)
-	attemptKey := s.attemptKey(email)
+	codeKey := s.codeKey(key)
+	attemptKey := s.attemptKey(key)
 
 	pipe := s.rdb.TxPipeline()
 	pipe.Set(ctx, codeKey, hash(code), s.cfg.TTL)

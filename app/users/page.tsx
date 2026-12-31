@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Plus,
   Edit,
@@ -20,7 +20,7 @@ import { useCan, useIsAdministrator } from "@/lib/permissions";
 import { UserAvatar } from "@/components/user-avatar";
 import { ADMIN_ROLE, OWNER_ROLE, hasFullAccessRole, isOwnerRole, ownerRoleFor } from "@/lib/auth";
 import { isBackdropClick } from "@/lib/modal";
-import { ApiError, isApiMode, revealUserPassword, uploadMedia } from "@/lib/api";
+import { ApiError, getLockedUserIds, isApiMode, revealUserPassword, unlockUser, uploadMedia } from "@/lib/api";
 import { slugifyTenantId, tenantFromStore } from "@/lib/tenant";
 import { useTenant } from "@/lib/use-tenant";
 import { useBranchOptions, useShowBranchFilter } from "@/lib/use-branch-options";
@@ -145,6 +145,35 @@ export default function UsersPage() {
     tenant.kind === "pusat" || !tenantStoreName
       ? branchOptions
       : [tenantStoreName];
+
+  // Akun yang diblokir sistem. Server menolak daftar ini untuk selain Administrator/Owner.
+  const [lockedIds, setLockedIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (!isApiMode()) return;
+    let active = true;
+    const load = () => {
+      getLockedUserIds()
+        .then((ids) => {
+          if (active) setLockedIds(ids);
+        })
+        .catch(() => {});
+    };
+    load();
+    const timer = setInterval(load, 15000);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, []);
+
+  const handleUnlock = async (user: User) => {
+    try {
+      await unlockUser(String(user.id));
+      setLockedIds((ids) => ids.filter((id) => id !== String(user.id)));
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "Gagal membuka blokir akun.");
+    }
+  };
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
@@ -627,6 +656,20 @@ export default function UsersPage() {
                           <div className="text-xs text-muted-foreground">
                             @{user.username}
                           </div>
+                          {lockedIds.includes(String(user.id)) && (
+                            <div className="mt-1 flex items-center gap-1.5">
+                              <span className="rounded-full bg-primary-soft px-2 py-0.5 text-[11px] font-semibold text-primary">
+                                Terblokir
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => handleUnlock(user)}
+                                className="rounded-lg border border-border px-2 py-0.5 text-[11px] font-semibold text-foreground transition-colors hover:bg-muted"
+                              >
+                                Buka Blokir
+                              </button>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </td>

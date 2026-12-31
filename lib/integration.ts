@@ -183,14 +183,14 @@ export function resolveArrivalDate(product: Product, orders: PurchaseOrderDetail
 }
 
 function productFromPurchaseOrder(po: PurchaseOrderDetail): Product {
-  const id = po.kodeBarang.trim() || `PO-${Date.now()}`;
+  const id = po.kodeBarang.trim() || `PO-${Date.now()}-${po.nomorBon}`; // unik walau beberapa barang disimpan sekaligus
   const isBan = po.category === "Ban";
 
   return {
     id,
     kategori: po.category,
     namaBarang: po.item || po.kodeBarang || po.number,
-    subKategori: isBan ? po.merek || "Ban" : po.item || "Others",
+    subKategori: isBan ? po.merek || "Ban" : po.subKategori || po.item || "Others",
     supplier: po.supplier,
     ukuran: [po.wide, po.hole].filter(Boolean).join("/"),
     ring: po.ring,
@@ -535,9 +535,12 @@ export function restoreSelloutStock(
   sellout: SelloutRecord,
 ): Product[] {
   return products.map((product) => {
-    const line = sellout.items.find((item) => item.productId === product.id);
+    // Barang yang sama bisa dua baris (satu TF, satu Cash).
+    const qty = sellout.items
+      .filter((item) => item.productId === product.id)
+      .reduce((sum, item) => sum + item.qty, 0);
 
-    return line ? { ...product, stok: product.stok + line.qty } : product;
+    return qty ? { ...product, stok: product.stok + qty } : product;
   });
 }
 
@@ -558,12 +561,14 @@ export function invoiceFinanceEntries(
       grandTotal,
       "Sales",
     ),
-    makeLedgerEntry(
-      "payment",
-      reference,
-      `Pembayaran ${sellout.customer} (${sellout.paymentMethod ?? "Transfer"})`,
-      grandTotal,
-      sellout.paymentMethod ?? "Transfer",
+    ...(sellout.paymentKind === "campur"
+      ? [
+          { method: "Transfer", amount: sellout.debitAmount ?? 0 },
+          { method: "Cash", amount: sellout.kreditAmount ?? 0 },
+        ]
+      : [{ method: sellout.paymentMethod ?? "Transfer", amount: grandTotal }]
+    ).map(({ method, amount }) =>
+      makeLedgerEntry("payment", reference, `Pembayaran ${sellout.customer} (${method})`, amount, method),
     ),
   ];
 }

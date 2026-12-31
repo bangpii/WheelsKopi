@@ -432,6 +432,8 @@ export function mapSelloutFromApi(row: RawRecord): SelloutRecord {
       mechanicId: str(it.mechanic_id) || undefined,
       mechanicName: str(it.mechanic_name) || undefined,
       bonus: num(it.bonus) || undefined,
+      paymentKind: (str(it.payment_kind) as "debit" | "kredit") || undefined,
+      paymentMethod: str(it.payment_method) || undefined,
     })),
     ...arr(row.services).map((it) => ({
       productId: str(it.service_id ?? it.productId),
@@ -460,6 +462,7 @@ export function mapSelloutFromApi(row: RawRecord): SelloutRecord {
     store: str(row.store_name ?? row.store),
     items,
     total: num(row.total),
+    financeAmount: row.finance_amount == null ? undefined : num(row.finance_amount),
     discount: num(row.discount_amount ?? row.discount) || undefined,
     debitAmount: num(row.debit_amount) || undefined,
     kreditAmount: num(row.kredit_amount) || undefined,
@@ -514,6 +517,11 @@ export function mapTradeFromApi(row: RawRecord): TradeRecord {
     customerName: str(row.customer_name),
     buyerName: str(row.buyer_name),
     extras: arr(row.extras) as unknown as TradeRecord["extras"],
+    invoicedAt: str(row.invoiced_at),
+    usedCategory: (str(row.used_category) || undefined) as TradeRecord["usedCategory"],
+    usedName: str(row.used_name),
+    usedQty: num(row.used_qty) || num(row.qty) || 1,
+    paymentMethod: (str(row.payment_method) || undefined) as TradeRecord["paymentMethod"],
   };
 }
 
@@ -1266,6 +1274,8 @@ function buildPayload(
           mechanic_id: it.mechanicId ?? "",
           mechanic_name: it.mechanicName ?? "",
           note: it.note ?? "",
+          payment_kind: it.paymentKind ?? "",
+          payment_method: it.paymentMethod ?? "",
         })),
       };
     }

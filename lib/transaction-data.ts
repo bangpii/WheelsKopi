@@ -7,6 +7,9 @@ export interface SelloutItem {
   unitCost?: number;
   kind?: "barang" | "jasa";
   note?: string;
+  /** Cara bayar barang ini: debit = TF, kredit = Cash. */
+  paymentKind?: "debit" | "kredit";
+  paymentMethod?: string;
   /** Mekanik yang mengerjakan jasa, dan bonusnya (qty x bonus jasa). */
   mechanicId?: string;
   mechanicName?: string;
@@ -19,6 +22,8 @@ export type SelloutStatus =
   | "Sudah Invoice";
 
 export interface SelloutRecord {
+  /** Angka yang sudah masuk Finance Store; kosong = belum tercatat. */
+  financeAmount?: number;
   id: string;
   number: string;
   /** Jenis bon yang dipilih di form: Umum (K0001) atau Others Velg (00001). */
@@ -28,7 +33,7 @@ export interface SelloutRecord {
   time?: string;
   /** Nama metode pembayaran, mengikuti master Payments. */
   paymentMethod?: string;
-  paymentKind?: "debit" | "kredit" | "cash" | "tf";
+  paymentKind?: "debit" | "kredit" | "cash" | "tf" | "campur";
   customer: string;
   phone?: string;
   description: string;
@@ -109,6 +114,14 @@ export interface TradeRecord {
   customerName?: string;
   buyerName?: string;
   extras?: TradeExtra[];
+  /** Terisi bila sudah dibuatkan invoice. */
+  invoicedAt?: string;
+  /** Barang bekas dari pelanggan; boleh beda kategori dengan barang baru. */
+  usedCategory?: "ban" | "velg" | "nonvelg" | "sorted";
+  usedName?: string;
+  usedQty?: number;
+  /** Cara pelanggan membayar selisih; kosong pada data lama atau bila toko yang bayar. */
+  paymentMethod?: "tf" | "cash";
   /** Foto barang bekas (URL atau data URL). */
   photos?: string[];
 }
@@ -124,6 +137,9 @@ export interface TradeExtra {
   mechanicName?: string;
   bonus?: number;
 }
+
+/** Positif = pelanggan bayar, negatif = toko bayar pelanggan. */
+export const tradeNet = (t: TradeRecord) => (t.fullPrice ?? 0) - t.price + extrasTotal(t.extras);
 
 export const extrasTotal = (list: TradeExtra[] | undefined) =>
   (list ?? []).reduce((sum, item) => sum + item.qty * item.price, 0);

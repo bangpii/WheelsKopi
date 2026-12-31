@@ -14,11 +14,12 @@ const DEFAULT_TTL_SECONDS = 15 * 60;
 /** Server menolak sesi ini; detail = alasan logout. */
 export const SESSION_ENDED_EVENT = "wheelskopi-session-ended";
 
-export type LogoutReason = "idle" | "expired";
+export type LogoutReason = "idle" | "expired" | "browse";
 
 export const LOGOUT_MESSAGES: Record<LogoutReason, string> = {
   idle: "Sesi berakhir karena tidak ada aktivitas",
   expired: "Sesi sudah berakhir. Silakan login kembali.",
+  browse: "Anda dikeluarkan otomatis dan akun diblokir karena membuka menu berulang kali tanpa aktivitas kerja. Hubungi Administrator atau Owner.",
 };
 
 function read(key: string): string {
@@ -56,12 +57,15 @@ export function startIdleSession(ttlSeconds: number | undefined): void {
   write(REASON_KEY, "");
 }
 
-export const setLogoutReason = (reason: LogoutReason) => write(REASON_KEY, reason);
+// Alasan blokir tidak boleh tertimpa "expired" dari request lain yang menyusul.
+export const setLogoutReason = (reason: LogoutReason) => {
+  if (read(REASON_KEY) !== "browse") write(REASON_KEY, reason);
+};
 
 export function readLogoutMessage(): string {
   const reason = read(REASON_KEY);
 
-  return reason === "idle" || reason === "expired" ? LOGOUT_MESSAGES[reason] : "";
+  return reason === "idle" || reason === "expired" || reason === "browse" ? LOGOUT_MESSAGES[reason] : "";
 }
 
 export function announceSessionEnded(reason: LogoutReason): void {

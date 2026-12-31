@@ -1,0 +1,1 @@
+ALTER TABLE trades DROP COLUMN IF EXISTS used_qty, DROP COLUMN IF EXISTS spend_id;

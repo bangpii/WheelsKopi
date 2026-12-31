@@ -67,14 +67,22 @@ func (h *Handler) handleCreateExchange(w http.ResponseWriter, r *http.Request) {
 	productID := asString(body["product_id"])
 	full, old := asFloat(body["full_price"]), asFloat(body["price"])
 	qty := max(int(asInt(body["qty"])), 1)
-	if storeID == "" || productID == "" || old <= 0 || full <= old {
-		writeError(w, http.StatusBadRequest, "validation_error", "Toko, barang, dan harga bekas (di bawah harga barang) wajib diisi.")
+	if storeID == "" || productID == "" || old <= 0 || full <= 0 {
+		writeError(w, http.StatusBadRequest, "validation_error", "Toko, barang, harga barang, dan harga bekas wajib diisi.")
 		return
 	}
 	ctx, date, tenantID := r.Context(), storeToday(), tenantFor(claim, body)
 	bon, photos, err := tradeAttachments(body)
 	if err == nil && bon == "" {
 		err = errTradeBon
+	}
+	usedCategory, usedName, usedErr := usedGoods(body)
+	if err == nil {
+		err = usedErr
+	}
+	method, methodErr := payMethod(body)
+	if err == nil {
+		err = methodErr
 	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "validation_error", err.Error())
@@ -122,10 +130,14 @@ func (h *Handler) handleCreateExchange(w http.ResponseWriter, r *http.Request) {
 		asString(body["customer_name"]), asString(body["notes"]), qty, jsonValue(extras)).Scan(&id)
 	if err == nil {
 		// No. bon manual disimpan terpisah; bon_number tetap nomor sistem untuk stok.
-		_, err = tx.Exec(ctx, `UPDATE trades SET manual_bon = $2, photos = $3::jsonb WHERE id = $1::uuid`, id, bon, jsonValue(photos))
+		_, err = tx.Exec(ctx, `UPDATE trades SET manual_bon = $2, photos = $3::jsonb, used_category = $4, used_name = $5, used_qty = $6, payment_method = NULLIF($7,'') WHERE id = $1::uuid`,
+			id, bon, jsonValue(photos), usedCategory, usedName, max(int(asInt(body["used_qty"])), 1), method)
 	}
 	if err == nil {
-		err = addTradeSales(ctx, tx, tenantID, storeID, date, claim.UserID, full-old+extrasTotal(extras))
+		err = addTradeSales(ctx, tx, tenantID, storeID, date, claim.UserID, cashIn(full-old+extrasTotal(extras)))
+	}
+	if err == nil {
+		err = syncTradeSpend(ctx, tx, id, tenantID, storeID, date, claim.UserID, cashOut(full-old+extrasTotal(extras)))
 	}
 	if err == nil {
 		err = tx.Commit(ctx)
@@ -188,6 +200,37 @@ func (h *Handler) handleSellUsed(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"id": id})
 }
 
+// handleInvoiceExchange menandai Tukar Tambah "Sudah Invoice". Uangnya sudah
+// dicatat saat Tukar Tambah dibuat, jadi Finance Store tidak disentuh lagi.
+func (h *Handler) handleInvoiceExchange(w http.ResponseWriter, r *http.Request) {
+	pool := h.db(r.Context())
+	claim, ok := claims(r)
+	if pool == nil || !ok {
+		writeError(w, http.StatusServiceUnavailable, "database_unready", "Database belum siap.")
+		return
+	}
+	ctx, id, tenantID := r.Context(), chi.URLParam(r, "id"), ""
+	if !isCentralRole(claim.Role) {
+		tenantID = claim.TenantID
+	}
+	if err := h.ensureTradeColumns(ctx, pool); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	tag, err := pool.Exec(ctx, `UPDATE trades SET invoiced_at = COALESCE(invoiced_at, now()), updated_at = now()
+		WHERE id = $1::uuid AND full_price > 0 AND ($2 = '' OR tenant_id = NULLIF($2,'')::uuid)`, id, tenantID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", friendlyPGError(err))
+		return
+	}
+	if tag.RowsAffected() == 0 {
+		writeError(w, http.StatusNotFound, "not_found", "Data tidak ditemukan.")
+		return
+	}
+	h.broadcast("transactions.trade.updated", map[string]string{"id": id})
+	writeJSON(w, http.StatusOK, map[string]any{"id": id})
+}
+
 // handleChangeExchange mengedit (PUT) atau membatalkan (DELETE) Tukar Tambah.
 // Batal: stok barang baru kembali dan Sales di Finance Store dikurangi.
 func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
@@ -217,10 +260,14 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "validation_error", err.Error())
 			return
 		}
-		if err := h.ensureTradeColumns(ctx, pool); err != nil {
-			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
-			return
-		}
+	}
+	if err := h.ensureTradeColumns(ctx, pool); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	// Administrator boleh mengoreksi hari yang sudah ditutup, termasuk Daily Spend-nya.
+	if isAdministrator(claim.Role) {
+		ctx = context.WithValue(ctx, adminOverrideKey{}, true)
 	}
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -238,6 +285,15 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 		WHERE t.id = $1::uuid AND t.full_price > 0 AND ($2 = '' OR t.tenant_id = NULLIF($2,'')::uuid) FOR UPDATE OF t`,
 		id, tenantID).Scan(&storeID, &rowTenant, &productID, &number, &date, &soldDate, &old, &full, &sale, &qty, &rawExtras); err != nil {
 		writeError(w, http.StatusNotFound, "not_found", "Data tidak ditemukan.")
+		return
+	}
+	var invoiced bool
+	if err := tx.QueryRow(ctx, `SELECT invoiced_at IS NOT NULL FROM trades WHERE id = $1::uuid`, id).Scan(&invoiced); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	if invoiced && !isAdministrator(claim.Role) {
+		writeError(w, http.StatusConflict, "invoiced", "Tukar Tambah yang sudah jadi invoice hanya bisa diubah Administrator.")
 		return
 	}
 	if !h.openDay(w, r, tx, storeID, date) {
@@ -258,7 +314,10 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 			err = returnExtras(ctx, tx, rowTenant, storeID, number, claim.UserID, extras)
 		}
 		if err == nil {
-			err = addTradeSales(ctx, tx, rowTenant, storeID, date, claim.UserID, old-full-extrasTotal(extras))
+			err = addTradeSales(ctx, tx, rowTenant, storeID, date, claim.UserID, -cashIn(full-old+extrasTotal(extras)))
+		}
+		if err == nil {
+			err = syncTradeSpend(ctx, tx, id, rowTenant, storeID, date, claim.UserID, 0)
 		}
 		if err == nil && soldDate != "" {
 			err = addTradeSales(ctx, tx, rowTenant, storeID, soldDate, claim.UserID, -sale)
@@ -273,8 +332,21 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 		if hasAny(body, "full_price") {
 			nextFull = asFloat(body["full_price"])
 		}
-		if next <= 0 || next >= nextFull {
-			writeError(w, http.StatusBadRequest, "validation_error", "Harga bekas harus di bawah harga barang.")
+		if next <= 0 || nextFull <= 0 {
+			writeError(w, http.StatusBadRequest, "validation_error", "Harga barang dan harga bekas wajib diisi.")
+			return
+		}
+		// Data lama belum punya barang bekas; hanya diubah bila dikirim.
+		var usedCategory, usedName string
+		if hasAny(body, "used_category") {
+			if usedCategory, usedName, err = usedGoods(body); err != nil {
+				writeError(w, http.StatusBadRequest, "validation_error", err.Error())
+				return
+			}
+		}
+		method, methodErr := payMethod(body)
+		if methodErr != nil {
+			writeError(w, http.StatusBadRequest, "validation_error", methodErr.Error())
 			return
 		}
 		nextExtras := extras
@@ -296,11 +368,24 @@ func (h *Handler) handleChangeExchange(w http.ResponseWriter, r *http.Request) {
 		if err == nil && bon != "" {
 			_, err = tx.Exec(ctx, `UPDATE trades SET manual_bon = $2 WHERE id = $1::uuid`, id, bon)
 		}
+		if err == nil && usedCategory != "" {
+			_, err = tx.Exec(ctx, `UPDATE trades SET used_category = $2, used_name = $3 WHERE id = $1::uuid`, id, usedCategory, usedName)
+		}
+		if err == nil && hasAny(body, "payment_method") {
+			_, err = tx.Exec(ctx, `UPDATE trades SET payment_method = NULLIF($2,'') WHERE id = $1::uuid`, id, method)
+		}
 		if err == nil && hasAny(body, "photos") {
 			_, err = tx.Exec(ctx, `UPDATE trades SET photos = $2::jsonb WHERE id = $1::uuid`, id, jsonValue(photos))
 		}
-		if delta := (nextFull - next) - (full - old) + extrasTotal(nextExtras) - extrasTotal(extras); err == nil && delta != 0 {
+		if err == nil && hasAny(body, "used_qty") {
+			_, err = tx.Exec(ctx, `UPDATE trades SET used_qty = $2 WHERE id = $1::uuid`, id, max(int(asInt(body["used_qty"])), 1))
+		}
+		oldNet, nextNet := full-old+extrasTotal(extras), nextFull-next+extrasTotal(nextExtras)
+		if delta := cashIn(nextNet) - cashIn(oldNet); err == nil && delta != 0 {
 			err = addTradeSales(ctx, tx, rowTenant, storeID, date, claim.UserID, delta)
+		}
+		if err == nil {
+			err = syncTradeSpend(ctx, tx, id, rowTenant, storeID, date, claim.UserID, cashOut(nextNet))
 		}
 	}
 	if err == nil {

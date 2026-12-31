@@ -1457,28 +1457,59 @@ func (h *Handler) postTransferSpend(ctx context.Context, central *pgxpool.Pool, 
 		suffix = fmt.Sprintf("-%d", index+1)
 		label = fmt.Sprintf(" (pembayaran ke-%d)", index+1)
 	}
-	spend := spendRow{
-		ID: key("spend"), SectionID: key("spend-section"),
-		StoreID: p.requester.ID, TenantID: p.requester.TenantID, Date: date, Total: pay.Amount,
-		Number: "DS-" + t.Number + suffix, Description: "Bayar movement " + t.Number + " ke " + p.source.Name + label,
+	// Satu baris Daily Spend per pos barang yang dibayar.
+	posList, err := itemSpendPos(ctx, p.sourcePool, t.Items)
+	if err != nil {
+		return err
+	}
+	before := 0.0
+	for _, earlier := range list[:index] {
+		before += earlier.Amount
+	}
+	var spends []spendRow
+	var spendPos []string
+	for i, part := range splitByPos(t.Items, posList, before, pay.Amount) {
+		spend := spendRow{
+			ID: key("spend"), SectionID: key("spend-section"),
+			StoreID: p.requester.ID, TenantID: p.requester.TenantID, Date: date, Total: part.Amount,
+			Number: "DS-" + t.Number + suffix, Description: "Bayar movement " + t.Number + " ke " + p.source.Name + label,
+		}
+		// Baris pertama memakai id utama (penanda "sudah tercatat"), baris pos lain id sendiri.
+		if i > 0 {
+			spend.ID, spend.SectionID = key("spend-"+part.Pos), key("spend-section-"+part.Pos)
+			spend.Number += "-" + part.Pos
+		}
+		spends, spendPos = append(spends, spend), append(spendPos, part.Pos)
+	}
+	if len(spends) == 0 {
+		return refuse(http.StatusConflict, "Movement ini tidak punya barang untuk dicatat.")
 	}
 	spendDay, spendDaySection := key("spend-day"), key("spend-day-section")
 	for _, pool := range ledgerPools(p.requesterPool, central) {
+		// Database cabang lama belum punya kolom pos.
+		if _, err := pool.Exec(ctx, `ALTER TABLE daily_spends ADD COLUMN IF NOT EXISTS pos text`); err != nil {
+			return err
+		}
 		if err := inTx(ctx, pool, func(tx pgx.Tx) error {
 			var exists bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM daily_spends WHERE id = $1::uuid)`, spend.ID).Scan(&exists); err != nil || exists {
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM daily_spends WHERE id = $1::uuid)`, spends[0].ID).Scan(&exists); err != nil || exists {
 				return err
 			}
-			if _, err := tx.Exec(ctx, `INSERT INTO daily_spend_sections (id, store_id) VALUES ($1::uuid, $2::uuid)`, spend.SectionID, spend.StoreID); err != nil {
-				return err
+			for i, spend := range spends {
+				if _, err := tx.Exec(ctx, `INSERT INTO daily_spend_sections (id, store_id) VALUES ($1::uuid, $2::uuid)`, spend.SectionID, spend.StoreID); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO daily_spends (id, tenant_id, section_id, number, spend_date, description, amount, total, status, category, pos, finance_posted)
+					VALUES ($1::uuid, NULLIF($2,'')::uuid, $3::uuid, $4, $5::date, $6, $7, $7, 'Approved', $8, $9, true)`,
+					spend.ID, spend.TenantID, spend.SectionID, spend.Number, spend.Date, spend.Description, spend.Total, movementSpendCategory, spendPos[i]); err != nil {
+					return err
+				}
+				if err := applySpendFinance(ctx, tx, spend, spend.Total, &spendDay, &spendDaySection); err != nil {
+					return err
+				}
 			}
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO daily_spends (id, tenant_id, section_id, number, spend_date, description, amount, total, status, category, finance_posted)
-				VALUES ($1::uuid, NULLIF($2,'')::uuid, $3::uuid, $4, $5::date, $6, $7, $7, 'Approved', $8, true)`,
-				spend.ID, spend.TenantID, spend.SectionID, spend.Number, spend.Date, spend.Description, spend.Total, movementSpendCategory); err != nil {
-				return err
-			}
-			return applySpendFinance(ctx, tx, spend, spend.Total, &spendDay, &spendDaySection)
+			return nil
 		}); err != nil {
 			return err
 		}
@@ -1519,21 +1550,29 @@ func (h *Handler) unpayTransfer(ctx context.Context, central *pgxpool.Pool, t tr
 	case !errors.Is(err, pgx.ErrNoRows):
 		return err
 	}
+	spendIDs := []string{spendID}
+	for _, pos := range spendPosKeys {
+		spendIDs = append(spendIDs, paymentKey("spend-"+pos, t.ID, last.ID))
+	}
 	for _, pool := range ledgerPools(p.requesterPool, central) {
 		if err := inTx(ctx, pool, func(tx pgx.Tx) error {
-			old, err := loadSpend(ctx, tx, spendID)
-			if errors.Is(err, pgx.ErrNoRows) {
-				return nil
+			for _, id := range spendIDs {
+				old, err := loadSpend(ctx, tx, id)
+				if errors.Is(err, pgx.ErrNoRows) {
+					continue
+				}
+				if err != nil {
+					return err
+				}
+				day, section := "", ""
+				if err := applySpendFinance(ctx, tx, old, -old.Total, &day, &section); err != nil {
+					return err
+				}
+				if _, err := tx.Exec(ctx, `DELETE FROM daily_spend_sections WHERE id = $1::uuid`, old.SectionID); err != nil {
+					return err
+				}
 			}
-			if err != nil {
-				return err
-			}
-			day, section := "", ""
-			if err := applySpendFinance(ctx, tx, old, -old.Total, &day, &section); err != nil {
-				return err
-			}
-			_, err = tx.Exec(ctx, `DELETE FROM daily_spend_sections WHERE id = $1::uuid`, old.SectionID)
-			return err
+			return nil
 		}); err != nil {
 			return err
 		}

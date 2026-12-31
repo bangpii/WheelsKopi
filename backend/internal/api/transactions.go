@@ -45,6 +45,7 @@ func (h *Handler) mountTransactions(r chi.Router) {
 		r.With(h.requireStoreNetwork).Post("/trades/exchange", h.handleCreateExchange)
 		r.With(h.requireStoreNetwork).Put("/trades/{id}/sell", h.handleSellUsed)
 		r.With(h.requireStoreNetwork).Put("/trades/{id}/exchange", h.handleChangeExchange)
+		r.With(h.requireStoreNetwork).Put("/trades/{id}/invoice", h.handleInvoiceExchange)
 		r.With(h.requireStoreNetwork).Delete("/trades/{id}", h.handleChangeExchange)
 	})
 }
@@ -483,6 +484,8 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		subtotal  float64
 		kind      string
 		note      string
+		payKind   string
+		payMethod string
 	}
 	lines := make([]line, 0, len(items))
 	mechanics := []mechanicLine{}
@@ -517,7 +520,7 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		lines = append(lines, line{productID, name, qty, price, discount, total, kind, asString(item["note"])})
+		lines = append(lines, line{productID, name, qty, price, discount, total, kind, asString(item["note"]), asString(item["payment_kind"]), asString(item["payment_method"])})
 		if kind == "jasa" {
 			mechanics = append(mechanics, mechanicLine{name: name, qty: qty, price: price, id: asString(item["mechanic_id"]), mechanic: asString(item["mechanic_name"])})
 		}
@@ -565,8 +568,8 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for _, item := range lines {
-		if _, err := tx.Exec(r.Context(), `INSERT INTO sellout_items (sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note) VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, $6, $7, $8, NULLIF($9,''))`,
-			selloutID, item.productID, item.name, item.qty, item.price, item.discount, item.subtotal, item.kind, item.note); err != nil {
+		if _, err := tx.Exec(r.Context(), `INSERT INTO sellout_items (sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note, payment_kind, payment_method) VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, $6, $7, $8, NULLIF($9,''), NULLIF($10,''), NULLIF($11,''))`,
+			selloutID, item.productID, item.name, item.qty, item.price, item.discount, item.subtotal, item.kind, item.note, item.payKind, item.payMethod); err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
 			return
 		}
@@ -584,8 +587,8 @@ func (h *Handler) handleCreateSellout(w http.ResponseWriter, r *http.Request) {
 		}
 		price := asFloat(firstAny(item, "price", "harga"))
 		name := firstNonEmpty(pick(item, "name", "namaJasa"), "Jasa")
-		_, err := tx.Exec(r.Context(), `INSERT INTO sellout_items (sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note) VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 0, $6, 'jasa', NULLIF($7,''))`,
-			selloutID, asString(item["product_id"]), name, qty, price, price*float64(qty), asString(item["note"]))
+		_, err := tx.Exec(r.Context(), `INSERT INTO sellout_items (sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note, payment_kind, payment_method) VALUES ($1::uuid, NULLIF($2,'')::uuid, $3, $4, $5, 0, $6, 'jasa', NULLIF($7,''), NULLIF($8,''), NULLIF($9,''))`,
+			selloutID, asString(item["product_id"]), name, qty, price, price*float64(qty), asString(item["note"]), asString(item["payment_kind"]), asString(item["payment_method"]))
 		mechanics = append(mechanics, mechanicLine{name: name, qty: qty, price: price, id: asString(item["mechanic_id"]), mechanic: asString(item["mechanic_name"])})
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "query_failed", err.Error())

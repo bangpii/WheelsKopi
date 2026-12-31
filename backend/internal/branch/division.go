@@ -44,6 +44,8 @@ var startupMigrations = []string{
 	"000027_activity_logs.up.sql",
 	"000028_auth_sessions.up.sql",
 	"000029_supplier_terms.up.sql",
+	"000030_sales_order_supplier.up.sql",
+	"000031_sellout_item_payment.up.sql",
 }
 
 var backofficeMu sync.Mutex

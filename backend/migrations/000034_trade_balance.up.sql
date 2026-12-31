@@ -1,0 +1,2 @@
+ALTER TABLE trades ADD COLUMN IF NOT EXISTS used_qty int, ADD COLUMN IF NOT EXISTS spend_id uuid;
+ALTER TABLE daily_spends ADD COLUMN IF NOT EXISTS pos text;

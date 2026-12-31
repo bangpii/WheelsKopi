@@ -103,6 +103,10 @@ func writeSpendError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusConflict, "movement_spend", err.Error())
 		return
 	}
+	if errors.Is(err, errTradeSpend) {
+		writeError(w, http.StatusConflict, "trade_spend", err.Error())
+		return
+	}
 	if errors.Is(err, errDayClosed) {
 		writeError(w, http.StatusConflict, "day_closed", err.Error())
 		return
@@ -296,6 +300,9 @@ func (h *Handler) handleUpdateDailySpend(w http.ResponseWriter, r *http.Request)
 			if old.Category == movementSpendCategory {
 				return errMovementSpend
 			}
+			if old.Category == tradeSpendCategory {
+				return errTradeSpend
+			}
 			next := old
 			next.StoreID = newStore
 			for field, key := range map[*string]string{
@@ -390,6 +397,9 @@ func (h *Handler) handleDeleteDailySpend(w http.ResponseWriter, r *http.Request)
 			}
 			if old.Category == movementSpendCategory {
 				return errMovementSpend
+			}
+			if old.Category == tradeSpendCategory {
+				return errTradeSpend
 			}
 			if old.Posted {
 				if err := applySpendFinance(ctx, tx, old, -old.Total, &dayID, &daySection); err != nil {

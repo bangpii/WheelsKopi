@@ -138,15 +138,22 @@ func (h *Handler) utilityGuard(next http.Handler) http.Handler {
 // data sellout lain tidak bisa diubah lewat izin ini.
 func (h *Handler) allowIssueInvoice(r *http.Request, userID string) bool {
 	path := strings.TrimPrefix(r.URL.Path, "/api/v1")
-	if r.Method != http.MethodPut || !strings.HasPrefix(path, "/transactions/sellouts/") {
+	// Invoice Tukar Tambah punya endpoint sendiri dan tidak membaca body.
+	trade := strings.HasPrefix(path, "/transactions/trades/") && strings.HasSuffix(path, "/invoice")
+	if r.Method != http.MethodPut || (!trade && !strings.HasPrefix(path, "/transactions/sellouts/")) {
 		return false
 	}
 
-	var body struct {
-		Status string `json:"status"`
-	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&body); err != nil || body.Status != "Sudah Invoice" {
-		return false
+	postFinance := false
+	if !trade {
+		var body struct {
+			Status      string `json:"status"`
+			PostFinance bool   `json:"post_finance"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4<<20)).Decode(&body); err != nil || body.Status != "Sudah Invoice" {
+			return false
+		}
+		postFinance = body.PostFinance
 	}
 
 	var allowed bool
@@ -162,6 +169,9 @@ func (h *Handler) allowIssueInvoice(r *http.Request, userID string) bool {
 	}
 
 	trimmed := []byte(`{"status":"Sudah Invoice"}`)
+	if postFinance {
+		trimmed = []byte(`{"status":"Sudah Invoice","post_finance":true}`)
+	}
 	r.Body = io.NopCloser(bytes.NewReader(trimmed))
 	r.ContentLength = int64(len(trimmed))
 

@@ -98,6 +98,8 @@ type selloutLine struct {
 	Price     float64
 	Kind      string
 	Note      string
+	PayKind   string
+	PayMethod string
 
 	MechanicID   string
 	MechanicName string
@@ -133,7 +135,8 @@ func lockSellout(ctx context.Context, tx pgx.Tx, id string, claim *auth.Claims) 
 
 func selloutLines(ctx context.Context, tx pgx.Tx, id string) ([]selloutLine, error) {
 	rows, err := tx.Query(ctx, `
-		SELECT id::text, COALESCE(product_id::text, ''), name, qty, price::float8, item_kind, COALESCE(note, '')
+		SELECT id::text, COALESCE(product_id::text, ''), name, qty, price::float8, item_kind, COALESCE(note, ''),
+			COALESCE(payment_kind, ''), COALESCE(payment_method, '')
 		FROM sellout_items WHERE sellout_id = $1::uuid`, id)
 	if err != nil {
 		return nil, err
@@ -143,7 +146,7 @@ func selloutLines(ctx context.Context, tx pgx.Tx, id string) ([]selloutLine, err
 	out := []selloutLine{}
 	for rows.Next() {
 		var l selloutLine
-		if err := rows.Scan(&l.ID, &l.ProductID, &l.Name, &l.Qty, &l.Price, &l.Kind, &l.Note); err != nil {
+		if err := rows.Scan(&l.ID, &l.ProductID, &l.Name, &l.Qty, &l.Price, &l.Kind, &l.Note, &l.PayKind, &l.PayMethod); err != nil {
 			return nil, err
 		}
 		out = append(out, l)
@@ -216,6 +219,16 @@ func (h *Handler) handleDeleteSellout(w http.ResponseWriter, r *http.Request) {
 		before, _ = h.frozenState(r.Context(), claim, pools[0], id)
 	}
 
+	if err := ensureSelloutFinance(r.Context(), pools...); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	// Administrator boleh mengoreksi hari Finance Store yang sudah ditutup.
+	ctx := r.Context()
+	if isAdministrator(claim.Role) {
+		ctx = context.WithValue(ctx, adminOverrideKey{}, true)
+	}
+
 	deleted := false
 	for _, target := range pools {
 		// User request belum tentu terdaftar di database cabang lain (foreign key).
@@ -223,7 +236,11 @@ func (h *Handler) handleDeleteSellout(w http.ResponseWriter, r *http.Request) {
 		if target != pool {
 			userID = ""
 		}
-		found, err := deleteSelloutIn(r.Context(), target, id, claim, userID)
+		found, err := deleteSelloutIn(ctx, target, id, claim, userID)
+		if errors.Is(err, errDayClosed) {
+			writeError(w, http.StatusConflict, "day_closed", err.Error())
+			return
+		}
 		if errors.Is(err, errSelloutInvoiced) {
 			writeError(w, http.StatusConflict, "already_invoiced", "Sellout sudah jadi invoice dan tidak bisa dihapus.")
 			return
@@ -268,6 +285,15 @@ func deleteSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 	if err := restoreSelloutLines(ctx, tx, state, lines, userID, "Sellout dihapus"); err != nil {
 		return false, err
 	}
+	money, err := loadSelloutMoney(ctx, tx, id)
+	if err != nil {
+		return false, err
+	}
+	if money.Posted != nil {
+		if err := applySalesFinance(ctx, tx, money, -*money.Posted, &selloutDay{}); err != nil {
+			return false, err
+		}
+	}
 	// Menghapus section ikut menghapus sellout dan itemnya (ON DELETE CASCADE).
 	if _, err := tx.Exec(ctx, `DELETE FROM sellout_sections WHERE id = $1::uuid`, state.SectionID); err != nil {
 		return false, err
@@ -286,6 +312,7 @@ type selloutUpdate struct {
 	customerID string        // id untuk customer baru, sama di semua database
 	checkStock bool          // tolak bila stok kurang
 	manual     bool          // input manual tanpa item (khusus Administrator)
+	finance    *selloutDay   // id baris Finance Store baru, sama di semua database
 }
 
 func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
@@ -300,7 +327,7 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Id item dibuat di sini supaya sama persis di database cabang dan pusat.
-	update := selloutUpdate{body: body, customerID: uuid.NewString(), manual: isAdministrator(claim.Role) && asBool(body["manual"])}
+	update := selloutUpdate{body: body, customerID: uuid.NewString(), finance: &selloutDay{}, manual: isAdministrator(claim.Role) && asBool(body["manual"])}
 	for _, item := range itemsFrom(body, "items", "barang") {
 		qty := int(asInt(firstAny(item, "qty", "quantity")))
 		if qty <= 0 {
@@ -318,6 +345,8 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 			Price:     asFloat(firstAny(item, "price", "harga")),
 			Kind:      firstNonEmpty(asString(item["item_kind"]), "barang"),
 			Note:      asString(item["note"]),
+			PayKind:   asString(item["payment_kind"]),
+			PayMethod: asString(item["payment_method"]),
 
 			MechanicID:   asString(item["mechanic_id"]),
 			MechanicName: asString(item["mechanic_name"]),
@@ -361,6 +390,15 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if err := ensureSelloutFinance(r.Context(), pools...); err != nil {
+		writeError(w, http.StatusInternalServerError, "query_failed", err.Error())
+		return
+	}
+	ctx := r.Context()
+	if isAdministrator(claim.Role) {
+		ctx = context.WithValue(ctx, adminOverrideKey{}, true)
+	}
+
 	updated := false
 	for index, target := range pools {
 		userID := claim.UserID
@@ -370,7 +408,11 @@ func (h *Handler) handleUpdateSellout(w http.ResponseWriter, r *http.Request) {
 		// Stok hanya divalidasi di database sumber (yang pertama). Salinan pusat
 		// mengikuti, supaya tidak gagal di tengah jalan.
 		update.checkStock = index == 0
-		found, err := updateSelloutIn(r.Context(), target, id, claim, userID, update)
+		found, err := updateSelloutIn(ctx, target, id, claim, userID, update)
+		if errors.Is(err, errDayClosed) {
+			writeError(w, http.StatusConflict, "day_closed", err.Error())
+			return
+		}
 		var shortage *stockError
 		if errors.As(err, &shortage) {
 			writeStockError(w, err)
@@ -427,6 +469,10 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 		return false, err
 	}
 	oldLines, err := selloutLines(ctx, tx, id)
+	if err != nil {
+		return false, err
+	}
+	before, err := loadSelloutMoney(ctx, tx, id)
 	if err != nil {
 		return false, err
 	}
@@ -489,9 +535,9 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 			lineTotal := l.Price * float64(l.Qty)
 			subtotal += lineTotal
 			if _, err := tx.Exec(ctx, `
-				INSERT INTO sellout_items (id, sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note, unit_cost)
-				VALUES ($1::uuid, $2::uuid, NULLIF($3,'')::uuid, $4, $5, $6, 0, $7, $8, NULLIF($9,''), ($10::jsonb ->> $3)::numeric)`,
-				l.ID, id, l.ProductID, l.Name, l.Qty, l.Price, lineTotal, l.Kind, l.Note, string(oldCosts)); err != nil {
+				INSERT INTO sellout_items (id, sellout_id, product_id, name, qty, price, discount, subtotal, item_kind, note, unit_cost, payment_kind, payment_method)
+				VALUES ($1::uuid, $2::uuid, NULLIF($3,'')::uuid, $4, $5, $6, 0, $7, $8, NULLIF($9,''), ($10::jsonb ->> $3)::numeric, NULLIF($11,''), NULLIF($12,''))`,
+				l.ID, id, l.ProductID, l.Name, l.Qty, l.Price, lineTotal, l.Kind, l.Note, string(oldCosts), l.PayKind, l.PayMethod); err != nil {
 				return false, err
 			}
 			if l.ProductID != "" && l.Kind != "jasa" {
@@ -508,6 +554,25 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 		}
 		add("subtotal", "?::numeric", subtotal)
 		add("total", "?::numeric", max(subtotal-asFloat(body["discount_amount"]), 0))
+	}
+	// Hanya cara bayar yang berganti: perbarui tanpa menggerakkan stok.
+	if !itemsChanged {
+		used := make([]bool, len(oldLines))
+		for _, l := range u.lines {
+			for i, old := range oldLines {
+				if used[i] || !sameLines([]selloutLine{old}, []selloutLine{l}) {
+					continue
+				}
+				used[i] = true
+				if l.PayKind != "" {
+					if _, err := tx.Exec(ctx, `UPDATE sellout_items SET payment_kind = $2, payment_method = NULLIF($3,'') WHERE id = $1::uuid`,
+						old.ID, l.PayKind, l.PayMethod); err != nil {
+						return false, err
+					}
+				}
+				break
+			}
+		}
 	}
 	// Sellout manual tanpa item: total mengikuti angka yang diketik.
 	if u.manual && len(u.lines) == 0 && len(oldLines) == 0 && hasAny(body, "total") {
@@ -544,8 +609,15 @@ func updateSelloutIn(ctx context.Context, pool *pgxpool.Pool, id string, claim *
 		UPDATE sellout_sections SET
 			store_id = COALESCE(NULLIF($2,'')::uuid, store_id),
 			customer_id = COALESCE(NULLIF($3,'')::uuid, customer_id),
-			payment_id = COALESCE(NULLIF($4,'')::uuid, payment_id)
-		WHERE id = $1::uuid`, state.SectionID, storeID, customerID, paymentID); err != nil {
+			payment_id = CASE WHEN $5 THEN NULL ELSE COALESCE(NULLIF($4,'')::uuid, payment_id) END
+		WHERE id = $1::uuid`, state.SectionID, storeID, customerID, paymentID, asString(body["payment_kind"]) == "campur"); err != nil {
+		return false, err
+	}
+
+	// Masuk Finance Store saat pertama jadi invoice, atau diminta dikirim ulang.
+	invoiced := asString(body["status"]) == "Sudah Invoice"
+	issue := invoiced && (before.Status != "Sudah Invoice" || asBool(body["post_finance"]))
+	if err := syncSelloutFinance(ctx, tx, id, before, issue, u.finance); err != nil {
 		return false, err
 	}
 

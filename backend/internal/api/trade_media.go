@@ -20,10 +20,18 @@ const (
 
 const tradeColumnsSQL = `ALTER TABLE trades
 	ADD COLUMN IF NOT EXISTS manual_bon text,
-	ADD COLUMN IF NOT EXISTS photos jsonb NOT NULL DEFAULT '[]'::jsonb`
+	ADD COLUMN IF NOT EXISTS invoiced_at timestamptz,
+	ADD COLUMN IF NOT EXISTS used_category text,
+	ADD COLUMN IF NOT EXISTS used_name text,
+	ADD COLUMN IF NOT EXISTS used_qty int,
+	ADD COLUMN IF NOT EXISTS spend_id uuid,
+	ADD COLUMN IF NOT EXISTS payment_method text,
+	ADD COLUMN IF NOT EXISTS photos jsonb NOT NULL DEFAULT '[]'::jsonb;
+ALTER TABLE daily_spends ADD COLUMN IF NOT EXISTS pos text`
 
 var (
 	errTradeBon   = errors.New("No. Bon wajib diisi.")
+	errTradeUsed  = errors.New("Kategori dan nama barang bekas wajib diisi.")
 	errTradePhoto = errors.New("Foto tidak valid: maksimal 6 foto, masing-masing maksimal 2MB.")
 	tradeColumns  sync.Map // pool -> true
 )
@@ -45,6 +53,30 @@ func (h *Handler) ensureTradeColumns(ctx context.Context, pool *pgxpool.Pool) er
 	}
 
 	return nil
+}
+
+// usedGoods membaca kategori dan nama barang bekas; boleh beda dari barang baru.
+func usedGoods(body map[string]any) (category, name string, err error) {
+	category = asString(body["used_category"])
+	name = strings.TrimSpace(asString(body["used_name"]))
+	switch category {
+	case "ban", "velg", "nonvelg", "sorted":
+	default:
+		return "", "", errTradeUsed
+	}
+	if name == "" || len(name) > 150 {
+		return "", "", errTradeUsed
+	}
+	return category, name, nil
+}
+
+// payMethod: cara pelanggan membayar selisih ("tf"/"cash"); kosong bila tidak dikirim.
+func payMethod(body map[string]any) (string, error) {
+	switch method := asString(body["payment_method"]); method {
+	case "", "tf", "cash":
+		return method, nil
+	}
+	return "", errors.New("Metode pembayaran harus TF atau Cash.")
 }
 
 func tradeAttachments(body map[string]any) (string, []string, error) {

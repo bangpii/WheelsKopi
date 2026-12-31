@@ -1,0 +1,1 @@
+ALTER TABLE trades DROP COLUMN IF EXISTS used_category, DROP COLUMN IF EXISTS used_name;

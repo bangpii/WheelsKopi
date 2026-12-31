@@ -73,6 +73,7 @@ func (h *Handler) registerResources() {
 			f("payment_system", "payment_system", "text"), f("approval", "approval", "text"),
 			f("delivery", "delivery", "text"), f("delivery_date", "delivery_date", "date"),
 			f("delivery_note_no", "delivery_note_no", "text"), f("invoice_no", "invoice_no", "text"),
+			f("supplier_id", "supplier_id", "uuid"), f("supplier_name", "supplier_name", "text"),
 		},
 		Search: []string{"number", "customer_name"}, Order: "order_date DESC, created_at DESC",
 		StoreColumn: "store_id", UpdatedAt: true,

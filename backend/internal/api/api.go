@@ -128,6 +128,7 @@ func (h *Handler) Mount(r chi.Router) {
 	h.mountLibraryCars(protected)
 	h.mountTransactions(protected)
 	h.mountFinance(protected)
+	protected.With(h.requirePermission("sales-order", "view")).Get("/sales-order-receivers", h.handleSalesReceivers)
 
 	for name, resource := range h.resources {
 		if name == "roles" || name == "permissions" {
